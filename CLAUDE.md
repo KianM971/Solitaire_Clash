@@ -30,7 +30,7 @@ plus an Arcade side with power-ups, coins and gems.
 6. **No pay-to-win in Ranked.** Power-ups and anything purchasable never appear in Ranked modes. Monetization never affects a ranked outcome.
 7. **Economy is server-authoritative.** Coins, gems, XP and inventory change only on the server, through a ledger. The client only displays balances.
 8. **Coins and gems can never be cashed out.** No real-money mode in v1.
-9. **Win condition:** first to clear the deal wins. If time runs out: most cards on foundations wins, then faster time breaks ties. Disconnect: reconnect grace period, then forfeit (a quit counts as a loss).
+9. **Win condition:** first to clear the deal wins. If time runs out: most cards on foundations wins; if equal, whoever reached that count first wins; if still tied, or neither player has a card there, it is a draw. Disconnect: reconnect grace period, then forfeit (a quit counts as a loss).
 10. **App Store requirements:** Sign in with Apple, in-app account deletion, accurate privacy labels, privacy policy and support URLs.
 11. **Feel is a core feature:** smooth card animations, satisfying sounds, phone-friendly layout, zero perceptible input lag.
 
@@ -148,7 +148,7 @@ After that, each half builds against the contract. Mock the other half (fake ser
 | **Best of 3** | Three games, new identical deal each game, first to 2 wins | No (in Ranked) | Yes |
 | **Casual** | Unrated, undo allowed | Per Arcade rules | No |
 | **Arcade** | Power-ups, coin-entry tables | Yes | No |
-| **Time limit mode** | Fixed clock; at time-out most foundation cards wins, then faster time | TBD | TBD |
+| **Time limit mode** | Fixed clock; at time-out most foundation cards wins, then whoever reached that count first (§2.9) | TBD | TBD |
 | **One move mode** | Definition TBD — ask before building | TBD | TBD |
 | **Daily challenge** | Same deal for everyone each day, global leaderboard | No | No |
 | **Arena** (Lichess-style) | 30-minute tournaments; back-to-back games; points per win; win streaks double points | No | Tournament score |
@@ -307,6 +307,8 @@ The server verifies the Supabase JWT on room join.
 | Passes through the stock | Unlimited | §6 |
 | Moving cards back from the foundations | Allowed | §6 |
 | Suit/color swaps | Chosen per match, same for both players | §14 |
+| Time-out with equal foundation cards | Whoever reached that count first wins | §2 |
+| Exact tie at time-out | Draw | §2 |
 | Half B (backend) owner | KianM971 | §5 |
 | Half A (client) owner | KianM971's partner | §5 |
 | First version of `/packages/shared` | Written by Half B, reviewed by Half A | §5 |
