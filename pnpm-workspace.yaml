@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+
+# One version of each shared tool for the whole repo. Packages use "catalog:".
+catalog:
+  "@types/node": ^22.20.8
+  typescript: ^7.1.2
+  vitest: ^5.1.2

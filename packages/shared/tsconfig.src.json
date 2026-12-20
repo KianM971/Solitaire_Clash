@@ -1,0 +1,6 @@
+{
+  // Checks the source without the tests. Vitest pulls in Node types, which would
+  // hide use of Node-only APIs; this package must run on the phone too.
+  "extends": "./tsconfig.json",
+  "exclude": ["src/**/*.test.ts"]
+}
