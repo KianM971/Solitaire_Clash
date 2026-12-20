@@ -8,6 +8,7 @@ catalog:
   typescript: ^7.1.2
   vitest: ^5.1.2
 
-# Colyseus works without this optional native speed-up, so its install script never runs.
+# Both work without their install scripts, so the scripts never run.
 allowBuilds:
+  esbuild: false
   msgpackr-extract: false
