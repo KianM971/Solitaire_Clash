@@ -46,7 +46,7 @@ export function MatchScreenFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** The match itself, for any session. */
+/** The match itself, for any session: the queue's (above) or a friend match's (invite screens). */
 export function MatchView({ session }: { session: MatchSession }) {
   const router = useRouter();
   const phase = useMatchState(session, (state) => state.phase);
@@ -80,7 +80,13 @@ export function MatchView({ session }: { session: MatchSession }) {
     if (connection === "closed" && failure !== null) {
       return <ConnectionFailed onClose={goHome} />;
     }
-    return <Searching onCancel={goHome} />;
+    return (
+      <Searching
+        onCancel={goHome}
+        // Leaves the queue (not a forfeit: no match yet) for a friend match.
+        onInvite={info === null ? () => router.replace("/invite") : undefined}
+      />
+    );
   }
 
   const playable =
@@ -114,11 +120,16 @@ export function MatchView({ session }: { session: MatchSession }) {
   );
 }
 
-function Searching({ onCancel }: { onCancel?: () => void }) {
+function Searching({ onCancel, onInvite }: { onCancel?: () => void; onInvite?: () => void }) {
   return (
     <View style={styles.searching}>
       <ActivityIndicator color="#fff" />
       <Text style={styles.searchingText}>Finding a match…</Text>
+      {onInvite !== undefined && (
+        <Pressable style={styles.invite} onPress={onInvite} accessibilityRole="button">
+          <Text style={styles.inviteText}>Invite a friend instead</Text>
+        </Pressable>
+      )}
       {onCancel !== undefined && (
         <Pressable onPress={onCancel} accessibilityRole="button">
           <Text style={styles.leave}>Cancel</Text>
@@ -157,4 +168,11 @@ const styles = StyleSheet.create({
   searching: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   searchingText: { color: "#fff", fontSize: 16 },
   hint: { color: "#c9e3d2", fontSize: 14 },
+  invite: {
+    backgroundColor: "#fff",
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 20,
+  },
+  inviteText: { color: "#1f6b45", fontWeight: "700", fontSize: 15 },
 });

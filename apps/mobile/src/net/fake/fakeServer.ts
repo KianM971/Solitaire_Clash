@@ -172,6 +172,15 @@ export class FakeMatchServer {
     this.dispose();
   }
 
+  /**
+   * A friend match: there is no queue, so no `joinQueue`. The simulated friend (the bot) joins
+   * after `friendJoinsAfterMs`, then `matchFound` goes out as usual.
+   */
+  openFriendMatch(friendJoinsAfterMs: number): void {
+    if (this.matchId !== null) return;
+    this.openMatch(friendJoinsAfterMs);
+  }
+
   // ---- Dev hooks ---------------------------------------------------------------------------
 
   rejectNextMove(): void {
@@ -224,8 +233,12 @@ export class FakeMatchServer {
 
   private onJoinQueue(): void {
     if (this.matchId !== null) return;
+    this.openMatch(this.options.matchmakingDelayMs);
+  }
+
+  private openMatch(startAfterMs: number): void {
     this.matchId = `fake-${Math.floor(this.options.random() * 1e9).toString(36)}`;
-    this.after(this.options.matchmakingDelayMs, () => this.startMatch());
+    this.after(startAfterMs, () => this.startMatch());
   }
 
   private startMatch(): void {

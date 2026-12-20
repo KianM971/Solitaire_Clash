@@ -4,8 +4,11 @@
  *
  * This is the only file outside src/net/fake/ that may import from it.
  */
+import { ColyseusInviteApi } from "./colyseus/colyseusInviteApi.ts";
 import { type ColyseusDeps, connectColyseus } from "./colyseus/connectColyseus.ts";
+import { FakeInviteApi, type FakeInviteOptions } from "./fake/fakeInviteApi.ts";
 import { createFakeConnection, type FakeConnectionOptions } from "./fake/fakeTransport.ts";
+import type { InviteApi } from "./invite/inviteApi.ts";
 import {
   parseServerUrl,
   SERVER_PLACEHOLDERS,
@@ -55,4 +58,15 @@ export function connectToMatch(options: ConnectOptions = {}): MatchConnection {
   }
   const { transport, dev } = createFakeConnection(options.fake);
   return { transport, dev };
+}
+
+export interface InviteApiOptions {
+  readonly target?: ServerTarget;
+  /** Used only by the fake server. */
+  readonly fake?: FakeInviteOptions;
+}
+
+export function createInviteApi(options: InviteApiOptions = {}): InviteApi {
+  const target = options.target ?? resolveServerTarget();
+  return target.kind === "colyseus" ? new ColyseusInviteApi() : new FakeInviteApi(options.fake);
 }

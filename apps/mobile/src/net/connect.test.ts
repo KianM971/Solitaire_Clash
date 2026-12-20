@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClientLike } from "./colyseus/connectColyseus.ts";
 import { MockRoom } from "./colyseus/mockRoom.ts";
-import { connectToMatch, resolveServerTarget } from "./connect.ts";
+import { connectToMatch, createInviteApi, resolveServerTarget } from "./connect.ts";
+import { NotInContractError } from "./invite/inviteApi.ts";
 import { parseServerUrl, SERVER_PLACEHOLDERS, type ServerPlaceholders } from "./serverConfig.ts";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -140,5 +141,16 @@ describe("fake or real server", () => {
         options: {},
       },
     ]);
+  });
+
+  it("picks the invite API the same way", async () => {
+    const real = createInviteApi({ target: { kind: "colyseus", endpoint: ENDPOINT } });
+    await expect(real.createInvite()).rejects.toBeInstanceOf(NotInContractError);
+    await expect(real.joinInvite("ABCD12")).rejects.toThrow(/not defined in the contract yet/);
+
+    const fake = createInviteApi({ target: { kind: "fake" } });
+    const { invite, connection } = await fake.createInvite();
+    expect(invite.link).toBe(`solitaireclash://invite/${invite.code}`);
+    connection.transport.leave();
   });
 });
