@@ -48,8 +48,9 @@ test("a whole match: both play, the first to clear the deal wins", async () => {
     mode: "friend",
     you: { playerId: "guest-anna", rating: null, isGhost: false },
     opponents: [{ playerId: "guest-ben" }],
-    endsAt: null,
   });
+  // Friend matches last at most 10 minutes (CLAUDE.md §16).
+  expect(found.endsAt).toBe(found.startsAt + 600_000);
   expect(ben.view).toEqual(anna.view);
 
   await Promise.all([anna.playAll(WINNING_MOVES), ben.playAll(WINNING_MOVES.slice(0, 60))]);
