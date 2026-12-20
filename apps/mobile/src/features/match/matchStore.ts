@@ -1,0 +1,283 @@
+/**
+ * The client's side of a server match: what the match screen shows, built only from messages the
+ * contract allows. It never holds a GameState or a seed, and it never decides an outcome.
+ *
+ * Pure TypeScript (no React Native), so it runs in Vitest. React reads it through `useStore`.
+ */
+import type {
+  JoinQueueMessage,
+  MatchEndMessage,
+  MatchMode,
+  MatchSnapshot,
+  Move,
+  MoveRejectedMessage,
+  OpponentProgress,
+  PlayerInfo,
+  ServerTime,
+} from "@solitaire-clash/shared";
+import { createStore, type StoreApi } from "zustand/vanilla";
+import type { ConnectionStatus, MatchTransport } from "../../net/transport.ts";
+import {
+  fromServerState,
+  type OptimisticState,
+  type PlayOutcome,
+  playMove,
+  receiveRejection,
+  receiveReveal,
+} from "./optimistic.ts";
+
+export type MatchPhase = "idle" | "searching" | "playing" | "ended";
+export type MatchOutcome = "win" | "loss" | "draw";
+
+export interface MatchInfo {
+  readonly matchId: string;
+  readonly mode: MatchMode;
+  readonly you: PlayerInfo;
+  readonly opponents: readonly PlayerInfo[];
+  readonly startsAt: ServerTime;
+  readonly endsAt: ServerTime | null;
+}
+
+export interface ClockEstimate {
+  /** Add to local time to get server time. */
+  readonly offsetMs: number;
+  /** Null until the first `clockSync` answer. */
+  readonly roundTripMs: number | null;
+}
+
+export interface Rejection {
+  /** Grows with every rejection, so the UI can react to each one. */
+  readonly id: number;
+  readonly seq: number;
+  readonly reason: MoveRejectedMessage["reason"];
+}
+
+export interface MatchState {
+  readonly phase: MatchPhase;
+  readonly connection: ConnectionStatus;
+  /** A `reconnect` was sent and the snapshot has not arrived yet. */
+  readonly restoring: boolean;
+  readonly info: MatchInfo | null;
+  readonly progress: readonly OpponentProgress[];
+  readonly game: OptimisticState | null;
+  readonly clock: ClockEstimate;
+  readonly lastRejection: Rejection | null;
+  /** The server's verdict, as sent. */
+  readonly result: MatchEndMessage | null;
+  /** The verdict from this player's side. Read from `result`, never worked out locally. */
+  readonly outcome: MatchOutcome | null;
+}
+
+export type MatchPlayResult = PlayOutcome | "notRunning";
+
+export interface MatchClient {
+  readonly store: StoreApi<MatchState>;
+  findMatch(join: JoinQueueMessage): void;
+  play(move: Move): MatchPlayResult;
+  /** Server time now, from the clock estimate. */
+  serverNow(): ServerTime;
+  /** Leaves the match: a forfeit if it is still running. */
+  leave(): void;
+  /** Stops timers and listeners without leaving. */
+  dispose(): void;
+}
+
+export interface MatchClientOptions {
+  /** Local clock. Replace in tests. */
+  readonly now?: () => number;
+  /** For messages that are only logged for now: powerUpUsed and economyEvent. */
+  readonly log?: (message: string, payload: unknown) => void;
+}
+
+/** Clock samples kept; the one with the shortest round trip wins. */
+const CLOCK_SAMPLES = 5;
+const CLOCK_BURST = [0, 300, 600];
+const CLOCK_INTERVAL_MS = 10_000;
+
+const INITIAL_STATE: MatchState = {
+  phase: "idle",
+  connection: "connected",
+  restoring: false,
+  info: null,
+  progress: [],
+  game: null,
+  clock: { offsetMs: 0, roundTripMs: null },
+  lastRejection: null,
+  result: null,
+  outcome: null,
+};
+
+export function createMatchClient(
+  transport: MatchTransport,
+  options: MatchClientOptions = {},
+): MatchClient {
+  const now = options.now ?? Date.now;
+  const log = options.log ?? ((message, payload) => console.log(`[match] ${message}`, payload));
+  const store = createStore<MatchState>(() => ({
+    ...INITIAL_STATE,
+    connection: transport.status,
+  }));
+  const get = store.getState;
+  const set = store.setState;
+
+  let join: JoinQueueMessage | null = null;
+  let clockSamples: { offsetMs: number; roundTripMs: number }[] = [];
+  let clockTimers: ReturnType<typeof setTimeout>[] = [];
+  let clockInterval: ReturnType<typeof setInterval> | null = null;
+
+  const serverNow = () => now() + get().clock.offsetMs;
+
+  const syncClock = () => transport.send("clockSync", { clientSentAt: now() });
+
+  const startClockSync = () => {
+    stopClockSync();
+    clockTimers = CLOCK_BURST.map((delay) => setTimeout(syncClock, delay));
+    clockInterval = setInterval(syncClock, CLOCK_INTERVAL_MS);
+  };
+
+  const stopClockSync = () => {
+    for (const timer of clockTimers) clearTimeout(timer);
+    clockTimers = [];
+    if (clockInterval !== null) clearInterval(clockInterval);
+    clockInterval = null;
+  };
+
+  const sendMoves = (messages: readonly { seq: number; move: Move }[]) => {
+    for (const message of messages) transport.send("move", message);
+  };
+
+  const requestSnapshot = () => {
+    const info = get().info;
+    if (info === null) return;
+    set({ restoring: true });
+    transport.send("reconnect", { matchId: info.matchId });
+  };
+
+  const applySnapshot = (snapshot: MatchSnapshot) => {
+    if (get().phase === "ended" && get().info?.matchId === snapshot.matchId) {
+      set({ restoring: false });
+      return;
+    }
+    set({
+      phase: "playing",
+      restoring: false,
+      info: {
+        matchId: snapshot.matchId,
+        mode: snapshot.mode,
+        you: snapshot.you,
+        opponents: snapshot.opponents,
+        startsAt: snapshot.startsAt,
+        endsAt: snapshot.endsAt,
+      },
+      progress: snapshot.progress,
+      game: fromServerState(snapshot.state),
+    });
+    startClockSync();
+  };
+
+  const unsubscribers = [
+    transport.onMessage("matchFound", applySnapshot),
+    transport.onMessage("reconnect", applySnapshot),
+
+    transport.onMessage("cardRevealed", (message) => {
+      const game = get().game;
+      if (game === null) return;
+      const step = receiveReveal(game, message);
+      if (step.outcome === "desync") {
+        requestSnapshot();
+        return;
+      }
+      set({ game: step.state });
+      sendMoves(step.send);
+    }),
+
+    transport.onMessage("moveRejected", (message) => {
+      const game = get().game;
+      if (game === null || get().phase !== "playing") return;
+      const step = receiveRejection(game, message);
+      if (step.outcome === "ignored") return;
+      set({
+        game: step.state,
+        lastRejection: {
+          id: (get().lastRejection?.id ?? 0) + 1,
+          seq: message.seq,
+          reason: message.reason,
+        },
+      });
+    }),
+
+    transport.onMessage("opponentProgress", (message) => {
+      const others = get().progress.filter((entry) => entry.playerId !== message.playerId);
+      set({ progress: [...others, message] });
+    }),
+
+    transport.onMessage("clockSync", ({ clientSentAt, serverTime }) => {
+      const receivedAt = now();
+      const roundTripMs = receivedAt - clientSentAt;
+      if (roundTripMs < 0) return;
+      // The server read its clock about halfway through the round trip.
+      const offsetMs = serverTime + roundTripMs / 2 - receivedAt;
+      clockSamples = [...clockSamples, { offsetMs, roundTripMs }].slice(-CLOCK_SAMPLES);
+      const best = clockSamples.reduce((a, b) => (b.roundTripMs < a.roundTripMs ? b : a));
+      set({ clock: { offsetMs: best.offsetMs, roundTripMs: best.roundTripMs } });
+    }),
+
+    transport.onMessage("matchEnd", (message) => {
+      const { info, game } = get();
+      if (info === null || message.matchId !== info.matchId) return;
+      stopClockSync();
+      const you = info.you.playerId;
+      set({
+        phase: "ended",
+        restoring: false,
+        result: message,
+        outcome: message.winnerId === null ? "draw" : message.winnerId === you ? "win" : "loss",
+        game: game === null ? null : fromServerState(game.view),
+      });
+    }),
+
+    // Display-only for now. Power-ups do nothing yet (§16), and balances are never computed here.
+    transport.onMessage("powerUpUsed", (message) => log("powerUpUsed", message)),
+    transport.onMessage("economyEvent", (message) => log("economyEvent", message)),
+
+    transport.onStatusChange((status) => {
+      const was = get().connection;
+      set({ connection: status });
+      if (status !== "connected" || was !== "reconnecting") return;
+      const { phase } = get();
+      if (phase === "playing" || phase === "ended") requestSnapshot();
+      else if (phase === "searching" && join !== null) transport.send("joinQueue", join);
+    }),
+  ];
+
+  const dispose = () => {
+    stopClockSync();
+    for (const unsubscribe of unsubscribers) unsubscribe();
+  };
+
+  return {
+    store,
+    serverNow,
+    findMatch(message) {
+      if (get().phase !== "idle") return;
+      join = message;
+      set({ phase: "searching" });
+      transport.send("joinQueue", message);
+      startClockSync();
+    },
+    play(move) {
+      const { phase, connection, restoring, game, info } = get();
+      if (phase !== "playing" || connection !== "connected" || restoring) return "notRunning";
+      if (game === null || info === null || serverNow() < info.startsAt) return "notRunning";
+      const step = playMove(game, move);
+      set({ game: step.state });
+      sendMoves(step.send);
+      return step.outcome;
+    },
+    leave() {
+      dispose();
+      transport.leave();
+    },
+    dispose,
+  };
+}
