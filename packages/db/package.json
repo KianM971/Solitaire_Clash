@@ -6,9 +6,19 @@
   "exports": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc",
-    "test": "vitest run"
+    "test": "vitest run",
+    "generate": "drizzle-kit generate",
+    "migrate": "drizzle-kit migrate"
+  },
+  "dependencies": {
+    "@solitaire-clash/shared": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "postgres": "^4.3.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@types/node": "catalog:",
+    "drizzle-kit": "^0.31.11",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
