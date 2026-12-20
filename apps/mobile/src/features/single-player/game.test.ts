@@ -6,6 +6,7 @@ import {
 } from "@solitaire-clash/shared";
 import { describe, expect, test } from "vitest";
 import { position, testSeed } from "../../test/positions";
+import { stockTapMove, tapMove } from "../board/moveIntents";
 import {
   canUndo,
   elapsedMs,
@@ -132,5 +133,28 @@ describe("elapsedMs", () => {
     expect(elapsedMs(playing, 4_000)).toBe(3_000);
     const won = mustPlay(playing, { type: "tableauToFoundation", from: 0 }, 9_000);
     expect(elapsedMs(won, 99_000)).toBe(8_000);
+  });
+});
+
+describe("undo across a whole game", () => {
+  test("undoing every move of a long game returns to the deal", () => {
+    const start = startGame(testSeed(11));
+    let game = start;
+    for (let i = 0; i < 300; i++) {
+      const view = toVisibleState(game.state);
+      const sources = view.tableau.flatMap((column, c) =>
+        column.faceUp.map((_, index) => ({ pile: "tableau", column: c, index }) as const),
+      );
+      const move =
+        [{ pile: "waste" } as const, ...sources]
+          .map((source) => tapMove(view, source))
+          .find((candidate) => candidate !== null && candidate.type !== "foundationToTableau") ??
+        stockTapMove(view);
+      if (move === null) break;
+      game = mustPlay(game, move, i);
+    }
+    expect(game.history.length).toBeGreaterThan(50);
+    while (canUndo(game)) game = undo(game) as SinglePlayerGame;
+    expect(game.state).toEqual(start.state);
   });
 });
