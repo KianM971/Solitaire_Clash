@@ -1,0 +1,46 @@
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import type { MatchDevHooks } from "../../net/transport.ts";
+
+/** Fake-server controls for development builds only. Renders nothing in release builds. */
+export function DevPanel({ dev }: { dev: MatchDevHooks | null }) {
+  const [open, setOpen] = useState(false);
+  if (!__DEV__ || dev === null) return null;
+
+  const actions: [string, () => void][] = [
+    ["Reject next move", () => dev.rejectNextMove()],
+    ["Drop 3 s", () => dev.dropConnection(3000)],
+    ["Drop past grace", () => dev.dropConnection(dev.reconnectGraceMs + 2000)],
+    ["Opponent drops 3 s", () => dev.dropOpponent(3000)],
+    ["Force timeout", () => dev.forceTimeout()],
+  ];
+  return (
+    <View style={styles.panel}>
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button">
+        <Text style={styles.toggle}>{open ? "Hide dev tools" : "Dev tools"}</Text>
+      </Pressable>
+      {open && (
+        <View style={styles.actions}>
+          {actions.map(([label, run]) => (
+            <Pressable key={label} style={styles.action} onPress={run} accessibilityRole="button">
+              <Text style={styles.actionText}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  panel: { paddingHorizontal: 8, paddingVertical: 4, gap: 6 },
+  toggle: { color: "#f5c542", fontSize: 12, fontWeight: "600" },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  action: {
+    backgroundColor: "rgba(0,0,0,0.4)",
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+  },
+  actionText: { color: "#fff", fontSize: 12 },
+});
