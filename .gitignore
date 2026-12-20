@@ -9,6 +9,9 @@ coverage/
 .env.*
 !.env.example
 
+# Generated deal pools: seeds are secret, see packages/solver/README.md
+*.jsonl
+
 # OS and editor
 .DS_Store
 Thumbs.db
