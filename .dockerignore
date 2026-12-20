@@ -1,0 +1,13 @@
+# Only what the server needs goes into the Docker image. No .env files and no local installs.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!packages
+!apps
+apps/*
+!apps/server
+**/node_modules
+**/.env*
+**/.turbo
+**/*.test.ts
