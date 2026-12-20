@@ -1,0 +1,305 @@
+import { type GameState, toBoardShape } from "@solitaire-clash/shared";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import {
+  createClient,
+  startMatch,
+  startTestServer,
+  TestPlayer,
+  WINNING_MOVES,
+  winningStates,
+} from "./test-helpers.ts";
+
+let server: Awaited<ReturnType<typeof startTestServer>>;
+
+beforeAll(async () => {
+  // Expected problems, such as refused logins, would hide real ones in the output.
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  server = await startTestServer({
+    shortGrace: { reconnectGraceMs: 200 },
+    shortInvite: { inviteLifetimeMs: 200 },
+    slowStart: { startDelayMs: 400 },
+    timed: { timeLimitMs: 900 },
+    normalRate: { maxMessagesPerSecond: 100, reconnectGraceMs: 200 },
+  });
+});
+
+afterAll(() => server.stop());
+
+const firstMove = WINNING_MOVES[0] as (typeof WINNING_MOVES)[number];
+
+/** What was stored about the match this player is in. */
+async function history(player: TestPlayer) {
+  const { matchId } = await player.wait("matchFound");
+  const ofMatch = (record: { readonly matchId: string }) => record.matchId === matchId;
+  const { starts, moves, ends } = server.store;
+  return {
+    starts: starts.filter(ofMatch),
+    moves: moves.filter(ofMatch),
+    ends: ends.filter(ofMatch),
+  };
+}
+
+test("a whole match: both play, the first to clear the deal wins", async () => {
+  const before = Date.now();
+  const [anna, ben] = await startMatch(server.port);
+  const found = await anna.wait("matchFound");
+  expect(found).toMatchObject({
+    mode: "friend",
+    you: { playerId: "guest-anna", rating: null, isGhost: false },
+    opponents: [{ playerId: "guest-ben" }],
+  });
+  // Friend matches last at most 10 minutes (CLAUDE.md §16).
+  expect(found.endsAt).toBe(found.startsAt + 600_000);
+  expect(ben.view).toEqual(anna.view);
+
+  await Promise.all([anna.playAll(WINNING_MOVES), ben.playAll(WINNING_MOVES.slice(0, 60))]);
+
+  const end = { matchId: found.matchId, winnerId: "guest-anna", reason: "cleared", rating: null };
+  expect(await anna.wait("matchEnd")).toEqual(end);
+  expect(await ben.wait("matchEnd")).toEqual(end);
+  expect(anna.all("moveRejected")).toEqual([]);
+  // One message about every move of the opponent, the last one with all cards away.
+  expect(ben.all("opponentProgress")).toHaveLength(WINNING_MOVES.length);
+  expect(ben.all("opponentProgress").at(-1)?.board.foundationCount).toBe(52);
+
+  const { starts, moves, ends } = await history(anna);
+  expect(starts).toMatchObject([{ playerIds: ["guest-anna", "guest-ben"], mode: "friend" }]);
+  const annasMoves = moves.filter(({ playerId }) => playerId === "guest-anna");
+  expect(annasMoves.map(({ move }) => move)).toEqual(WINNING_MOVES);
+  expect(annasMoves.map(({ seq }) => seq)).toEqual(WINNING_MOVES.map((_, seq) => seq));
+  const times = annasMoves.map(({ playedAt }) => playedAt);
+  expect(times).toEqual([...times].sort((a, b) => a - b));
+  expect(times[0]).toBeGreaterThanOrEqual(before);
+  expect(times.at(-1)).toBeLessThanOrEqual(Date.now());
+  expect(ends).toMatchObject([{ winnerId: "guest-anna", reason: "cleared" }]);
+
+  ben.send("move", { seq: 60, move: firstMove });
+  expect(await ben.wait("moveRejected")).toMatchObject({ seq: 60, reason: "matchNotRunning" });
+});
+
+test("after a rejected move, the moves already on their way do nothing", async () => {
+  const [anna] = await startMatch(server.port);
+  await anna.play(firstMove);
+  const { view } = anna;
+
+  anna.send("move", { seq: 1, move: { type: "wasteToFoundation" } });
+  anna.send("move", { seq: 2, move: { type: "draw" } });
+  anna.send("move", { seq: 3, move: { type: "draw" } });
+  await anna.sync();
+  expect(anna.all("moveRejected")).toEqual([{ seq: 1, reason: "noCard", state: view }]);
+  expect(anna.all("cardRevealed").filter(({ seq }) => seq > 0)).toEqual([]);
+
+  // The same move sent twice counts once.
+  anna.send("move", { seq: 1, move: { type: "draw" } });
+  anna.send("move", { seq: 1, move: { type: "draw" } });
+  await anna.sync();
+  expect(anna.all("cardRevealed").filter(({ seq }) => seq > 0)).toHaveLength(1);
+  expect(anna.all("moveRejected")).toHaveLength(1);
+  expect((await history(anna)).moves).toHaveLength(2);
+});
+
+test("a player reconnects in mid-game and plays on to win", async () => {
+  const [anna, ben] = await startMatch(server.port);
+  await anna.playAll(WINNING_MOVES.slice(0, 40));
+  const { matchId } = await anna.wait("matchFound");
+  const { view } = anna;
+
+  await anna.loseConnection();
+  await vi.waitFor(() => expect(ben.all("opponentProgress").at(-1)?.connected).toBe(false));
+  await ben.playAll(WINNING_MOVES.slice(0, 10));
+
+  const back = await anna.reconnect();
+  await vi.waitFor(() => expect(ben.all("opponentProgress").at(-1)?.connected).toBe(true));
+  back.send("reconnect", { matchId: "another match" });
+  back.send("reconnect", { matchId });
+  const snapshot = await back.wait("reconnect");
+  expect(back.received).toHaveLength(1);
+  expect(snapshot.state).toEqual(view);
+  const transform = (await history(anna)).starts[0]?.transform;
+  if (transform === undefined) throw new Error("The match was not stored");
+  const board = toBoardShape(winningStates(transform)[10] as GameState);
+  expect(snapshot.progress).toEqual([{ playerId: "guest-ben", connected: true, board }]);
+
+  await back.playAll(WINNING_MOVES.slice(40));
+  expect(await ben.wait("matchEnd")).toMatchObject({ winnerId: "guest-anna", reason: "cleared" });
+});
+
+test("a player who reconnects before their first move gets matchFound again", async () => {
+  const [anna] = await startMatch(server.port);
+  await anna.loseConnection();
+  const back = await anna.reconnect();
+  expect(await back.wait("matchFound")).toEqual(await anna.wait("matchFound"));
+});
+
+test("a reconnection token works only once", async () => {
+  const [anna] = await startMatch(server.port);
+  await anna.loseConnection();
+  await anna.reconnect();
+  await expect(anna.reconnect()).rejects.toThrow();
+});
+
+test("quitting loses the match at once", async () => {
+  const [anna, ben] = await startMatch(server.port);
+  await anna.playAll(WINNING_MOVES.slice(0, 5));
+  await anna.room.leave();
+  expect(await ben.wait("matchEnd")).toMatchObject({ winnerId: "guest-ben", reason: "forfeit" });
+  await expect(TestPlayer.join(server.port, "carl", ben.room.roomId)).rejects.toThrow();
+});
+
+test("not coming back within the grace period loses the match", async () => {
+  const [anna, ben] = await startMatch(server.port, "shortGrace");
+  const lostAt = Date.now();
+  await anna.loseConnection();
+  expect(await ben.wait("matchEnd")).toMatchObject({ winnerId: "guest-ben", reason: "forfeit" });
+  expect(Date.now() - lostAt).toBeGreaterThanOrEqual(180);
+  await expect(anna.reconnect()).rejects.toThrow();
+  // The room closes by itself afterwards.
+  await vi.waitFor(() => expect(ben.closeCodes).toEqual([4000]));
+});
+
+test("a player who was away when the match ended still gets the result", async () => {
+  const [anna, ben] = await startMatch(server.port);
+  const { matchId } = await anna.wait("matchFound");
+  await ben.play(firstMove);
+  await ben.loseConnection();
+  await anna.playAll(WINNING_MOVES);
+  const back = await ben.reconnect();
+  back.send("reconnect", { matchId });
+  expect((await back.wait("reconnect")).state).toEqual(ben.view);
+  expect(await back.wait("matchEnd")).toMatchObject({ winnerId: "guest-anna", reason: "cleared" });
+});
+
+test("time-out: the most foundation cards win", async () => {
+  const [anna, ben] = await startMatch(server.port, "timed");
+  const { startsAt, endsAt } = await anna.wait("matchFound");
+  expect(endsAt).toBe(startsAt + 900);
+  // The 28th move puts the first card on a foundation.
+  await ben.playAll(WINNING_MOVES.slice(0, 28));
+  const end = { winnerId: "guest-ben", reason: "timeout" };
+  expect(await anna.wait("matchEnd")).toMatchObject(end);
+  expect(await ben.wait("matchEnd")).toMatchObject(end);
+});
+
+test("time-out: without any foundation cards it is a draw", async () => {
+  const [anna, ben] = await startMatch(server.port, "timed");
+  await ben.playAll(WINNING_MOVES.slice(0, 10));
+  const end = { winnerId: null, reason: "timeout" };
+  expect(await anna.wait("matchEnd")).toMatchObject(end);
+  expect((await history(ben)).ends).toMatchObject([end]);
+});
+
+test("moves before the start are refused", async () => {
+  const [anna] = await startMatch(server.port, "slowStart");
+  const { startsAt, state } = await anna.wait("matchFound");
+  anna.send("move", { seq: 0, move: firstMove });
+  expect(await anna.wait("moveRejected")).toEqual({ seq: 0, reason: "matchNotRunning", state });
+  await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(startsAt));
+  await anna.play(firstMove);
+  await anna.sync();
+  expect(anna.all("moveRejected")).toHaveLength(1);
+});
+
+test("malformed messages change nothing and do not end the match", async () => {
+  const [anna, ben] = await startMatch(server.port);
+  const garbage = [undefined, null, 1, "x", [], {}, { seq: 0 }, { seq: "0", move: firstMove }];
+  for (const type of ["move", "clockSync", "reconnect", "powerUpUsed", "joinQueue", "hack", 7]) {
+    for (const payload of garbage) anna.room.send(type, payload);
+  }
+  const badMoves = [null, { type: "x" }, { type: "draw", x: 1 }, { type: "wasteToTableau", to: 9 }];
+  for (const move of badMoves) anna.room.send("move", { seq: 0, move });
+  anna.room.send("clockSync", { clientSentAt: Number.NaN });
+  await anna.sync();
+
+  const rejected = anna.all("moveRejected");
+  // The bad moves, and `{ seq: 0 }` without a move.
+  expect(rejected).toHaveLength(badMoves.length + 1);
+  expect(rejected.every(({ seq, reason }) => seq === 0 && reason === "malformed")).toBe(true);
+  // Besides those only matchFound and the answer to `sync`.
+  expect(anna.received).toHaveLength(rejected.length + 2);
+  // Colyseus requests reach the same handlers. Their answer must not give anything away.
+  expect(await anna.room.request("move", { seq: 1, move: null })).toBeFalsy();
+  await anna.play(firstMove);
+  await ben.wait("opponentProgress");
+});
+
+test("a client that floods the server is disconnected and nobody else is", async () => {
+  const [anna, ben] = await startMatch(server.port, "normalRate");
+  for (let count = 0; count < 500; count++) anna.room.send("move", { seq: 999, move: firstMove });
+  await vi.waitFor(() => expect(anna.closeCodes).toEqual([4002]), { timeout: 3_000 });
+  expect(ben.closeCodes).toEqual([]);
+  expect(await ben.wait("matchEnd")).toMatchObject({ winnerId: "guest-ben", reason: "forfeit" });
+});
+
+test("a message that is too large disconnects the client", async () => {
+  vi.spyOn(console, "error").mockImplementationOnce(() => {});
+  const [anna, ben] = await startMatch(server.port, "shortGrace");
+  anna.room.send("move", { seq: 0, move: "x".repeat(2_000) });
+  expect(await ben.wait("matchEnd")).toMatchObject({ winnerId: "guest-ben", reason: "forfeit" });
+});
+
+test("clockSync answers with the server time", async () => {
+  const host = await TestPlayer.create(server.port, "anna");
+  host.send("clockSync", { clientSentAt: 123.5 });
+  const { clientSentAt, serverTime } = await host.wait("clockSync");
+  expect(clientSentAt).toBe(123.5);
+  expect(Math.abs(serverTime - Date.now())).toBeLessThan(1_000);
+});
+
+test("only a logged-in player with the invite code gets into a match", async () => {
+  const { port } = server;
+  const hosts = [await TestPlayer.create(port, "anna"), await TestPlayer.create(port, "ben")];
+  const codes = hosts.map(({ room }) => room.roomId);
+  expect(codes[0]).toMatch(/^[\w-]{22}$/);
+  expect(codes[0]).not.toBe(codes[1]);
+
+  await expect(TestPlayer.join(port, "not a name", codes[0] as string)).rejects.toThrow(
+    "logged in",
+  );
+  const stranger = createClient(port, "carl");
+  await expect(stranger.join("friendMatch")).rejects.toThrow();
+  expect(codes).not.toContain((await stranger.joinOrCreate("friendMatch")).roomId);
+  stranger.auth.token = undefined as never;
+  await expect(stranger.joinById(codes[0] as string)).rejects.toThrow("logged in");
+});
+
+test("a player cannot join their own invite, and the friend still can", async () => {
+  const host = await TestPlayer.create(server.port, "anna");
+  await expect(TestPlayer.join(server.port, "anna", host.room.roomId)).rejects.toThrow("already");
+  await TestPlayer.join(server.port, "ben", host.room.roomId);
+  await host.wait("matchFound");
+  await expect(TestPlayer.join(server.port, "carl", host.room.roomId)).rejects.toThrow();
+});
+
+test("the match waits for a host who left the app to share the invite", async () => {
+  const host = await TestPlayer.create(server.port, "anna", "shortGrace");
+  await host.loseConnection();
+  // Longer than the grace period: a waiting host has as long as the invite.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const friend = await TestPlayer.join(server.port, "ben", host.room.roomId);
+  await friend.sync();
+  expect(friend.all("matchFound")).toEqual([]);
+  const back = await host.reconnect();
+  await Promise.all([back.wait("matchFound"), friend.wait("matchFound")]);
+  await back.play(firstMove);
+});
+
+test("a friend who leaves before the start makes room for another", async () => {
+  const host = await TestPlayer.create(server.port, "anna");
+  await host.loseConnection();
+  const ben = await TestPlayer.join(server.port, "ben", host.room.roomId);
+  await ben.room.leave();
+  await TestPlayer.join(server.port, "carl", host.room.roomId);
+  const back = await host.reconnect();
+  expect((await back.wait("matchFound")).opponents).toMatchObject([{ playerId: "guest-carl" }]);
+});
+
+test("an invite ends when it expires or when the host leaves", async () => {
+  const expired = await TestPlayer.create(server.port, "anna", "shortInvite");
+  await vi.waitFor(() => expect(expired.closeCodes).toEqual([4000]));
+  await expect(TestPlayer.join(server.port, "ben", expired.room.roomId)).rejects.toThrow();
+
+  const cancelled = await TestPlayer.create(server.port, "anna");
+  await cancelled.room.leave();
+  await expect(TestPlayer.join(server.port, "ben", cancelled.room.roomId)).rejects.toThrow();
+});

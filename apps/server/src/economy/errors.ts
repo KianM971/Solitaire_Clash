@@ -1,0 +1,27 @@
+export type EconomyErrorCode =
+  /** A currency would drop below zero. */
+  | "insufficientFunds"
+  /** An item count would drop below zero. */
+  | "insufficientItems"
+  /** A balance or item count would become too large to store exactly. */
+  | "overflow"
+  /** The same key, match or purchase was used before with different content. */
+  | "conflict"
+  /** Malformed input: a bug in the calling code, or an unchecked client message. */
+  | "invalid"
+  /** No such reward, product, table or table match. */
+  | "notFound";
+
+/** Nothing was changed when this is thrown. */
+export class EconomyError extends Error {
+  readonly code: EconomyErrorCode;
+  /** Whose account caused the error, for example which of two players cannot pay. */
+  readonly playerId: string | null;
+
+  constructor(code: EconomyErrorCode, message: string, playerId: string | null = null) {
+    super(message);
+    this.name = "EconomyError";
+    this.code = code;
+    this.playerId = playerId;
+  }
+}

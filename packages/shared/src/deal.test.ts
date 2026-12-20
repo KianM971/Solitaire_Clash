@@ -75,10 +75,8 @@ describe("deal transforms", () => {
               ? { ...move, suit: transformSuit(move.suit, transform) }
               : move;
           swapped = play(swapped, swappedMove);
-          for (const suit of SUITS) {
-            const count = swapped.foundations[transformSuit(suit, transform)];
-            expect(count).toBe(after.foundations[suit]);
-          }
+          const counts = SUITS.map((suit) => swapped.foundations[transformSuit(suit, transform)]);
+          expect(counts.join()).toBe(SUITS.map((suit) => after.foundations[suit]).join());
         }
       }
     }

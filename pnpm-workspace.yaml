@@ -7,3 +7,8 @@ catalog:
   "@types/node": ^22.20.8
   typescript: ^7.1.2
   vitest: ^5.1.2
+
+# Both work without their install scripts, so the scripts never run.
+allowBuilds:
+  esbuild: false
+  msgpackr-extract: false
