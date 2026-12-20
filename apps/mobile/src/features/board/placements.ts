@@ -1,0 +1,121 @@
+import { type Card, type Rank, SUITS, type Suit, type VisibleState } from "@solitaire-clash/shared";
+import { cardId } from "./cardFace";
+import { type BoardLayout, tableauCardY } from "./layout";
+
+/** Where a card the player touches lives. `index` counts the column's face-up cards from 0. */
+export type CardSource =
+  | { readonly pile: "waste" }
+  | { readonly pile: "tableau"; readonly column: number; readonly index: number }
+  | { readonly pile: "foundation"; readonly suit: Suit };
+
+/** One card view on the board. Face-down cards have no identity, only a slot key. */
+export interface Placement {
+  readonly key: string;
+  /** null for a face-down card. */
+  readonly card: Card | null;
+  readonly x: number;
+  readonly y: number;
+  /** Stacking order. Cards in flight are raised above everything by the card view. */
+  readonly z: number;
+  /** Set when the player may tap or drag this card. */
+  readonly source: CardSource | null;
+  /** Keys of the cards that move with this one when dragged, itself first, joined by commas. */
+  readonly group: string;
+  /** Set for tableau cards: used to order the deal animation. */
+  readonly tableau: { readonly column: number; readonly position: number } | null;
+}
+
+/** How many cards of each pile are drawn. Cards further down are hidden by the ones on top. */
+const STOCK_VIEWS = 3;
+const WASTE_VIEWS = 3;
+const FOUNDATION_VIEWS = 2;
+
+export function computePlacements(
+  view: VisibleState,
+  layout: BoardLayout,
+  options: { readonly allFoundationCards?: boolean } = {},
+): Placement[] {
+  const placements: Placement[] = [];
+  const base = { source: null, group: "", tableau: null };
+
+  for (let i = 0; i < Math.min(view.stockCount, STOCK_VIEWS); i++) {
+    placements.push({
+      ...base,
+      key: `stock-${i}`,
+      card: null,
+      x: layout.stockX,
+      y: layout.topRowY,
+      z: i,
+    });
+  }
+
+  const shown = view.waste.slice(-WASTE_VIEWS);
+  const fanned = view.settings.drawCount > 1;
+  shown.forEach((card, i) => {
+    const fromTop = shown.length - 1 - i;
+    const isTop = fromTop === 0;
+    placements.push({
+      ...base,
+      key: cardId(card),
+      card,
+      x: layout.wasteX - (fanned ? fromTop * layout.wasteFan : 0),
+      y: layout.topRowY,
+      z: view.waste.length - fromTop,
+      source: isTop ? { pile: "waste" } : null,
+      group: isTop ? cardId(card) : "",
+    });
+  });
+
+  for (const suit of SUITS) {
+    const top = view.foundations[suit];
+    const lowest = options.allFoundationCards ? 1 : Math.max(1, top - FOUNDATION_VIEWS + 1);
+    for (let rank = lowest; rank <= top; rank++) {
+      const card: Card = { suit, rank: rank as Rank };
+      const isTop = rank === top;
+      placements.push({
+        ...base,
+        key: cardId(card),
+        card,
+        x: layout.foundationX[suit],
+        y: layout.topRowY,
+        z: rank,
+        source: isTop ? { pile: "foundation", suit } : null,
+        group: isTop ? cardId(card) : "",
+      });
+    }
+  }
+
+  view.tableau.forEach((column, columnIndex) => {
+    const x = layout.columnX[columnIndex] ?? 0;
+    const { faceDownCount } = column;
+    const faceUpCount = column.faceUp.length;
+    const y = (position: number) => tableauCardY(layout, faceDownCount, faceUpCount, position);
+    for (let position = 0; position < faceDownCount; position++) {
+      placements.push({
+        ...base,
+        key: `down-${columnIndex}-${position}`,
+        card: null,
+        x,
+        y: y(position),
+        z: 10 + position,
+        tableau: { column: columnIndex, position },
+      });
+    }
+    const ids = column.faceUp.map(cardId);
+    column.faceUp.forEach((card, index) => {
+      const position = faceDownCount + index;
+      placements.push({
+        key: cardId(card),
+        card,
+        x,
+        y: y(position),
+        z: 10 + position,
+        source: { pile: "tableau", column: columnIndex, index },
+        group: ids.slice(index).join(","),
+        tableau: { column: columnIndex, position },
+      });
+    });
+  });
+
+  return placements;
+}
