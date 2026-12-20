@@ -1,0 +1,11 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "globalDependencies": ["tsconfig.base.json", ".node-version"],
+  "tasks": {
+    // Packages import each other's source directly. "transit" makes a change in
+    // one package invalidate the cached results of every package that uses it.
+    "transit": { "dependsOn": ["^transit"] },
+    "typecheck": { "dependsOn": ["transit"] },
+    "test": { "dependsOn": ["transit"] }
+  }
+}
