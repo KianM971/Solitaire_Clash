@@ -16,7 +16,7 @@ import type {
   ServerTime,
 } from "@solitaire-clash/shared";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { ConnectionStatus, MatchTransport } from "../../net/transport.ts";
+import type { ConnectionStatus, MatchTransport, TransportFailure } from "../../net/transport.ts";
 import {
   fromServerState,
   type OptimisticState,
@@ -55,6 +55,8 @@ export interface Rejection {
 export interface MatchState {
   readonly phase: MatchPhase;
   readonly connection: ConnectionStatus;
+  /** Why the connection closed, if it closed without `leave()`. */
+  readonly failure: TransportFailure | null;
   /** A `reconnect` was sent and the snapshot has not arrived yet. */
   readonly restoring: boolean;
   readonly info: MatchInfo | null;
@@ -73,6 +75,11 @@ export type MatchPlayResult = PlayOutcome | "notRunning";
 export interface MatchClient {
   readonly store: StoreApi<MatchState>;
   findMatch(join: JoinQueueMessage): void;
+  /**
+   * Waits for `matchFound` without joining a queue: for friend matches, where the server starts
+   * the match once both players are in.
+   */
+  waitForMatch(): void;
   play(move: Move): MatchPlayResult;
   /** Server time now, from the clock estimate. */
   serverNow(): ServerTime;
@@ -97,6 +104,7 @@ const CLOCK_INTERVAL_MS = 10_000;
 const INITIAL_STATE: MatchState = {
   phase: "idle",
   connection: "connected",
+  failure: null,
   restoring: false,
   info: null,
   progress: [],
@@ -116,6 +124,7 @@ export function createMatchClient(
   const store = createStore<MatchState>(() => ({
     ...INITIAL_STATE,
     connection: transport.status,
+    failure: transport.failure,
   }));
   const get = store.getState;
   const set = store.setState;
@@ -242,11 +251,15 @@ export function createMatchClient(
 
     transport.onStatusChange((status) => {
       const was = get().connection;
-      set({ connection: status });
-      if (status !== "connected" || was !== "reconnecting") return;
+      set({ connection: status, failure: transport.failure });
+      // Messages sent while connecting or reconnecting were lost: send again what still matters.
+      if (status !== "connected" || was === "connected") return;
       const { phase } = get();
       if (phase === "playing" || phase === "ended") requestSnapshot();
-      else if (phase === "searching" && join !== null) transport.send("joinQueue", join);
+      else if (phase === "searching") {
+        if (join !== null) transport.send("joinQueue", join);
+        startClockSync();
+      }
     }),
   ];
 
@@ -263,6 +276,11 @@ export function createMatchClient(
       join = message;
       set({ phase: "searching" });
       transport.send("joinQueue", message);
+      startClockSync();
+    },
+    waitForMatch() {
+      if (get().phase !== "idle") return;
+      set({ phase: "searching" });
       startClockSync();
     },
     play(move) {

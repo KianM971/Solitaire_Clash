@@ -1,15 +1,58 @@
 /**
- * The one place that decides which server a match talks to. For now that is always the in-process
- * fake server; step 5 adds the real colyseus.js room here behind the same MatchTransport interface.
+ * The one place that decides which server a match talks to: the real Colyseus server when
+ * EXPO_PUBLIC_SERVER_URL is set, the in-process fake server otherwise.
  *
  * This is the only file outside src/net/fake/ that may import from it.
  */
+import { type ColyseusDeps, connectColyseus } from "./colyseus/connectColyseus.ts";
 import { createFakeConnection, type FakeConnectionOptions } from "./fake/fakeTransport.ts";
+import {
+  parseServerUrl,
+  SERVER_PLACEHOLDERS,
+  type ServerEndpoint,
+  type ServerPlaceholders,
+  serverUrlFromEnv,
+} from "./serverConfig.ts";
 import type { MatchConnection } from "./transport.ts";
 
-export type ConnectOptions = FakeConnectionOptions;
+export type ServerTarget =
+  { readonly kind: "fake" } | { readonly kind: "colyseus"; readonly endpoint: ServerEndpoint };
+
+/**
+ * Unset or blank means the fake server. A value that is not a server URL throws, so a typo never
+ * silently falls back to the fake server.
+ */
+export function resolveServerTarget(url: string | undefined = serverUrlFromEnv()): ServerTarget {
+  if (url === undefined || url.trim() === "") return { kind: "fake" };
+  const endpoint = parseServerUrl(url);
+  if (endpoint === null) {
+    throw new Error(
+      `EXPO_PUBLIC_SERVER_URL is not a server URL: "${url}". Use http(s):// or ws(s)://host[:port].`,
+    );
+  }
+  return { kind: "colyseus", endpoint };
+}
+
+export interface ConnectOptions {
+  /** Defaults to the one from EXPO_PUBLIC_SERVER_URL. */
+  readonly target?: ServerTarget;
+  /** Used only by the fake server. */
+  readonly fake?: FakeConnectionOptions;
+  /** Used only by the real server. Defaults to the placeholders in serverConfig.ts. */
+  readonly server?: ServerPlaceholders;
+  /** Used only by the real server. For tests. */
+  readonly colyseus?: ColyseusDeps;
+}
 
 export function connectToMatch(options: ConnectOptions = {}): MatchConnection {
-  const { transport, dev } = createFakeConnection(options);
+  const target = options.target ?? resolveServerTarget();
+  if (target.kind === "colyseus") {
+    return connectColyseus(
+      target.endpoint,
+      options.server ?? SERVER_PLACEHOLDERS,
+      options.colyseus ?? {},
+    );
+  }
+  const { transport, dev } = createFakeConnection(options.fake);
   return { transport, dev };
 }

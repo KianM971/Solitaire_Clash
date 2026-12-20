@@ -1,20 +1,32 @@
 import type { ClientMessages, ServerMessages } from "@solitaire-clash/shared";
 
 /**
+ * - `connecting`: the first connection is being opened (joining the room). Messages sent now are
+ *   lost; the match client sends what it needs once it is `connected`.
  * - `connected`: messages flow both ways.
  * - `reconnecting`: the connection was lost and the transport is trying to get it back. Messages sent
  *   now are lost. Once it is `connected` again, ask for a fresh snapshot with `reconnect`.
  * - `closed`: the match connection is over (after `leave`, or when reconnecting gave up).
  */
-export type ConnectionStatus = "connected" | "reconnecting" | "closed";
+export type ConnectionStatus = "connecting" | "connected" | "reconnecting" | "closed";
+
+/** Why a transport closed without `leave()` being called. */
+export interface TransportFailure {
+  /** `joinFailed`: never got into the room. `lost`: the connection ended and did not come back. */
+  readonly kind: "joinFailed" | "lost";
+  /** For logs, not for players. */
+  readonly detail: string;
+}
 
 /**
  * The client's side of a match connection. It mirrors the Colyseus room API (`room.send`,
  * `room.onMessage`, `room.leave`) typed with the shared contract, so the fake server and the real
- * colyseus.js room can sit behind the same interface.
+ * Colyseus room (src/net/colyseus/) can sit behind the same interface.
  */
 export interface MatchTransport {
   readonly status: ConnectionStatus;
+  /** Set when the status became `closed` without `leave()`. Null otherwise. */
+  readonly failure: TransportFailure | null;
   send<K extends keyof ClientMessages>(name: K, payload: ClientMessages[K]): void;
   /** Returns a function that removes the handler. */
   onMessage<K extends keyof ServerMessages>(

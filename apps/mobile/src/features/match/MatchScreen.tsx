@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import type { ReactNode } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ConnectOptions } from "../../net/connect.ts";
@@ -18,10 +19,12 @@ function useFakeOptions(): ConnectOptions {
   const params = useLocalSearchParams<{ ghost?: string; limit?: string }>();
   const limit = params.limit === undefined ? undefined : Number(params.limit);
   return {
-    server: {
-      ...(params.limit === "none" ? { timeLimitMs: null } : {}),
-      ...(limit !== undefined && Number.isFinite(limit) ? { timeLimitMs: limit * 1000 } : {}),
-      bot: params.ghost === "1" ? { isGhost: true, displayName: "Ghost of a past game" } : {},
+    fake: {
+      server: {
+        ...(params.limit === "none" ? { timeLimitMs: null } : {}),
+        ...(limit !== undefined && Number.isFinite(limit) ? { timeLimitMs: limit * 1000 } : {}),
+        bot: params.ghost === "1" ? { isGhost: true, displayName: "Ghost of a past game" } : {},
+      },
     },
   };
 }
@@ -29,19 +32,29 @@ function useFakeOptions(): ConnectOptions {
 export function MatchScreen() {
   const session = useMatchSession(useFakeOptions());
   return (
-    <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
+    <MatchScreenFrame>
       {session === null ? <Searching /> : <MatchView session={session} />}
+    </MatchScreenFrame>
+  );
+}
+
+export function MatchScreenFrame({ children }: { children: ReactNode }) {
+  return (
+    <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
+      {children}
     </SafeAreaView>
   );
 }
 
-function MatchView({ session }: { session: MatchSession }) {
+/** The match itself, for any session. */
+export function MatchView({ session }: { session: MatchSession }) {
   const router = useRouter();
   const phase = useMatchState(session, (state) => state.phase);
   const info = useMatchState(session, (state) => state.info);
   const game = useMatchState(session, (state) => state.game);
   const connection = useMatchState(session, (state) => state.connection);
   const restoring = useMatchState(session, (state) => state.restoring);
+  const failure = useMatchState(session, (state) => state.failure);
   const now = useServerNow(session, 500);
 
   const goHome = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -64,6 +77,9 @@ function MatchView({ session }: { session: MatchSession }) {
   };
 
   if (phase === "searching" || phase === "idle" || info === null || game === null) {
+    if (connection === "closed" && failure !== null) {
+      return <ConnectionFailed onClose={goHome} />;
+    }
     return <Searching onCancel={goHome} />;
   }
 
@@ -112,6 +128,18 @@ function Searching({ onCancel }: { onCancel?: () => void }) {
   );
 }
 
+function ConnectionFailed({ onClose }: { onClose: () => void }) {
+  return (
+    <View style={styles.searching}>
+      <Text style={styles.searchingText}>Couldn't reach the game server.</Text>
+      <Text style={styles.hint}>Check your connection and try again.</Text>
+      <Pressable onPress={onClose} accessibilityRole="button">
+        <Text style={styles.leave}>Close</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#1f6b45" },
   match: { flex: 1 },
@@ -128,4 +156,5 @@ const styles = StyleSheet.create({
   boardArea: { flex: 1, justifyContent: "flex-end", paddingTop: 12 },
   searching: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   searchingText: { color: "#fff", fontSize: 16 },
+  hint: { color: "#c9e3d2", fontSize: 14 },
 });

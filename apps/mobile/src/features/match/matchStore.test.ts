@@ -11,9 +11,11 @@ const GRACE = 5000;
 const OFFSET = 4321;
 const draw: Move = { type: "draw" };
 
-function setup(options: ConnectOptions = {}) {
+type FakeOptions = NonNullable<ConnectOptions["fake"]>;
+
+function setup(options: FakeOptions = {}) {
   const logged: { message: string; payload: unknown }[] = [];
-  const { transport, dev } = connectToMatch({
+  const fake: FakeOptions = {
     ...options,
     server: {
       seed: seedNumber(1),
@@ -27,7 +29,8 @@ function setup(options: ConnectOptions = {}) {
       bot: { enabled: false, ...options.server?.bot },
     },
     link: { latencyMs: LATENCY, jitterMs: 0, ...options.link },
-  });
+  };
+  const { transport, dev } = connectToMatch({ target: { kind: "fake" }, fake });
   if (dev === null) throw new Error("Expected the fake server");
   const client = createMatchClient(transport, {
     log: (message, payload) => logged.push({ message, payload }),

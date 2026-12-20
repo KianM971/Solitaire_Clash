@@ -91,6 +91,8 @@ export function createFakeConnection(options: FakeConnectionOptions = {}): FakeC
     get status() {
       return status;
     },
+    // The fake connection only closes through leave().
+    failure: null,
     send<K extends keyof ClientMessages>(name: K, payload: ClientMessages[K]) {
       if (status !== "connected") return;
       const wire = JSON.stringify(payload);
