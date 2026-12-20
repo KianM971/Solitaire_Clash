@@ -30,7 +30,7 @@ CI runs lint, typecheck and tests on every pull request.
 
 | Path | Contents |
 |---|---|
-| `apps/mobile` | Expo iOS app (Half A, not created yet) |
+| `apps/mobile` | Expo iOS app (Half A). Run `pnpm --filter @solitaire-clash/mobile start` |
 | `apps/server` | Colyseus game server |
 | `packages/shared` | Rules engine, seeded RNG, shared types, network messages |
 | `packages/solver` | Klondike solver and deal-pool generation |
