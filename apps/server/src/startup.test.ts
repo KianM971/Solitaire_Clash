@@ -82,7 +82,7 @@ test("guest login and artificial deals are impossible in production", () => {
 
 test("match settings come from the environment", () => {
   expect(readMatchConfig({})).toEqual(DEFAULT_MATCH_CONFIG);
-  expect(DEFAULT_MATCH_CONFIG.timeLimitMs).toBeNull();
+  expect(DEFAULT_MATCH_CONFIG.timeLimitMs).toBe(600_000);
   expect(
     readMatchConfig({ MATCH_TIME_LIMIT_SECONDS: "300", RECONNECT_GRACE_SECONDS: "20" }),
   ).toEqual({ ...DEFAULT_MATCH_CONFIG, timeLimitMs: 300_000, reconnectGraceMs: 20_000 });

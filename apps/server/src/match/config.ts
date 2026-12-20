@@ -12,8 +12,8 @@ export interface MatchConfig {
 }
 
 export const DEFAULT_MATCH_CONFIG: MatchConfig = {
-  timeLimitMs: null,
-  // PLACEHOLDER values: the owner has not decided these three yet.
+  // Values decided by the owner (CLAUDE.md §16).
+  timeLimitMs: 10 * 60_000,
   reconnectGraceMs: 30_000,
   startDelayMs: 3_000,
   inviteLifetimeMs: 10 * 60_000,
