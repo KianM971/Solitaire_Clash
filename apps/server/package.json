@@ -5,13 +5,18 @@
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
+    "dev": "node --watch src/dev.ts",
+    "start": "node src/main.ts",
     "typecheck": "tsc",
     "test": "vitest run"
   },
   "dependencies": {
+    "@colyseus/core": "^0.18.30",
+    "@colyseus/ws-transport": "^0.18.5",
     "@solitaire-clash/shared": "workspace:*"
   },
   "devDependencies": {
+    "@colyseus/sdk": "^0.18.10",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

@@ -45,6 +45,15 @@ function allCards(state: GameState): string[] {
   ].map((c) => `${c.rank} ${c.suit}`);
 }
 
+/** Whether the cards go down by one in alternating colors. */
+function isRun(column: readonly Card[]): boolean {
+  return column.every((upper, index) => {
+    const lower = column[index - 1];
+    if (lower === undefined) return true;
+    return upper.rank === lower.rank - 1 && isRedCard(upper) !== isRedCard(lower);
+  });
+}
+
 function deepFreeze(value: unknown): void {
   if (typeof value !== "object" || value === null || Object.isFrozen(value)) return;
   Object.freeze(value);
@@ -275,19 +284,16 @@ describe.each([1, 3] as const)("in random games (draw %i)", (drawCount) => {
   test("cards are never lost, duplicated or left covered", () => {
     for (const game of games) {
       for (const { before, after } of randomGame(game, drawCount, 200)) {
+        // One `expect` per position: thousands of them are what makes tests slow.
         const found = allCards(after);
-        expect(found).toHaveLength(52);
-        expect(new Set(found).size).toBe(52);
-        expect(after.moveCount).toBe(before.moveCount + 1);
-        for (const { faceDown, faceUp } of after.tableau) {
-          if (faceDown.length > 0) expect(faceUp.length).toBeGreaterThan(0);
-          const isRun = faceUp.every((upper, index) => {
-            const lower = faceUp[index - 1];
-            if (lower === undefined) return true;
-            return upper.rank === lower.rank - 1 && isRedCard(upper) !== isRedCard(lower);
-          });
-          expect(isRun).toBe(true);
-        }
+        const problems = [
+          found.length !== 52 && "wrong number of cards",
+          new Set(found).size !== 52 && "duplicate card",
+          after.moveCount !== before.moveCount + 1 && "wrong move count",
+          after.tableau.some((c) => c.faceDown.length > 0 && c.faceUp.length === 0) && "covered",
+          !after.tableau.every((c) => isRun(c.faceUp)) && "not a run",
+        ].filter(Boolean);
+        expect(problems).toEqual([]);
       }
     }
   });
@@ -313,7 +319,7 @@ describe.each([1, 3] as const)("in random games (draw %i)", (drawCount) => {
         view ??= toVisibleState(before);
         expect(revealCount(view, move)).toBe(revealed.length);
         view = applyMoveToView(view, move, JSON.parse(JSON.stringify(revealed)));
-        expect(view).toEqual(toVisibleState(after));
+        expect(JSON.stringify(view)).toBe(JSON.stringify(toVisibleState(after)));
       }
     }
   });
