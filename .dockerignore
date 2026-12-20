@@ -11,3 +11,6 @@ apps/*
 **/.env*
 **/.turbo
 **/*.test.ts
+
+# Deal pools are secret and must never be in an image.
+**/*.jsonl
