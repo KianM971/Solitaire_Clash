@@ -129,6 +129,7 @@ export function createFakeConnection(options: FakeConnectionOptions = {}): FakeC
       reconnectGraceMs: serverOptions.reconnectGraceMs,
       rejectNextMove: () => server.rejectNextMove(),
       forceTimeout: () => server.forceTimeout(),
+      clearOpponent: (leadMs) => server.clearOpponent(leadMs),
       dropOpponent: (durationMs) => server.dropOpponent(durationMs),
       dropConnection: (durationMs) => {
         if (status !== "connected") return;

@@ -39,7 +39,7 @@ function setup(options: FakeOptions = {}) {
   const view = () => {
     const game = state().game;
     if (game === null) throw new Error("No game");
-    return game.view;
+    return game.history.state;
   };
   const start = () => {
     client.findMatch({ mode: "ranked" });
@@ -94,7 +94,7 @@ describe("match client", () => {
     const match = setup();
     match.start();
     const stock = match.view().stockCount;
-    expect(match.client.play(draw)).toBe("awaitingReveal");
+    expect(match.client.play(draw)).toBe("awaitingServer");
     expect(match.client.play(draw)).toBe("buffered");
     expect(match.view().waste).toHaveLength(0);
     vi.advanceTimersByTime(ROUND_TRIP);
@@ -123,7 +123,7 @@ describe("match client", () => {
     vi.advanceTimersByTime(ROUND_TRIP);
     expect(match.view()).toEqual(deal.view);
     // Play goes on from the server's state.
-    expect(match.client.play(draw)).toBe("awaitingReveal");
+    expect(match.client.play(draw)).toBe("awaitingServer");
     vi.advanceTimersByTime(ROUND_TRIP);
     expect(match.view().waste).toHaveLength(1);
   });
@@ -143,7 +143,7 @@ describe("match client", () => {
     expect(match.state().restoring).toBe(false);
     expect(match.view().moveCount).toBe(0);
     expect(match.state().game?.pendingReveal).toBeNull();
-    expect(match.client.play(draw)).toBe("awaitingReveal");
+    expect(match.client.play(draw)).toBe("awaitingServer");
   });
 
   it("tracks the opponent's progress and connection", () => {
@@ -204,6 +204,94 @@ describe("match client", () => {
     vi.advanceTimersByTime(LATENCY);
     expect(match.logged.map((entry) => entry.message)).toEqual(["economyEvent"]);
     expect(JSON.stringify(match.state())).not.toMatch(/coins|gems|balances/);
+  });
+
+  it("undoes at once and shows the Ranked penalty on the player's own clock", () => {
+    const deal = dealWithQuietMove();
+    const match = setup({ server: { seed: deal.seed } });
+    match.start();
+    expect(match.state().info?.rules).toMatchObject({ undo: true, undoPenaltyMs: 2000 });
+    expect(match.client.undo()).toBe("nothingToUndo");
+    match.client.play(deal.quietMove);
+    expect(match.client.undo()).toBe("applied");
+    expect(match.view()).toEqual({ ...deal.view, moveCount: 2 });
+    expect(match.client.ownNow()).toBe(match.client.serverNow() + 2000);
+    vi.advanceTimersByTime(ROUND_TRIP);
+    expect(match.state().game).toMatchObject({ penaltyMs: 2000, unconfirmed: [] });
+    expect(match.client.ownNow()).toBe(match.client.serverNow() + 2000);
+    expect(match.state().lastRejection).toBeNull();
+    // Play goes on with the next number.
+    match.client.play(deal.quietMove);
+    vi.advanceTimersByTime(ROUND_TRIP);
+    expect(match.view()).toEqual({ ...applyMoveToView(deal.view, deal.quietMove), moveCount: 3 });
+    expect(match.state().game?.unconfirmed).toEqual([]);
+  });
+
+  it("can still undo after a reconnect, from the server's undoCount", () => {
+    const deal = dealWithQuietMove();
+    const match = setup({ server: { seed: deal.seed } });
+    match.start();
+    match.client.play(deal.quietMove);
+    vi.advanceTimersByTime(ROUND_TRIP);
+    match.dev.dropConnection(1000);
+    vi.advanceTimersByTime(1000 + ROUND_TRIP);
+    expect(match.state().game?.earlierUndos).toBe(1);
+    expect(match.client.undo()).toBe("awaitingServer");
+    vi.advanceTimersByTime(ROUND_TRIP);
+    expect(match.view()).toEqual({ ...deal.view, moveCount: 2 });
+    expect(match.client.undo()).toBe("nothingToUndo");
+  });
+
+  it("rolls back when the server says there is nothing to undo", () => {
+    const deal = dealWithQuietMove();
+    const match = setup({ server: { seed: deal.seed } });
+    match.start();
+    match.client.play(deal.quietMove);
+    vi.advanceTimersByTime(ROUND_TRIP);
+    match.dev.rejectNextMove();
+    match.client.undo();
+    vi.advanceTimersByTime(ROUND_TRIP);
+    expect(match.state().lastRejection?.reason).toBe("nothingToUndo");
+    expect(match.view()).toEqual(applyMoveToView(deal.view, deal.quietMove));
+    expect(match.client.ownNow()).toBe(match.client.serverNow());
+  });
+
+  it("plays on after the opponent cleared, until the player's own clock gets there", () => {
+    const deal = dealWithQuietMove();
+    const match = setup({ server: { seed: deal.seed } });
+    match.start();
+    match.dev.clearOpponent(10_000);
+    vi.advanceTimersByTime(LATENCY);
+    const clearedAt = match.state().progress[0]?.clearedAt ?? 0;
+    expect(clearedAt - match.client.ownNow()).toBe(10_000 - LATENCY);
+    expect(match.state().phase).toBe("playing");
+    // The undo penalty leaves two seconds less.
+    match.client.play(deal.quietMove);
+    match.client.undo();
+    vi.advanceTimersByTime(8000 - LATENCY - 1);
+    expect(match.state().phase).toBe("playing");
+    vi.advanceTimersByTime(1 + LATENCY);
+    expect(match.state().phase).toBe("ended");
+    expect(match.state().outcome).toBe("loss");
+    expect(match.state().result?.reason).toBe("cleared");
+  });
+
+  it("stops the player's game when the server says it is finished", () => {
+    const deal = dealWithQuietMove();
+    const match = setup({ server: { seed: deal.seed, timeLimitMs: 10_000 } });
+    match.start();
+    match.client.play(deal.quietMove);
+    match.client.undo();
+    vi.advanceTimersByTime(8500); // own clock: 10.5 s, opponent's: 8.5 s
+    expect(match.state().phase).toBe("playing");
+    match.client.play(deal.quietMove);
+    vi.advanceTimersByTime(ROUND_TRIP);
+    expect(match.state().lastRejection?.reason).toBe("finished");
+    expect(match.state().finished).toBe(true);
+    expect(match.client.play(draw)).toBe("notRunning");
+    expect(match.client.undo()).toBe("notRunning");
+    vi.advanceTimersByTime(1500 + LATENCY);
+    expect(match.state().phase).toBe("ended");
   });
 
   it("closes the connection on leave", () => {

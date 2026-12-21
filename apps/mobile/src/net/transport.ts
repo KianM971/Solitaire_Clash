@@ -41,12 +41,14 @@ export interface MatchTransport {
 
 /** Test and dev controls that only the fake server offers. Null for a real server. */
 export interface MatchDevHooks {
-  /** The server rejects the next move it would have accepted. */
+  /** The server rejects the next move or undo it would have accepted. */
   rejectNextMove(): void;
   /** Cuts the connection for this long. Messages in flight are lost. */
   dropConnection(durationMs: number): void;
   /** The opponent loses their connection for this long. */
   dropOpponent(durationMs: number): void;
+  /** The opponent clears the deal, with this long left until they can no longer be beaten. */
+  clearOpponent(leadMs: number): void;
   /** Ends the match now as if the time limit had run out. */
   forceTimeout(): void;
   /** How long the server waits for a lost player before they forfeit. */

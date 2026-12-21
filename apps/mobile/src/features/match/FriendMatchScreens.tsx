@@ -1,8 +1,8 @@
 /**
  * Friend matches: the host shares an invite and waits; the friend opens the link and joins. Once
  * the server sends `matchFound`, both see the normal match screen. Friend matches are unrated and
- * follow the same rules as any server match: the server decides the outcome, there is no undo, and
- * there are no power-ups (the contract does not carry the chosen mode of a friend match yet).
+ * follow the same rules as any server match: the server decides the outcome. Undo costs no time
+ * there, and there are no power-ups.
  */
 import { useRouter } from "expo-router";
 import { useState } from "react";

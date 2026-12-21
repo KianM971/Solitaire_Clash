@@ -1,8 +1,9 @@
+import { isCleared } from "@solitaire-clash/shared";
 import { useEffect, useRef } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
 import { colors, radius } from "../../ui/theme.ts";
-import { REJECTION_TEXT } from "./format.ts";
-import { type MatchSession, useMatchState } from "./useMatch.ts";
+import { formatClock, REJECTION_TEXT } from "./format.ts";
+import { type MatchSession, useMatchState, useOwnNow } from "./useMatch.ts";
 
 /** Shown while the connection is down and until the reconnect snapshot has arrived. */
 export function ReconnectBanner({ session }: { session: MatchSession }) {
@@ -18,6 +19,38 @@ export function ReconnectBanner({ session }: { session: MatchSession }) {
 
   return (
     <View style={styles.banner} accessibilityLiveRegion="polite">
+      <Text style={styles.bannerText}>{text}</Text>
+    </View>
+  );
+}
+
+/**
+ * One player is done but the other can still win: a countdown once the opponent has cleared the
+ * deal, or that we are waiting for the opponent. Only display: the server ends the match.
+ */
+export function PlayOnBanner({ session }: { session: MatchSession }) {
+  const phase = useMatchState(session, (state) => state.phase);
+  const finished = useMatchState(session, (state) => state.finished);
+  const cleared = useMatchState(
+    session,
+    ({ game }) => game !== null && isCleared(game.history.state),
+  );
+  const clearedAt = useMatchState(
+    session,
+    (state) => state.progress.find((entry) => entry.clearedAt !== null)?.clearedAt ?? null,
+  );
+  const ownNow = useOwnNow(session);
+  if (phase !== "playing") return null;
+
+  let text: string | null = null;
+  if (cleared) text = "You cleared the deal! Waiting for the result…";
+  else if (finished) text = "Your game is over. Waiting for the result…";
+  else if (clearedAt !== null) {
+    text = `Your opponent cleared the deal. Clear it within ${formatClock(clearedAt - ownNow, true)} to win!`;
+  }
+  if (text === null) return null;
+  return (
+    <View style={[styles.banner, clearedAt !== null && !cleared && styles.urgent]}>
       <Text style={styles.bannerText}>{text}</Text>
     </View>
   );
@@ -51,7 +84,13 @@ export function RejectionNotice({ session }: { session: MatchSession }) {
 
 const styles = StyleSheet.create({
   banner: { backgroundColor: colors.warning, paddingVertical: 6, paddingHorizontal: 12 },
-  bannerText: { color: colors.onBright, fontWeight: "600", textAlign: "center" },
+  urgent: { backgroundColor: colors.opponent },
+  bannerText: {
+    color: colors.onBright,
+    fontWeight: "600",
+    textAlign: "center",
+    fontVariant: ["tabular-nums"],
+  },
   notice: {
     position: "absolute",
     alignSelf: "center",

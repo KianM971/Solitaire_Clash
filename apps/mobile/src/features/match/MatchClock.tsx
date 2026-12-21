@@ -1,13 +1,21 @@
 import { StyleSheet, Text, View } from "react-native";
 import { colors } from "../../ui/theme.ts";
 import { formatClock } from "./format.ts";
-import { type MatchSession, useMatchState, useServerNow } from "./useMatch.ts";
+import { shownPenaltyMs } from "./optimistic.ts";
+import { type MatchSession, useMatchState, useOwnNow, useServerNow } from "./useMatch.ts";
 
-/** Counts down to `endsAt` in server time, or counts up when the match has no time limit. */
+/**
+ * The player's own clock: server time plus their undo penalties. Counts down to `endsAt`, or up if
+ * the match has no time limit. In Ranked every undo moves it ahead (CLAUDE.md §6).
+ */
 export function MatchClock({ session }: { session: MatchSession }) {
   const info = useMatchState(session, (state) => state.info);
   const phase = useMatchState(session, (state) => state.phase);
   const now = useServerNow(session);
+  const ownNow = useOwnNow(session);
+  const penaltyMs = useMatchState(session, ({ game }) =>
+    game === null || info === null ? 0 : shownPenaltyMs(game, info.rules.undoPenaltyMs),
+  );
   if (info === null) return null;
 
   if (now < info.startsAt && phase === "playing") {
@@ -24,18 +32,31 @@ export function MatchClock({ session }: { session: MatchSession }) {
     return (
       <View style={styles.box}>
         <Text style={styles.label}>Time</Text>
-        <Text style={styles.time}>{ended ? "–" : formatClock(now - info.startsAt, false)}</Text>
+        <Text style={styles.time}>{ended ? "–" : formatClock(ownNow - info.startsAt, false)}</Text>
+        <Penalty ms={penaltyMs} />
       </View>
     );
   }
-  const left = info.endsAt - now;
+  const left = info.endsAt - ownNow;
   return (
     <View style={styles.box}>
       <Text style={styles.label}>Time left</Text>
       <Text style={[styles.time, left < 30_000 && !ended && styles.urgent]}>
         {formatClock(ended ? 0 : left, true)}
       </Text>
+      <Penalty ms={penaltyMs} />
     </View>
+  );
+}
+
+/** How far undos have moved the clock ahead so far. */
+function Penalty({ ms }: { ms: number }) {
+  if (ms === 0) return null;
+  const seconds = ms / 1000;
+  return (
+    <Text style={styles.penalty} accessibilityLabel={`${seconds} seconds of undo penalty`}>
+      +{seconds} s undo
+    </Text>
   );
 }
 
@@ -43,5 +64,6 @@ const styles = StyleSheet.create({
   box: { alignItems: "center", minWidth: 72 },
   label: { fontSize: 11, color: colors.textDim, textTransform: "uppercase" },
   time: { fontSize: 22, fontWeight: "700", color: colors.text, fontVariant: ["tabular-nums"] },
+  penalty: { fontSize: 11, fontWeight: "600", color: colors.warning },
   urgent: { color: colors.negative },
 });
