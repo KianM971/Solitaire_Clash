@@ -122,7 +122,6 @@ export function MatchView({ session }: { session: MatchSession }) {
   return (
     <View style={styles.match}>
       <ReconnectBanner session={session} />
-      <PlayOnBanner session={session} />
       <View style={styles.header}>
         <Pressable onPress={confirmLeave} accessibilityRole="button" hitSlop={12}>
           <Text style={styles.leave}>{phase === "ended" ? "Close" : "Leave"}</Text>
@@ -144,15 +143,16 @@ export function MatchView({ session }: { session: MatchSession }) {
           celebrate={outcome === "win" && isCleared(view)}
         />
       </View>
-      {undo && (
-        <View style={styles.toolbar}>
+      <View style={styles.toolbar}>
+        <PlayOnBanner session={session} />
+        {undo && (
           <Button
             label={undoPenaltyMs === 0 ? "Undo" : `Undo (+${undoPenaltyMs / 1000} s)`}
             disabled={!playable || undosLeft(game) === 0}
             onPress={undoLastMove}
           />
-        </View>
-      )}
+        )}
+      </View>
       <DevPanel dev={session.dev} />
       <RejectionNotice session={session} />
       <MatchEndOverlay session={session} onDone={goHome} />
@@ -196,7 +196,13 @@ const styles = StyleSheet.create({
   opponent: { paddingHorizontal: 8 },
   boardArea: { flex: 1, paddingTop: 12 },
   /** On the right, within reach of the thumb. */
-  toolbar: { flexDirection: "row", justifyContent: "flex-end", padding: 12 },
+  toolbar: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 12,
+    minHeight: 72,
+    padding: 12,
+  },
   searching: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   searchingText: { color: colors.text, fontSize: 16 },
   hint: { color: colors.textDim, fontSize: 14 },

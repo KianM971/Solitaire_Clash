@@ -29,6 +29,9 @@ export function ReconnectBanner({ session }: { session: MatchSession }) {
 /**
  * One player is done but the other can still win: a countdown once the opponent has cleared the
  * deal, or that we are waiting for the opponent. Only display: the server ends the match.
+ *
+ * It sits in the bottom bar, which is always there: a banner that comes and goes would resize the
+ * board and disturb cards that are moving.
  */
 export function PlayOnBanner({ session }: { session: MatchSession }) {
   const phase = useMatchState(session, (state) => state.phase);
@@ -48,12 +51,14 @@ export function PlayOnBanner({ session }: { session: MatchSession }) {
   if (cleared) text = "You cleared the deal! Waiting for the result…";
   else if (finished) text = "Your game is over. Waiting for the result…";
   else if (clearedAt !== null) {
-    text = `Your opponent cleared the deal. Clear it within ${formatClock(clearedAt - ownNow, true)} to win!`;
+    text = `Opponent cleared! ${formatClock(clearedAt - ownNow, true)} left to be faster.`;
   }
   if (text === null) return null;
   return (
-    <View style={[styles.banner, clearedAt !== null && !cleared && styles.urgent]}>
-      <Text style={styles.bannerText}>{text}</Text>
+    <View style={[styles.playOn, clearedAt !== null && !cleared && styles.urgent]}>
+      <Text style={styles.bannerText} numberOfLines={2} adjustsFontSizeToFit>
+        {text}
+      </Text>
     </View>
   );
 }
@@ -87,6 +92,14 @@ export function RejectionNotice({ session }: { session: MatchSession }) {
 
 const styles = StyleSheet.create({
   banner: { backgroundColor: colors.warning, paddingVertical: 6, paddingHorizontal: 12 },
+  playOn: {
+    flex: 1,
+    height: 48,
+    justifyContent: "center",
+    paddingHorizontal: 10,
+    borderRadius: radius.medium,
+    backgroundColor: colors.warning,
+  },
   urgent: { backgroundColor: colors.opponent },
   bannerText: {
     color: colors.onBright,

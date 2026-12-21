@@ -111,6 +111,24 @@ describe("optimistic moves", () => {
     expect(without.state.buffered).toEqual([]);
   });
 
+  it("moves only the touched card when the player tries twice while waiting", () => {
+    const { game, move } = drawThenPlayable();
+    const drawn = play(game, draw);
+    const fresh = fromServerState({ state: toVisibleState(game), undoCount: 0, penaltyMs: 0 });
+    // Any waste move will do for the second try, so it would take the next card if it could.
+    const anywhere: Move[] = [
+      { type: "wasteToFoundation" },
+      ...Array.from({ length: 7 }, (_, to): Move => ({ type: "wasteToTableau", to })),
+    ];
+    let state = playMove(fresh, [draw]).state;
+    state = playMove(state, [move]).state;
+    state = playMove(state, anywhere).state;
+    expect(state.buffered).toHaveLength(2);
+    const step = receiveReveal(state, { seq: game.moveCount, revealed: drawn.revealed });
+    expect(step.send).toEqual([{ seq: game.moveCount + 1, move }]);
+    expect(step.state.buffered).toEqual([]);
+  });
+
   it("caps what may wait", () => {
     let state = playMove(start, [draw]).state;
     const move: Move = { type: "wasteToFoundation" };
@@ -152,8 +170,8 @@ describe("optimistic moves", () => {
         expect(step.outcome).not.toBe("illegal");
         state = step.state;
         for (const next of step.send) if ("move" in next) wire.push(next);
-        // Time passes while a move waits for a card, so an answer comes in.
-        while (wire.length > delay || state.buffered.length > 2) answer();
+        // A player acts on what they see, so nothing follows a move that still waits for a card.
+        while (wire.length > delay || state.buffered.length > 0) answer();
       }
       while (wire.length > 0) answer();
       expect(viewOf(state)).toEqual(toVisibleState(server));

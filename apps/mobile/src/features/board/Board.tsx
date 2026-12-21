@@ -97,6 +97,11 @@ function BoardLayer({
     return () => clearTimeout(timer);
   }, [transition.exits]);
 
+  // Disabling the board cancels a drag without a drop, so let go of the cards here.
+  useEffect(() => {
+    if (disabled) setReleaseToken((token) => token + 1);
+  }, [disabled]);
+
   const latest = useRef({ state, layout, onMove, disabled });
   latest.current = { state, layout, onMove, disabled };
 
