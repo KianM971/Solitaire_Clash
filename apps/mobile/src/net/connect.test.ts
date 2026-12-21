@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClientLike } from "./colyseus/connectColyseus.ts";
 import { MockRoom } from "./colyseus/mockRoom.ts";
-import { connectToMatch, createInviteApi, resolveServerTarget } from "./connect.ts";
-import { NotInContractError } from "./invite/inviteApi.ts";
-import { parseServerUrl, SERVER_PLACEHOLDERS, type ServerPlaceholders } from "./serverConfig.ts";
+import { connectToMatch, createInviteApi, hasPublicQueue, resolveServerTarget } from "./connect.ts";
+import { guestName } from "./guestLogin.ts";
+import { parseServerUrl, type ServerPlaceholders } from "./serverConfig.ts";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -21,6 +21,10 @@ function mockClient(room = new MockRoom()) {
     },
     create: async (roomName, options) => {
       calls.push({ method: "create", roomName, options });
+      return room;
+    },
+    joinById: async (roomName, options) => {
+      calls.push({ method: "joinById", roomName, options });
       return room;
     },
   };
@@ -126,27 +130,30 @@ describe("fake or real server", () => {
     expect(room.sent).toEqual([{ type: "clockSync", payload: { clientSentAt: 5 } }]);
   });
 
-  it("sends no token while the placeholder has none", async () => {
-    const { client, calls } = mockClient();
+  it("logs in as a guest until there are accounts", async () => {
+    const { client } = mockClient();
     connectToMatch({
       target: { kind: "colyseus", endpoint: ENDPOINT },
       colyseus: { createClient: () => client },
     });
     await settle();
-    expect(client.auth.token).toBeUndefined();
-    expect(calls).toEqual([
-      {
-        method: SERVER_PLACEHOLDERS.joinMethod,
-        roomName: SERVER_PLACEHOLDERS.queueRoomName,
-        options: {},
-      },
-    ]);
+    expect(client.auth.token).toBe(`guest:${guestName()}`);
+  });
+
+  it("offers the public queue only where there is one", () => {
+    expect(hasPublicQueue({ kind: "fake" })).toBe(true);
+    expect(hasPublicQueue({ kind: "colyseus", endpoint: ENDPOINT })).toBe(false);
   });
 
   it("picks the invite API the same way", async () => {
-    const real = createInviteApi({ target: { kind: "colyseus", endpoint: ENDPOINT } });
-    await expect(real.createInvite()).rejects.toBeInstanceOf(NotInContractError);
-    await expect(real.joinInvite("ABCD12")).rejects.toThrow(/not defined in the contract yet/);
+    const { client, calls } = mockClient();
+    const real = createInviteApi({
+      target: { kind: "colyseus", endpoint: ENDPOINT },
+      colyseus: { createClient: () => client },
+    });
+    const joined = await real.joinInvite("ABCD12");
+    expect(calls).toEqual([{ method: "joinById", roomName: "ABCD12", options: undefined }]);
+    joined.transport.leave();
 
     const fake = createInviteApi({ target: { kind: "fake" } });
     const { invite, connection } = await fake.createInvite();

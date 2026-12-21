@@ -1,6 +1,6 @@
-import { FriendInviteScreen } from "../../features/match/FriendMatchScreens.tsx";
+import { FriendStartScreen } from "../../features/match/FriendMatchScreens.tsx";
 
-/** Creates a friend invite and waits for the friend. */
+/** Starts a friend match: create an invite or enter a code. */
 export default function InviteRoute() {
-  return <FriendInviteScreen />;
+  return <FriendStartScreen />;
 }

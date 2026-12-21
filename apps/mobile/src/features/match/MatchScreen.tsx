@@ -6,7 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { giveFeedback } from "../../lib/feedback.ts";
 import { haptic } from "../../lib/haptics.ts";
 import { preloadSounds } from "../../lib/sound.ts";
-import type { ConnectOptions } from "../../net/connect.ts";
+import { type ConnectOptions, hasPublicQueue } from "../../net/connect.ts";
 import { Button } from "../../ui/Button.tsx";
 import { colors } from "../../ui/theme.ts";
 import { Board } from "../board/Board.tsx";
@@ -38,11 +38,27 @@ function useFakeOptions(): ConnectOptions {
 }
 
 export function MatchScreen() {
+  return <MatchScreenFrame>{hasPublicQueue() ? <QueueMatch /> : <NoQueue />}</MatchScreenFrame>;
+}
+
+function QueueMatch() {
   const session = useMatchSession(useFakeOptions());
+  return session === null ? <Searching /> : <MatchView session={session} />;
+}
+
+/** The real server has only friend matches so far. */
+function NoQueue() {
+  const router = useRouter();
   return (
-    <MatchScreenFrame>
-      {session === null ? <Searching /> : <MatchView session={session} />}
-    </MatchScreenFrame>
+    <View style={styles.searching}>
+      <Text style={styles.searchingText}>Only friend matches work on this server for now.</Text>
+      <Button label="Play a friend" kind="primary" onPress={() => router.replace("/invite")} />
+      <Button
+        label="Close"
+        kind="plain"
+        onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+      />
+    </View>
   );
 }
 
@@ -224,6 +240,6 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   searching: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-  searchingText: { color: colors.text, fontSize: 16 },
+  searchingText: { color: colors.text, fontSize: 16, textAlign: "center" },
   hint: { color: colors.textDim, fontSize: 14 },
 });

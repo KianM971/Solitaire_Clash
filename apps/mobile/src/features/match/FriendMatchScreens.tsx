@@ -6,17 +6,110 @@
  */
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Share, StyleSheet, Text, View } from "react-native";
-import { createInviteApi } from "../../net/connect.ts";
-import { type Invite, InviteError } from "../../net/invite/inviteApi.ts";
-import { isInviteCode } from "../../net/invite/inviteLink.ts";
+import {
+  ActivityIndicator,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { createInviteApi, usesGuestLogin } from "../../net/connect.ts";
+import { guestName, isGuestName, setGuestName } from "../../net/guestLogin.ts";
+import { type Invite, inviteReasonText } from "../../net/invite/inviteApi.ts";
+import { inviteMessage, readInviteCode } from "../../net/invite/inviteLink.ts";
 import { Button } from "../../ui/Button.tsx";
 import { colors, radius } from "../../ui/theme.ts";
 import { MatchScreenFrame, MatchView } from "./MatchScreen.tsx";
 import { type FriendOpening, useFriendSession } from "./useFriendSession.ts";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
 
-export function FriendInviteScreen() {
+/** Where a friend match starts: make an invite, or type or paste the code of a friend's. */
+export function FriendStartScreen() {
+  const router = useRouter();
+  const [hosting, setHosting] = useState(false);
+  const [askName] = useState(() => usesGuestLogin());
+  const [name, setName] = useState(guestName);
+  const [text, setText] = useState("");
+  const code = readInviteCode(text);
+  const nameIsFine = !askName || isGuestName(name);
+  if (hosting) return <HostScreen />;
+
+  const start = (go: () => void) => {
+    if (askName) setGuestName(name);
+    go();
+  };
+  return (
+    <MatchScreenFrame>
+      <ScrollView
+        contentContainerStyle={styles.start}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
+        <Text style={styles.title}>Play a friend</Text>
+        {askName && (
+          <View style={styles.section}>
+            <Text style={styles.label}>Your name</Text>
+            <TextInput
+              {...PLAIN_INPUT}
+              style={styles.input}
+              value={name}
+              onChangeText={setName}
+              maxLength={20}
+              accessibilityLabel="Your name"
+            />
+            {!nameIsFine && (
+              <Text style={styles.hint}>Use 1 to 20 letters, digits, _ or -, without spaces.</Text>
+            )}
+          </View>
+        )}
+        <View style={styles.section}>
+          <Button
+            label="Create an invite"
+            kind="primary"
+            disabled={!nameIsFine}
+            onPress={() => start(() => setHosting(true))}
+          />
+        </View>
+        <View style={styles.section}>
+          <Text style={styles.label}>Got a code?</Text>
+          <TextInput
+            {...PLAIN_INPUT}
+            style={styles.input}
+            value={text}
+            onChangeText={setText}
+            // A pasted message has several lines. The code is found in it.
+            multiline
+            placeholder="Paste your friend's message or code"
+            placeholderTextColor={colors.textDim}
+            accessibilityLabel="Invite code"
+          />
+          {text.trim() !== "" && code === null && (
+            <Text style={styles.hint}>There is no invite code in this yet.</Text>
+          )}
+          <Button
+            label="Join"
+            disabled={code === null || !nameIsFine}
+            onPress={() => start(() => code !== null && router.push(`/invite/${code}`))}
+          />
+        </View>
+        <Button label="Back" kind="plain" onPress={() => goHome(router)} />
+      </ScrollView>
+    </MatchScreenFrame>
+  );
+}
+
+/** Codes and names must arrive exactly as typed. */
+const PLAIN_INPUT = {
+  autoCapitalize: "none",
+  autoCorrect: false,
+  spellCheck: false,
+  autoComplete: "off",
+  keyboardAppearance: "dark",
+} as const;
+
+function HostScreen() {
   const [api] = useState(() => createInviteApi());
   const state = useFriendSession(async (): Promise<FriendOpening> => {
     const { invite, connection } = await api.createInvite();
@@ -28,7 +121,6 @@ export function FriendInviteScreen() {
 export function FriendJoinScreen({ code }: { code: string }) {
   const [api] = useState(() => createInviteApi());
   const state = useFriendSession(async (): Promise<FriendOpening> => {
-    if (!isInviteCode(code)) throw new InviteError("invalidCode");
     return { connection: await api.joinInvite(code), invite: null };
   });
   return <FriendMatch state={state} waitingText="Joining your friend's match…" />;
@@ -63,11 +155,14 @@ function ReadyFriendMatch({
 }) {
   const phase = useMatchState(session, (state) => state.phase);
   const connection = useMatchState(session, (state) => state.connection);
+  const serverError = useMatchState(session, (state) => state.serverError);
   if (phase === "playing" || phase === "ended") return <MatchView session={session} />;
   if (connection === "closed") {
-    return <Problem message="The connection to the game server was lost. Please try again." />;
+    const lost = "The connection to the game server was lost. Please try again.";
+    return <Problem message={serverError === null ? lost : inviteReasonText(serverError)} />;
   }
-  return <Waiting text={waitingText} invite={invite} />;
+  const text = connection === "reconnecting" ? "Connection lost. Reconnecting…" : waitingText;
+  return <Waiting text={text} invite={invite} />;
 }
 
 function Waiting({ text, invite }: { text: string; invite: Invite | null }) {
@@ -77,7 +172,7 @@ function Waiting({ text, invite }: { text: string; invite: Invite | null }) {
     if (invite === null) return;
     setShareFailed(false);
     try {
-      await Share.share({ message: `Race me in Solitaire Clash! ${invite.link}` });
+      await Share.share({ message: inviteMessage(invite.code) });
     } catch {
       setShareFailed(true);
     }
@@ -87,8 +182,15 @@ function Waiting({ text, invite }: { text: string; invite: Invite | null }) {
       {invite !== null && (
         <View style={styles.inviteCard}>
           <Text style={styles.label}>Invite code</Text>
-          <Text style={styles.code} selectable accessibilityLabel={`Invite code ${invite.code}`}>
+          <Text
+            style={[styles.code, invite.code.length > 8 && styles.longCode]}
+            selectable
+            accessibilityLabel={`Invite code ${invite.code}`}
+          >
             {invite.code}
+          </Text>
+          <Text style={styles.note}>
+            Send it to your friend. It works once, for 10 minutes. Keep this screen open.
           </Text>
           <Button label="Share invite" kind="primary" onPress={share} />
           {shareFailed && (
@@ -130,6 +232,24 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 360,
   },
+  start: { flexGrow: 1, padding: 24, gap: 28 },
+  title: { color: colors.text, fontSize: 32, fontWeight: "800" },
+  section: { gap: 10 },
+  input: {
+    minHeight: 48,
+    maxHeight: 120,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.medium,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+    color: colors.text,
+    fontSize: 16,
+  },
+  /** The server's codes are 22 characters long. */
+  longCode: { fontSize: 20, letterSpacing: 0.5 },
+  note: { color: colors.textDim, fontSize: 14, textAlign: "center" },
   label: { color: colors.textDim, fontSize: 12, fontWeight: "700", letterSpacing: 1 },
   code: { color: colors.text, fontSize: 32, fontWeight: "800", letterSpacing: 4 },
   text: { color: colors.text, fontSize: 16, textAlign: "center" },

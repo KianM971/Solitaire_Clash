@@ -5,6 +5,7 @@
  * Pure TypeScript (no React Native), so it runs in Vitest. React reads it through `useStore`.
  */
 import type {
+  ErrorReason,
   JoinQueueMessage,
   MatchEndMessage,
   MatchMode,
@@ -66,6 +67,8 @@ export interface MatchState {
   readonly connection: ConnectionStatus;
   /** Why the connection closed, if it closed without `leave()`. */
   readonly failure: TransportFailure | null;
+  /** The last problem the server reported, for example that the invite expired. */
+  readonly serverError: ErrorReason | null;
   /** A `reconnect` was sent and the snapshot has not arrived yet. */
   readonly restoring: boolean;
   readonly info: MatchInfo | null;
@@ -130,6 +133,7 @@ const INITIAL_STATE: MatchState = {
   phase: "idle",
   connection: "connected",
   failure: null,
+  serverError: null,
   restoring: false,
   info: null,
   progress: [],
@@ -308,6 +312,9 @@ export function createMatchClient(
     }),
 
     transport.onMessage("matchEnd", endMatch),
+
+    // If it is fatal, the server closes the room right after.
+    transport.onMessage("error", ({ reason }) => set({ serverError: reason })),
 
     // Display-only for now. Power-ups do nothing yet (§16), and balances are never computed here.
     transport.onMessage("powerUpUsed", (message) => log("powerUpUsed", message)),

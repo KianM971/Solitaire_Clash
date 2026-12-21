@@ -1,11 +1,14 @@
 /**
  * Everything about the real game server that the shared contract does not pin down.
  *
- * ┌──────────────────────────────────────────────────────────────────────────────────────────┐
- * │ PLACEHOLDERS — Kian must confirm every value in SERVER_PLACEHOLDERS before the client can │
- * │ talk to apps/server. None of them are in packages/shared.                                 │
- * └──────────────────────────────────────────────────────────────────────────────────────────┘
+ * Friend matches work on the real server and need only `getAuthToken` from here. The rest of
+ * SERVER_PLACEHOLDERS is for the public queue, which the server does not have yet: Kian must
+ * confirm those values before SERVER_HAS_QUEUE can be turned on.
  */
+import { guestToken } from "./guestLogin.ts";
+
+/** Whether the real server has a public queue for "Find a match". */
+export const SERVER_HAS_QUEUE = false;
 
 /**
  * The server URL, from EXPO_PUBLIC_SERVER_URL (see apps/mobile/.env.example). Unset or empty means
@@ -29,10 +32,9 @@ export interface ServerPlaceholders {
   /** TODO(Kian): options passed when joining (the room's `onJoin`/`onAuth` options). Not in the contract. */
   readonly joinOptions: Readonly<Record<string, unknown>>;
   /**
-   * TODO(Kian): the auth token. CLAUDE.md §15 says the server verifies the Supabase JWT on room
-   * join; until auth exists this returns null and nothing is sent. When it returns a token, it is
-   * set as `client.auth.token`, which the SDK sends as an `Authorization` header with the join
-   * request. Kian must confirm that is where the server's `onAuth` reads it.
+   * Set as `client.auth.token` before joining, where the server's `onAuth` reads it. For now this
+   * is the test server's guest login. With accounts it becomes the Supabase JWT (CLAUDE.md §15).
+   * Null sends nothing.
    */
   readonly getAuthToken: () => Promise<string | null>;
 }
@@ -41,7 +43,7 @@ export const SERVER_PLACEHOLDERS: ServerPlaceholders = {
   queueRoomName: "match",
   joinMethod: "joinOrCreate",
   joinOptions: {},
-  getAuthToken: async () => null,
+  getAuthToken: async () => guestToken(),
 };
 
 /** The pieces the SDK's `Client` takes instead of a URL string. */
