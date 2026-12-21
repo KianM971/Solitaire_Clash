@@ -10,7 +10,9 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "turbo run typecheck",
-    "test": "turbo run test"
+    "test": "turbo run test",
+    "server:wifi": "pnpm --filter @solitaire-clash/solver generate-pool --count 50 --out pools/dev-draw-1.jsonl && pnpm --filter @solitaire-clash/server dev:wifi",
+    "server:check": "pnpm --filter @solitaire-clash/server dev:check"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
