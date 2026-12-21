@@ -243,7 +243,11 @@ export function createMatchClient(
   };
 
   const unsubscribers = [
-    transport.onMessage("matchFound", applySnapshot),
+    transport.onMessage("matchFound", (snapshot) => {
+      // After a reconnect the server may repeat this by itself. We asked for a snapshot of our own
+      // then, and playing on from this one would be undone by it.
+      if (get().info?.matchId !== snapshot.matchId) applySnapshot(snapshot);
+    }),
     transport.onMessage("reconnect", applySnapshot),
 
     transport.onMessage("moveAccepted", (message) => {

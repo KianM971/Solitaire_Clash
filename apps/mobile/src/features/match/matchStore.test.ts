@@ -1,6 +1,14 @@
-import { applyMoveToView, isPending, type Move, NO_TRANSFORM } from "@solitaire-clash/shared";
+import {
+  applyMoveToView,
+  isPending,
+  MATCH_RULES,
+  type MatchSnapshot,
+  type Move,
+  NO_TRANSFORM,
+} from "@solitaire-clash/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ConnectOptions, connectToMatch } from "../../net/connect.ts";
+import type { MatchTransport } from "../../net/transport.ts";
 import { dealWithQuietMove, seedNumber } from "../../testing/deals.ts";
 import { createMatchClient } from "./matchStore.ts";
 
@@ -303,6 +311,54 @@ describe("match client", () => {
     });
     expect(match.state().connection).toBe("connected");
     expect(match.client.resign()).toBe(false);
+  });
+
+  it("does not start over when the server repeats matchFound after a reconnect", () => {
+    // The real server does this; the fake one does not. So this test speaks for the server.
+    const handlers = new Map<string, (payload: never) => void>();
+    let changeStatus: (status: "connected" | "reconnecting") => void = () => {};
+    const transport: MatchTransport = {
+      status: "connected",
+      failure: null,
+      send: () => {},
+      onMessage: (name, handler) => {
+        handlers.set(name, handler as (payload: never) => void);
+        return () => {};
+      },
+      onStatusChange: (handler) => {
+        changeStatus = handler;
+        return () => {};
+      },
+      leave: () => {},
+    };
+    const { view } = dealWithQuietMove();
+    const player = { displayName: "P", rating: null, title: null, isGhost: false };
+    const snapshot: MatchSnapshot = {
+      matchId: "m",
+      mode: "friend",
+      rules: MATCH_RULES.friend,
+      you: { ...player, playerId: "a" },
+      opponents: [{ ...player, playerId: "b" }],
+      progress: [],
+      state: view,
+      undoCount: 0,
+      penaltyMs: 0,
+      startsAt: 0,
+      endsAt: null,
+      result: null,
+    };
+    const client = createMatchClient(transport);
+    client.waitForMatch();
+    handlers.get("matchFound")?.(snapshot as never);
+    expect(client.store.getState().phase).toBe("playing");
+    changeStatus("reconnecting");
+    changeStatus("connected");
+    handlers.get("matchFound")?.(snapshot as never);
+    expect(client.store.getState().restoring).toBe(true);
+    expect(client.play(draw)).toBe("notRunning");
+    handlers.get("reconnect")?.(snapshot as never);
+    expect(client.play(draw)).toBe("applied");
+    client.dispose();
   });
 
   it("closes the connection on leave", () => {

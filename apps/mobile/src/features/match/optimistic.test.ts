@@ -1,5 +1,7 @@
 import {
   applyMove,
+  createDeal,
+  createGame,
   type GameState,
   isPending,
   legalMoves,
@@ -8,7 +10,7 @@ import {
   toVisibleState,
 } from "@solitaire-clash/shared";
 import { describe, expect, it } from "vitest";
-import { clearingGame, dealWithQuietMove } from "../../testing/deals.ts";
+import { clearingGame, dealWithQuietMove, seedNumber } from "../../testing/deals.ts";
 import {
   fromServerState,
   MAX_BUFFERED_ACTIONS,
@@ -111,6 +113,18 @@ describe("optimistic moves", () => {
     expect(without.state.buffered).toEqual([]);
   });
 
+  it("moves only the touched card when the player tries twice while waiting", () => {
+    const { game, revealed } = drawOntoPlayable();
+    const fresh = fromServerState({ state: toVisibleState(game), undoCount: 0, penaltyMs: 0 });
+    let state = playMove(fresh, [draw]).state;
+    state = playMove(state, WASTE_MOVES).state;
+    state = playMove(state, WASTE_MOVES).state;
+    expect(state.buffered).toHaveLength(2);
+    const step = receiveReveal(state, { seq: game.moveCount, revealed });
+    expect(step.send).toHaveLength(1);
+    expect(step.state.buffered).toEqual([]);
+  });
+
   it("caps what may wait", () => {
     let state = playMove(start, [draw]).state;
     const move: Move = { type: "wasteToFoundation" };
@@ -152,8 +166,8 @@ describe("optimistic moves", () => {
         expect(step.outcome).not.toBe("illegal");
         state = step.state;
         for (const next of step.send) if ("move" in next) wire.push(next);
-        // Time passes while a move waits for a card, so an answer comes in.
-        while (wire.length > delay || state.buffered.length > 2) answer();
+        // A player acts on what they see, so nothing follows a move that still waits for a card.
+        while (wire.length > delay || state.buffered.length > 0) answer();
       }
       while (wire.length > 0) answer();
       expect(viewOf(state)).toEqual(toVisibleState(server));
@@ -176,6 +190,30 @@ describe("optimistic moves", () => {
     expect(step.state).toEqual(start);
   });
 });
+
+/** What a tap on a pending waste card can mean. */
+const WASTE_MOVES: readonly Move[] = [
+  { type: "wasteToFoundation" },
+  ...Array.from({ length: 7 }, (_, to): Move => ({ type: "wasteToTableau", to })),
+];
+
+/** A game whose next draw can be played from the waste, and then the card under it as well. */
+function drawOntoPlayable() {
+  const wasteMove = (state: GameState) =>
+    legalMoves(toVisibleState(state)).find((option) => option.type.startsWith("wasteTo"));
+  for (let number = 1; number < 1000; number++) {
+    let game = createGame(createDeal(seedNumber(number)));
+    while (game.stock.length > 0) {
+      const drawn = play(game, draw);
+      const first = wasteMove(drawn.state);
+      if (first !== undefined && wasteMove(play(drawn.state, first).state) !== undefined) {
+        return { game, revealed: drawn.revealed };
+      }
+      game = drawn.state;
+    }
+  }
+  throw new Error("No such deal");
+}
 
 /** A game whose next draw turns over a card that can be played from the waste at once. */
 function drawThenPlayable(): { game: GameState; move: Move } {

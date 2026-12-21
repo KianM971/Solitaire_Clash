@@ -11,6 +11,7 @@
  */
 import {
   addToHistory,
+  type ClientCard,
   fillRevealed,
   type GameHistory,
   type Move,
@@ -19,6 +20,7 @@ import {
   type MoveRejectedMessage,
   type PredictedState,
   predictMove,
+  type Rank,
   startHistory,
   type UndoAcceptedMessage,
   type UndoMessage,
@@ -34,6 +36,16 @@ export const MAX_BUFFERED_ACTIONS = 8;
 /** A `move` or an `undo` message. */
 export type SentAction = MoveMessage | UndoMessage;
 
+interface WaitingMove {
+  /** Best first. The first legal one is played. */
+  readonly options: readonly Move[];
+  /**
+   * View key of the card the player touched, null for the stock. Moves name places, not cards: if
+   * another card is there by then, for example after a second tap, the move is dropped.
+   */
+  readonly touched: string | null;
+}
+
 export interface OptimisticState {
   /** What the player sees, unconfirmed moves included, and the earlier views an undo goes back to. */
   readonly history: GameHistory<PredictedState>;
@@ -46,7 +58,7 @@ export interface OptimisticState {
   /** Sent without a kept view to go back to. Waiting for the server's state. */
   readonly pendingUndo: UndoMessage | null;
   /** Waiting for a card or for `pendingUndo`, so not sent yet. Undos always come before moves. */
-  readonly buffered: readonly (readonly Move[] | "undo")[];
+  readonly buffered: readonly (WaitingMove | "undo")[];
   /** Seqs sent since the server's state last replaced ours. A rejection must name one of them. */
   readonly sentSeqs: readonly number[];
   /** For the board, so a card that was shown before we knew it keeps its view. */
@@ -114,7 +126,10 @@ export function playMove(state: OptimisticState, options: readonly Move[]): Step
   }
   if (state.buffered.length >= MAX_BUFFERED_ACTIONS) return { state, send: [], outcome: "illegal" };
   return {
-    state: { ...state, buffered: [...state.buffered, options] },
+    state: {
+      ...state,
+      buffered: [...state.buffered, { options, touched: touchedCard(state, options) }],
+    },
     send: [],
     outcome: "buffered",
   };
@@ -242,12 +257,35 @@ function confirm(state: OptimisticState, seq: number): OptimisticState {
   };
 }
 
+/** The view key of the card these moves take. All options of one touch take the same card. */
+function touchedCard(state: OptimisticState, [move]: readonly Move[]): string | null {
+  const { waste, tableau, foundations } = state.history.state;
+  let card: ClientCard | undefined;
+  switch (move?.type) {
+    case "wasteToFoundation":
+    case "wasteToTableau":
+      card = waste.at(-1);
+      break;
+    case "tableauToFoundation":
+      card = tableau[move.from]?.faceUp.at(-1);
+      break;
+    case "tableauToTableau":
+      card = tableau[move.from]?.faceUp.at(-move.count);
+      break;
+    case "foundationToTableau":
+      card = { suit: move.suit, rank: foundations[move.suit] as Rank };
+      break;
+  }
+  return card === undefined ? null : viewKey(card, state.viewKeys);
+}
+
 /** Plays waiting actions in order. The first one that still has to wait holds back the rest. */
 function replay(state: OptimisticState, actions: OptimisticState["buffered"]): Step<"applied"> {
   let next: OptimisticState = { ...state, buffered: [] };
   const send: SentAction[] = [];
   for (const action of actions) {
-    const step = action === "undo" ? playUndo(next) : playMove(next, action);
+    if (action !== "undo" && action.touched !== touchedCard(next, action.options)) continue;
+    const step = action === "undo" ? playUndo(next) : playMove(next, action.options);
     next = step.state;
     send.push(...step.send);
   }
