@@ -20,6 +20,7 @@ beforeAll(async () => {
     shortInvite: { inviteLifetimeMs: 200 },
     slowStart: { startDelayMs: 400 },
     timed: { timeLimitMs: 900 },
+    slowProgress: { progressIntervalMs: 60_000 },
     normalRate: { maxMessagesPerSecond: 100, reconnectGraceMs: 200 },
   });
 });
@@ -55,12 +56,24 @@ test("a whole match: both play, the first to clear the deal wins", async () => {
 
   await Promise.all([anna.playAll(WINNING_MOVES), ben.playAll(WINNING_MOVES.slice(0, 60))]);
 
-  const end = { matchId: found.matchId, winnerId: "guest-anna", reason: "cleared", rating: null };
-  expect(await anna.wait("matchEnd")).toEqual(end);
+  const end = await anna.wait("matchEnd");
+  expect(end).toEqual({
+    matchId: found.matchId,
+    winnerId: "guest-anna",
+    reason: "cleared",
+    forfeit: null,
+    endedAt: expect.any(Number),
+    standings: [
+      expect.objectContaining({ playerId: "guest-anna", foundationCount: 52 }),
+      expect.objectContaining({ playerId: "guest-ben", moveCount: 60 }),
+    ],
+    rating: null,
+  });
   expect(await ben.wait("matchEnd")).toEqual(end);
   expect(anna.all("moveRejected")).toEqual([]);
-  // One message about every move of the opponent, the last one with all cards away.
-  expect(ben.all("opponentProgress")).toHaveLength(WINNING_MOVES.length);
+  // Every move is answered. The opponent hears about them in batches, up to the last card.
+  expect(anna.all("moveAccepted").map(({ seq }) => seq)).toEqual(WINNING_MOVES.map((_, i) => i));
+  expect(ben.all("opponentProgress").length).toBeLessThan(WINNING_MOVES.length);
   expect(ben.all("opponentProgress").at(-1)?.board.foundationCount).toBe(52);
 
   const { starts, moves, ends } = await history(anna);
@@ -87,14 +100,16 @@ test("after a rejected move, the moves already on their way do nothing", async (
   anna.send("move", { seq: 2, move: { type: "draw" } });
   anna.send("move", { seq: 3, move: { type: "draw" } });
   await anna.sync();
-  expect(anna.all("moveRejected")).toEqual([{ seq: 1, reason: "noCard", state: view }]);
-  expect(anna.all("cardRevealed").filter(({ seq }) => seq > 0)).toEqual([]);
+  expect(anna.all("moveRejected")).toEqual([
+    { seq: 1, reason: "noCard", state: view, undoCount: 1 },
+  ]);
+  expect(anna.all("moveAccepted").filter(({ seq }) => seq > 0)).toEqual([]);
 
   // The same move sent twice counts once.
   anna.send("move", { seq: 1, move: { type: "draw" } });
   anna.send("move", { seq: 1, move: { type: "draw" } });
   await anna.sync();
-  expect(anna.all("cardRevealed").filter(({ seq }) => seq > 0)).toHaveLength(1);
+  expect(anna.all("moveAccepted").filter(({ seq }) => seq > 0)).toHaveLength(1);
   expect(anna.all("moveRejected")).toHaveLength(1);
   expect((await history(anna)).moves).toHaveLength(2);
 });
@@ -107,7 +122,12 @@ test("a player reconnects in mid-game and plays on to win", async () => {
 
   await anna.loseConnection();
   await vi.waitFor(() => expect(ben.all("opponentProgress").at(-1)?.connected).toBe(false));
+  const { graceEndsAt } = await ben.wait("opponentProgress");
+  expect(Math.abs((graceEndsAt ?? 0) - Date.now() - 5_000)).toBeLessThan(1_000);
   await ben.playAll(WINNING_MOVES.slice(0, 10));
+
+  // Ben's last moves have been published, so Anna's snapshot shows them.
+  await new Promise((resolve) => setTimeout(resolve, 50));
 
   const back = await anna.reconnect();
   await vi.waitFor(() => expect(ben.all("opponentProgress").at(-1)?.connected).toBe(true));
@@ -119,7 +139,9 @@ test("a player reconnects in mid-game and plays on to win", async () => {
   const transform = (await history(anna)).starts[0]?.transform;
   if (transform === undefined) throw new Error("The match was not stored");
   const board = toBoardShape(winningStates(transform)[10] as GameState);
-  expect(snapshot.progress).toEqual([{ playerId: "guest-ben", connected: true, board }]);
+  expect(snapshot.progress).toEqual([
+    { playerId: "guest-ben", connected: true, graceEndsAt: null, board },
+  ]);
 
   await back.playAll(WINNING_MOVES.slice(40));
   expect(await ben.wait("matchEnd")).toMatchObject({ winnerId: "guest-anna", reason: "cleared" });
@@ -143,7 +165,11 @@ test("quitting loses the match at once", async () => {
   const [anna, ben] = await startMatch(server.port);
   await anna.playAll(WINNING_MOVES.slice(0, 5));
   await anna.room.leave();
-  expect(await ben.wait("matchEnd")).toMatchObject({ winnerId: "guest-ben", reason: "forfeit" });
+  expect(await ben.wait("matchEnd")).toMatchObject({
+    winnerId: "guest-ben",
+    reason: "forfeit",
+    forfeit: { playerId: "guest-anna", kind: "quit" },
+  });
   await expect(TestPlayer.join(server.port, "carl", ben.room.roomId)).rejects.toThrow();
 });
 
@@ -151,7 +177,11 @@ test("not coming back within the grace period loses the match", async () => {
   const [anna, ben] = await startMatch(server.port, "shortGrace");
   const lostAt = Date.now();
   await anna.loseConnection();
-  expect(await ben.wait("matchEnd")).toMatchObject({ winnerId: "guest-ben", reason: "forfeit" });
+  expect(await ben.wait("matchEnd")).toMatchObject({
+    winnerId: "guest-ben",
+    reason: "forfeit",
+    forfeit: { playerId: "guest-anna", kind: "disconnect" },
+  });
   expect(Date.now() - lostAt).toBeGreaterThanOrEqual(180);
   await expect(anna.reconnect()).rejects.toThrow();
   // The room closes by itself afterwards.
@@ -166,8 +196,10 @@ test("a player who was away when the match ended still gets the result", async (
   await anna.playAll(WINNING_MOVES);
   const back = await ben.reconnect();
   back.send("reconnect", { matchId });
-  expect((await back.wait("reconnect")).state).toEqual(ben.view);
-  expect(await back.wait("matchEnd")).toMatchObject({ winnerId: "guest-anna", reason: "cleared" });
+  const snapshot = await back.wait("reconnect");
+  expect(snapshot.state).toEqual(ben.view);
+  expect(snapshot.result).toEqual(await anna.wait("matchEnd"));
+  expect(snapshot.result).toMatchObject({ winnerId: "guest-anna", reason: "cleared" });
 });
 
 test("time-out: the most foundation cards win", async () => {
@@ -193,7 +225,11 @@ test("moves before the start are refused", async () => {
   const [anna] = await startMatch(server.port, "slowStart");
   const { startsAt, state } = await anna.wait("matchFound");
   anna.send("move", { seq: 0, move: firstMove });
-  expect(await anna.wait("moveRejected")).toEqual({ seq: 0, reason: "matchNotRunning", state });
+  expect(await anna.wait("moveRejected")).toMatchObject({
+    seq: 0,
+    reason: "matchNotRunning",
+    state,
+  });
   await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(startsAt));
   await anna.play(firstMove);
   await anna.sync();
@@ -203,7 +239,16 @@ test("moves before the start are refused", async () => {
 test("malformed messages change nothing and do not end the match", async () => {
   const [anna, ben] = await startMatch(server.port);
   const garbage = [undefined, null, 1, "x", [], {}, { seq: 0 }, { seq: "0", move: firstMove }];
-  for (const type of ["move", "clockSync", "reconnect", "powerUpUsed", "joinQueue", "hack", 7]) {
+  for (const type of [
+    "move",
+    "clockSync",
+    "reconnect",
+    "powerUpUsed",
+    "joinQueue",
+    "hack",
+    7,
+    "undo",
+  ]) {
     for (const payload of garbage) anna.room.send(type, payload);
   }
   const badMoves = [null, { type: "x" }, { type: "draw", x: 1 }, { type: "wasteToTableau", to: 9 }];
@@ -212,11 +257,11 @@ test("malformed messages change nothing and do not end the match", async () => {
   await anna.sync();
 
   const rejected = anna.all("moveRejected");
-  // The bad moves, and `{ seq: 0 }` without a move.
-  expect(rejected).toHaveLength(badMoves.length + 1);
-  expect(rejected.every(({ seq, reason }) => seq === 0 && reason === "malformed")).toBe(true);
-  // Besides those only matchFound and the answer to `sync`.
-  expect(anna.received).toHaveLength(rejected.length + 2);
+  // The bad moves, and `{ seq: 0 }` without a move. The undo has nothing to undo.
+  expect(rejected.filter(({ reason }) => reason === "malformed")).toHaveLength(badMoves.length + 1);
+  expect(rejected.filter(({ reason }) => reason === "nothingToUndo")).toHaveLength(1);
+  // Besides those only inviteCreated, matchFound and the answer to `sync`.
+  expect(anna.received).toHaveLength(rejected.length + 3);
   // Colyseus requests reach the same handlers. Their answer must not give anything away.
   expect(await anna.room.request("move", { seq: 1, move: null })).toBeFalsy();
   await anna.play(firstMove);
@@ -254,18 +299,20 @@ test("only a logged-in player with the invite code gets into a match", async () 
   expect(codes[0]).not.toBe(codes[1]);
 
   await expect(TestPlayer.join(port, "not a name", codes[0] as string)).rejects.toThrow(
-    "logged in",
+    "unauthorized",
   );
   const stranger = createClient(port, "carl");
   await expect(stranger.join("friendMatch")).rejects.toThrow();
   expect(codes).not.toContain((await stranger.joinOrCreate("friendMatch")).roomId);
   stranger.auth.token = undefined as never;
-  await expect(stranger.joinById(codes[0] as string)).rejects.toThrow("logged in");
+  await expect(stranger.joinById(codes[0] as string)).rejects.toThrow("unauthorized");
 });
 
 test("a player cannot join their own invite, and the friend still can", async () => {
   const host = await TestPlayer.create(server.port, "anna");
-  await expect(TestPlayer.join(server.port, "anna", host.room.roomId)).rejects.toThrow("already");
+  await expect(TestPlayer.join(server.port, "anna", host.room.roomId)).rejects.toThrow(
+    "alreadyInMatch",
+  );
   await TestPlayer.join(server.port, "ben", host.room.roomId);
   await host.wait("matchFound");
   await expect(TestPlayer.join(server.port, "carl", host.room.roomId)).rejects.toThrow();
@@ -296,10 +343,53 @@ test("a friend who leaves before the start makes room for another", async () => 
 
 test("an invite ends when it expires or when the host leaves", async () => {
   const expired = await TestPlayer.create(server.port, "anna", "shortInvite");
+  const { code, expiresAt } = await expired.wait("inviteCreated");
+  expect(code).toBe(expired.room.roomId);
   await vi.waitFor(() => expect(expired.closeCodes).toEqual([4000]));
+  expect(expired.all("error")).toEqual([{ reason: "inviteExpired", fatal: true }]);
+  expect(Math.abs(Date.now() - expiresAt)).toBeLessThan(500);
   await expect(TestPlayer.join(server.port, "ben", expired.room.roomId)).rejects.toThrow();
 
   const cancelled = await TestPlayer.create(server.port, "anna");
   await cancelled.room.leave();
   await expect(TestPlayer.join(server.port, "ben", cancelled.room.roomId)).rejects.toThrow();
+});
+
+test("undo works over the network, is stored, and the card can be drawn again", async () => {
+  const [anna, ben] = await startMatch(server.port);
+  await anna.playAll(WINNING_MOVES.slice(0, 8));
+  const { view } = anna;
+  await anna.play({ type: "draw" });
+  const drawn = anna.all("moveAccepted").at(-1)?.revealed;
+  await anna.undo();
+  expect(anna.view).toEqual({ ...view, moveCount: 10 });
+  await anna.play({ type: "draw" });
+  expect(anna.all("moveAccepted").at(-1)).toEqual({ seq: 10, revealed: drawn });
+  expect((await history(anna)).moves.slice(-3).map(({ seq, move }) => [seq, move.type])).toEqual([
+    [8, "draw"],
+    [9, "undo"],
+    [10, "draw"],
+  ]);
+  expect(ben.all("undoAccepted")).toEqual([]);
+});
+
+test("resigning loses at once, and the player still gets the result", async () => {
+  const [anna, ben] = await startMatch(server.port);
+  anna.send("resign", {});
+  const end = await anna.wait("matchEnd");
+  expect(end).toMatchObject({
+    winnerId: "guest-ben",
+    reason: "forfeit",
+    forfeit: { playerId: "guest-anna", kind: "quit" },
+  });
+  expect(await ben.wait("matchEnd")).toEqual(end);
+});
+
+test("asking for snapshots does not show the opponent's moves any sooner", async () => {
+  const [anna, ben] = await startMatch(server.port, "slowProgress");
+  const { matchId, progress } = await anna.wait("matchFound");
+  await ben.playAll(WINNING_MOVES.slice(0, 20));
+  anna.send("reconnect", { matchId });
+  expect((await anna.wait("reconnect")).progress).toEqual(progress);
+  expect(anna.all("opponentProgress")).toEqual([]);
 });

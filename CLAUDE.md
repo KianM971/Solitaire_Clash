@@ -48,7 +48,7 @@ plus an Arcade side with power-ups, coins and gems.
 - react-native-reanimated + react-native-gesture-handler (card drag & animations)
 - @shopify/react-native-skia (optional, custom card rendering)
 - Zustand (local state)
-- colyseus.js (realtime connection)
+- @colyseus/sdk 0.18 (realtime connection; the successor of colyseus.js)
 - @supabase/supabase-js (auth)
 - EAS Build + EAS Submit → TestFlight → App Store
 
@@ -104,7 +104,7 @@ Before parallel work starts, both halves agree on and commit in `/packages/share
 1. Card, pile and game-state types (full state for server, **partial/visible** state for client).
 2. The move type and the validation API.
 3. Network message types between client and server, at minimum:
-   `joinQueue`, `matchFound`, `move`, `moveRejected`, `cardRevealed`, `opponentProgress`, `clockSync`, `powerUpUsed`, `matchEnd`, `reconnect`.
+   `joinQueue`, `matchFound`, `move`, `moveAccepted`, `moveRejected`, `undo`, `opponentProgress`, `clockSync`, `powerUpUsed`, `matchEnd`, `reconnect`.
 4. Economy event types (reward granted, purchase, entry fee, payout).
 
 After that, each half builds against the contract. Mock the other half (fake server for the client, scripted client for the server) instead of waiting.
@@ -132,11 +132,11 @@ After that, each half builds against the contract. Mock the other half (fake ser
 - Tap-to-move **and** drag; snap and cascade animations; auto-complete at the end.
 - Satisfying sounds and haptics (expo-av, expo-haptics).
 - Phone-friendly layout, one-handed play in mind.
-- **Undo button in Casual mode only.**
+- **Undo button in every mode**, back to the deal if needed. The clock keeps running.
 
 ### Live opponent view
-- Shows the opponent's progress live (foundation count / progress bar, and a compact view of their board state). This creates the tension.
-- **Must not leak hidden information:** both players have the same deal, so showing the opponent's revealed card faces would reveal your own face-down cards. Show progress and layout shape, not card identities.
+- Shows the opponent's progress live: foundation count / progress bar, and the face-down cards left in each column. Updated about once a second. This creates the tension.
+- **Must not leak hidden information:** both players have the same deal, so showing the opponent's revealed card faces would reveal your own face-down cards. Show no card identities, and also no face-up, stock or waste counts: how those change shows which move was played, and that gives cards away too.
 
 ---
 
@@ -146,7 +146,7 @@ After that, each half builds against the contract. Mock the other half (fake ser
 |---|---|---|---|
 | **Ranked 1v1** | Race on the same deal | No | Yes |
 | **Best of 3** | Three games, new identical deal each game, first to 2 wins | No (in Ranked) | Yes |
-| **Casual** | Unrated, undo allowed | No | No |
+| **Casual** | Unrated | No | No |
 | **Arcade** | Power-ups, coin-entry tables | Yes | No |
 | **Time limit mode** | Fixed clock; at time-out most foundation cards wins, then whoever reached that count first (§2.9) | TBD | TBD |
 | **One move mode** | Definition TBD — ask before building | TBD | TBD |
@@ -322,6 +322,8 @@ The server verifies the Supabase JWT on room join.
 | Guest (anonymous) accounts in Ranked | Not allowed; an account is required | §8 |
 | Matchmaking rating range | Within 100 points, widening by 10 for every second of waiting | §8 |
 | Player names | 3 to 20 characters; duplicates allowed | §8 |
+| Undo | Allowed in every mode for now, Ranked included; stays a setting per mode | §6 |
+| Live opponent view | Foundation total and face-down cards per column only, about once a second | §6 |
 
 ---
 
@@ -333,7 +335,7 @@ The server verifies the Supabase JWT on room join.
 4. Server-validated 1v1 via friend invite link, with live opponent view
 5. Auth, profiles, Glicko-2, placement, public matchmaking queue
 6. Ghost matches + onboarding flow
-7. Best of 3, Casual (undo), Daily challenge, Time limit mode
+7. Best of 3, Casual, Daily challenge, Time limit mode
 8. Economy core: wallets/ledger, coins & gems, quests, XP/levels, streaks, stats
 9. Arcade: power-ups, power-up store, coin tables, power-up events
 10. Leagues with weekly promotion, rank badges, titles, seasons, battle pass, chests (timer)

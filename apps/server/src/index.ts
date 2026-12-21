@@ -1,5 +1,6 @@
 import { createEndpoint, createRouter, Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
+import { FRIEND_MATCH_ROOM } from "@solitaire-clash/shared";
 import { GuardedHttpServer } from "./guarded-http-server.ts";
 import type { MatchConfig } from "./match/config.ts";
 import { createFriendMatchRoom } from "./match/friend-match-room.ts";
@@ -21,6 +22,6 @@ export function createGameServer(services: MatchServices, config: MatchConfig): 
     { health: createEndpoint("/health", { method: "GET" }, async () => ({ status: "ok" })) },
     { openapi: { disabled: true } },
   );
-  server.define("friendMatch", createFriendMatchRoom(services, config));
+  server.define(FRIEND_MATCH_ROOM, createFriendMatchRoom(services, config));
   return server;
 }

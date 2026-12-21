@@ -53,7 +53,9 @@ test("a server that shuts down ends its matches without a winner", async () => {
   await anna.playAll(WINNING_MOVES.slice(0, 5));
   await stop();
   await vi.waitFor(() => expect([...anna.closeCodes, ...ben.closeCodes]).toEqual([4001, 4001]));
-  expect(ben.all("matchEnd")).toEqual([]);
+  for (const player of [anna, ben]) {
+    expect(player.all("matchEnd")).toMatchObject([{ winnerId: null, reason: "aborted" }]);
+  }
   expect(store.moves).toHaveLength(5);
   expect(store.ends).toEqual([]);
 });

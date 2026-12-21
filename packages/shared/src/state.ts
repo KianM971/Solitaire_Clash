@@ -31,7 +31,7 @@ export interface GameState {
   readonly stock: readonly Card[];
   /** The last card is on top and is the only playable one. */
   readonly waste: readonly Card[];
-  /** Accepted moves so far. Also the `seq` of the next move. */
+  /** Accepted moves and undos so far, so it never goes down. Also the `seq` of the next one. */
   readonly moveCount: number;
 }
 
@@ -51,13 +51,40 @@ export interface VisibleState {
   readonly moveCount: number;
 }
 
-/** What a player may know about an opponent's game: its shape, never which cards are where. */
+/**
+ * A card the client knows is face up, but not yet which one: the server has not answered yet.
+ * `pendingSeq` is the `seq` of the move that turned it over, `index` its place in `revealed`.
+ */
+export interface PendingCard {
+  readonly pendingSeq: number;
+  readonly index: number;
+}
+
+export type ClientCard = Card | PendingCard;
+
+export function isPending(card: ClientCard): card is PendingCard {
+  return "pendingSeq" in card;
+}
+
+/** The client's view while it plays ahead of the server. Every `VisibleState` is also one. */
+export interface PredictedState extends Omit<VisibleState, "tableau" | "waste"> {
+  readonly tableau: readonly {
+    readonly faceDownCount: number;
+    readonly faceUp: readonly ClientCard[];
+  }[];
+  readonly waste: readonly ClientCard[];
+}
+
+/**
+ * What a player may know about an opponent's game. Both players have the same deal, so anything
+ * that shows which move was played gives away hidden cards: "waste to column 4" tells what fits
+ * there. That is why the face-up cards, the stock and the waste are not even counted here.
+ */
 export interface BoardShape {
   /** One total. Counts per suit would give away which cards the opponent has found. */
   readonly foundationCount: number;
-  readonly tableau: readonly { readonly faceDownCount: number; readonly faceUpCount: number }[];
-  readonly stockCount: number;
-  readonly wasteCount: number;
+  /** Face-down cards left in each column. */
+  readonly faceDownCounts: readonly number[];
 }
 
 /** Deals a shuffled deck: column 1 gets one card, column 7 gets seven, the rest is the stock. */
@@ -100,19 +127,14 @@ export function toVisibleState(state: GameState): VisibleState {
 export function toBoardShape(state: GameState): BoardShape {
   return {
     foundationCount: foundationCount(state),
-    tableau: state.tableau.map((column) => ({
-      faceDownCount: column.faceDown.length,
-      faceUpCount: column.faceUp.length,
-    })),
-    stockCount: state.stock.length,
-    wasteCount: state.waste.length,
+    faceDownCounts: state.tableau.map((column) => column.faceDown.length),
   };
 }
 
-export function foundationCount(state: GameState | VisibleState): number {
+export function foundationCount(state: GameState | PredictedState): number {
   return SUITS.reduce((total, suit) => total + state.foundations[suit], 0);
 }
 
-export function isCleared(state: GameState | VisibleState): boolean {
+export function isCleared(state: GameState | PredictedState): boolean {
   return foundationCount(state) === DECK_SIZE;
 }

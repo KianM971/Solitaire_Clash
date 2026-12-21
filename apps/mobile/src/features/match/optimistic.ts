@@ -4,22 +4,21 @@
  * The contract's `applyMoveToView` needs the revealed cards, and only the server knows them. So:
  * - A move that reveals nothing (`revealCount` 0) is applied at once and sent.
  * - A move that reveals cards (every draw, every column flip) is sent at once and applied when its
- *   `cardRevealed` arrives. The UI can start the motion and the face-down half of the flip from
+ *   `moveAccepted` arrives. The UI can start the motion and the face-down half of the flip from
  *   `pendingReveal` meanwhile.
  * - Moves played while a reveal is pending are buffered in order and replayed through the normal
  *   path when it arrives. Legality is never guessed on an unknown card.
  * - On `moveRejected` the server's state replaces ours, and unconfirmed and buffered moves go.
  *
- * The contract has no answer for accepted moves that reveal nothing, so a move counts as confirmed
- * only once a later message proves it: a `cardRevealed` for it or a later move, or a server state.
+ * Every accepted move is answered with `moveAccepted`, which confirms it and the moves before it.
  *
- * Kept in one module on purpose: if the contract adds placeholder "pending" cards to
- * `applyMoveToView`, only this file changes.
+ * Kept in one module on purpose: the contract now has placeholder cards (`predictMove` and
+ * `fillRevealed`), which can replace the buffering here. Then only this file changes.
  */
 import {
   applyMoveToView,
-  type CardRevealedMessage,
   type Move,
+  type MoveAcceptedMessage,
   type MoveMessage,
   type MoveRejectedMessage,
   revealCount,
@@ -103,15 +102,19 @@ export function playMove(state: OptimisticState, move: Move): Step<PlayOutcome> 
  */
 export function receiveReveal(
   state: OptimisticState,
-  message: CardRevealedMessage,
+  message: MoveAcceptedMessage,
 ): Step<"applied" | "ignored" | "desync"> {
+  if (state.unconfirmed.some(({ seq }) => seq === message.seq)) {
+    const unconfirmed = state.unconfirmed.filter(({ seq }) => seq > message.seq);
+    return { state: { ...state, unconfirmed }, send: [], outcome: "applied" };
+  }
   const pending = state.pendingReveal;
   if (pending === null || pending.seq !== message.seq)
     return { state, send: [], outcome: "ignored" };
 
   let view: VisibleState;
   try {
-    view = applyMoveToView(state.view, pending.move, message.cards);
+    view = applyMoveToView(state.view, pending.move, message.revealed);
   } catch {
     return { state, send: [], outcome: "desync" };
   }

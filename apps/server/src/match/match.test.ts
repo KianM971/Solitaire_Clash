@@ -40,9 +40,10 @@ test("the first player to clear the deal wins, and nothing changes that afterwar
   playUntil(match, "ben", WINNING_MOVES.length - 1, START);
   expect(match.result).toBeNull();
   playUntil(match, "ben", WINNING_MOVES.length, START);
-  expect(match.result).toEqual({ winnerId: "ben", reason: "cleared" });
-  match.forfeit("ben");
-  expect(match.result).toEqual({ winnerId: "ben", reason: "cleared" });
+  expect(match.result).toMatchObject({ winnerId: "ben", reason: "cleared" });
+  match.forfeit("ben", "quit", START + 1);
+  match.abort(START + 1);
+  expect(match.result).toMatchObject({ winnerId: "ben", reason: "cleared", endedAt: START });
 });
 
 test("both players start from the same deal", () => {
@@ -56,7 +57,7 @@ test("moves count only from the start until the end of the match", () => {
   const refused = { type: "rejected", message: { seq: 0, reason: "matchNotRunning" } };
   expect(match.play("anna", { seq: 0, move }, START - 1)).toMatchObject(refused);
   expect(match.play("anna", { seq: 0, move }, END)).toMatchObject(refused);
-  expect(match.result).toEqual({ winnerId: null, reason: "timeout" });
+  expect(match.result).toMatchObject({ winnerId: null, reason: "timeout" });
   expect(match.moveCount("anna")).toBe(0);
 });
 
@@ -85,7 +86,7 @@ test("a refused move gets the reason and the real state", () => {
   for (const [move, reason] of reasons) {
     expect(match.play("anna", { seq: 0, move }, START)).toEqual({
       type: "rejected",
-      message: { seq: 0, reason, state },
+      message: { seq: 0, reason, state, undoCount: 0 },
     });
   }
 });
@@ -95,7 +96,7 @@ test("on time-out the most foundation cards win", () => {
   playUntil(match, "anna", movesFor(2), START);
   playUntil(match, "ben", movesFor(3), START + 50);
   match.timeOut();
-  expect(match.result).toEqual({ winnerId: "ben", reason: "timeout" });
+  expect(match.result).toMatchObject({ winnerId: "ben", reason: "timeout" });
 });
 
 test("on time-out with equal cards, whoever reached that count first wins", () => {
@@ -106,7 +107,7 @@ test("on time-out with equal cards, whoever reached that count first wins", () =
   match.play("ben", { seq: movesFor(1), move: { type: "draw" } }, START + 30);
   expect(match.moveCount("ben")).toBe(movesFor(1) + 1);
   match.timeOut();
-  expect(match.result).toEqual({ winnerId: "ben", reason: "timeout" });
+  expect(match.result).toMatchObject({ winnerId: "ben", reason: "timeout" });
 });
 
 test("on time-out an exact tie is a draw", () => {
@@ -114,27 +115,121 @@ test("on time-out an exact tie is a draw", () => {
   playUntil(match, "anna", movesFor(3), START + 20);
   playUntil(match, "ben", movesFor(3), START + 20);
   match.timeOut();
-  expect(match.result).toEqual({ winnerId: null, reason: "timeout" });
+  expect(match.result).toMatchObject({ winnerId: null, reason: "timeout" });
 });
 
 test("a forfeit makes the opponent win, even when the opponent is behind", () => {
   const match = createMatch();
   playUntil(match, "anna", movesFor(3), START);
-  match.forfeit("anna");
-  expect(match.result).toEqual({ winnerId: "ben", reason: "forfeit" });
+  match.forfeit("anna", "disconnect", START + 5);
+  expect(match.result).toEqual({
+    winnerId: "ben",
+    reason: "forfeit",
+    forfeit: { playerId: "anna", kind: "disconnect" },
+    endedAt: START + 5,
+  });
 });
 
 test("a snapshot shows the own game and only the shape of the opponent's", () => {
   const match = createMatch();
   playUntil(match, "ben", 10, START);
-  match.setConnected("ben", false);
+  match.disconnected("ben", START + 30);
   const snapshot = match.snapshot("anna");
   expect(Object.keys(snapshot).sort()).toEqual(
-    ["endsAt", "matchId", "mode", "opponents", "progress", "startsAt", "state", "you"].sort(),
+    [
+      ...["endsAt", "matchId", "mode", "opponents", "progress", "result", "rules", "startsAt"],
+      ...["state", "undoCount", "you"],
+    ].sort(),
   );
   expect(snapshot.you.playerId).toBe("anna");
   expect(snapshot.opponents).toEqual([player("ben")]);
   expect(snapshot.state.moveCount).toBe(0);
-  expect(snapshot.progress).toMatchObject([{ playerId: "ben", connected: false }]);
+  expect(snapshot.progress).toMatchObject([
+    { playerId: "ben", connected: false, graceEndsAt: START + 30 },
+  ]);
+  match.reconnected("ben");
+  expect(match.progress("ben")).toMatchObject({ connected: true, graceEndsAt: null });
   expect(JSON.stringify(snapshot.progress)).not.toMatch(/suit|rank/);
+});
+
+test("undo goes back step by step to the deal, and the game can still be won", () => {
+  const match = createMatch();
+  const deal = match.snapshot("anna").state;
+  playUntil(match, "anna", 12, START);
+  const states = Array.from({ length: 12 }, (_, index) =>
+    match.undo("anna", { seq: 12 + index }, START),
+  );
+  for (const [index, undone] of states.entries()) {
+    expect(undone).toMatchObject({ type: "accepted", message: { undoCount: 11 - index } });
+  }
+  expect(match.snapshot("anna").state).toEqual({ ...deal, moveCount: 24 });
+  expect(match.undo("anna", { seq: 24 }, START)).toMatchObject({
+    type: "rejected",
+    message: { seq: 24, reason: "nothingToUndo", undoCount: 0 },
+  });
+  for (const [index, move] of WINNING_MOVES.entries()) {
+    expect(match.play("anna", { seq: 24 + index, move }, START).type).toBe("accepted");
+  }
+  expect(match.result).toMatchObject({ winnerId: "anna", reason: "cleared" });
+});
+
+test("an undo with a wrong number, before the start or after the end does nothing", () => {
+  const match = createMatch();
+  const refused = { type: "rejected", message: { reason: "matchNotRunning" } };
+  expect(match.undo("anna", { seq: 0 }, START - 1)).toMatchObject(refused);
+  playUntil(match, "anna", 3, START);
+  for (const payload of [{ seq: 2 }, { seq: 4 }, {}, null, "undo", undefined]) {
+    expect(match.undo("anna", payload, START)).toEqual({ type: "ignored" });
+  }
+  // A move sent before the undo was known does not count for the state after it.
+  expect(match.undo("anna", { seq: 3 }, START).type).toBe("accepted");
+  expect(match.play("anna", { seq: 3, move: WINNING_MOVES[3] }, START).type).toBe("ignored");
+  expect(match.undo("anna", { seq: 4 }, END)).toMatchObject(refused);
+});
+
+test("undoing a foundation card counts for the time-out", () => {
+  const match = createMatch();
+  playUntil(match, "anna", movesFor(1), START + 10);
+  playUntil(match, "ben", movesFor(1), START + 20);
+  // Anna was first, but takes the card back and reaches one card again after Ben.
+  const seq = movesFor(1);
+  expect(match.undo("anna", { seq }, START + 30).type).toBe("accepted");
+  const again = { seq: seq + 1, move: WINNING_MOVES[seq - 1] };
+  expect(match.play("anna", again, START + 40).type).toBe("accepted");
+  match.timeOut();
+  expect(match.endMessage()).toEqual({
+    matchId: "match",
+    winnerId: "ben",
+    reason: "timeout",
+    forfeit: null,
+    endedAt: END,
+    standings: [
+      {
+        playerId: "anna",
+        foundationCount: 1,
+        foundationCountSince: START + 40,
+        moveCount: seq + 2,
+      },
+      { playerId: "ben", foundationCount: 1, foundationCountSince: START + 20, moveCount: seq },
+    ],
+    rating: null,
+  });
+});
+
+test("the opponent's board changes only when it is published, also in snapshots", () => {
+  const match = createMatch();
+  const before = match.progress("ben");
+  playUntil(match, "ben", 40, START);
+  expect(match.snapshot("anna").progress).toEqual([before]);
+  expect(match.publishBoard("ben")).toBe(true);
+  expect(match.snapshot("anna").progress).not.toEqual([before]);
+  // Nothing new to show.
+  expect(match.publishBoard("ben")).toBe(false);
+});
+
+test("an aborted match has no winner", () => {
+  const match = createMatch();
+  playUntil(match, "ben", movesFor(3), START);
+  match.abort(START + 9);
+  expect(match.snapshot("anna").result).toMatchObject({ winnerId: null, reason: "aborted" });
 });

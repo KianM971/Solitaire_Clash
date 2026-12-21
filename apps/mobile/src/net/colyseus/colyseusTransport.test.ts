@@ -1,6 +1,7 @@
 import {
   createDeal,
   createGame,
+  MATCH_RULES,
   type MatchSnapshot,
   NO_TRANSFORM,
   toBoardShape,
@@ -50,10 +51,15 @@ function snapshot(matchId = "match-1"): MatchSnapshot {
     mode: "friend",
     you: player("me"),
     opponents: [player("friend")],
-    progress: [{ playerId: "friend", board: toBoardShape(game), connected: true }],
+    rules: MATCH_RULES.friend,
+    progress: [
+      { playerId: "friend", board: toBoardShape(game), connected: true, graceEndsAt: null },
+    ],
     state: toVisibleState(game),
+    undoCount: 0,
     startsAt: 0,
     endsAt: null,
+    result: null,
   };
 }
 

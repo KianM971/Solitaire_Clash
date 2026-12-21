@@ -1,3 +1,4 @@
+import type { MatchEndMessage } from "@solitaire-clash/shared";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { endReasonText, OUTCOME_TITLE } from "./format.ts";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
@@ -15,24 +16,29 @@ export function MatchEndOverlay({
   if (result === null || outcome === null) return null;
 
   const rating = result.rating;
-  const change = rating === null ? 0 : rating.after - rating.before;
   return (
     <View style={styles.backdrop}>
       <View style={styles.card} accessibilityViewIsModal>
         <Text style={[styles.title, styles[outcome]]}>{OUTCOME_TITLE[outcome]}</Text>
         <Text style={styles.reason}>{endReasonText(result.reason, outcome)}</Text>
-        {rating !== null && (
-          <Text style={styles.rating}>
-            Rating {rating.before} → {rating.after} ({change >= 0 ? "+" : ""}
-            {change})
-          </Text>
-        )}
+        {rating !== null && <Text style={styles.rating}>{ratingText(rating)}</Text>}
         <Pressable style={styles.button} onPress={onDone} accessibilityRole="button">
           <Text style={styles.buttonText}>Done</Text>
         </Pressable>
       </View>
     </View>
   );
+}
+
+function ratingText({
+  before,
+  after,
+  placementMatchesLeft,
+}: NonNullable<MatchEndMessage["rating"]>): string {
+  if (after === null) return `Placement matches left: ${placementMatchesLeft}`;
+  if (before === null) return `Your rating: ${after}`;
+  const change = after - before;
+  return `Rating ${before} → ${after} (${change >= 0 ? "+" : ""}${change})`;
 }
 
 const styles = StyleSheet.create({

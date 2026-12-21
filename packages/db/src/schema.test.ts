@@ -45,7 +45,10 @@ test("the migrations match the schema", async () => {
 test("the enums match the contract", () => {
   type Values<T extends { enumValues: readonly unknown[] }> = T["enumValues"][number];
   expectTypeOf<Values<typeof schema.matchMode>>().toEqualTypeOf<MatchMode>();
-  expectTypeOf<Values<typeof schema.matchEndReason>>().toEqualTypeOf<MatchEndMessage["reason"]>();
+  expectTypeOf<Values<typeof schema.matchEndReason>>().toEqualTypeOf<
+    // An aborted match is stored without an end.
+    Exclude<MatchEndMessage["reason"], "aborted">
+  >();
   expectTypeOf<Values<typeof schema.ledgerType>>().toEqualTypeOf<EconomyEvent["type"]>();
   expectTypeOf<Values<typeof schema.rewardReason>>().toEqualTypeOf<RewardReason>();
 });

@@ -31,7 +31,7 @@ describe("optimistic moves", () => {
 
     const result = applyMove(deal.game, draw);
     if (!result.ok) throw new Error(result.reason);
-    const reveal = receiveReveal(step.state, { seq: 0, cards: result.revealed });
+    const reveal = receiveReveal(step.state, { seq: 0, revealed: result.revealed });
     expect(reveal.outcome).toBe("applied");
     expect(reveal.state.view).toEqual(toVisibleState(result.state));
     expect(reveal.state.pendingReveal).toBeNull();
@@ -46,7 +46,7 @@ describe("optimistic moves", () => {
 
     const first = applyMove(deal.game, draw);
     if (!first.ok) throw new Error(first.reason);
-    const reveal = receiveReveal(state, { seq: 0, cards: first.revealed });
+    const reveal = receiveReveal(state, { seq: 0, revealed: first.revealed });
     // The buffered draw is sent with the next seq and waits for its own card.
     expect(reveal.send).toEqual([{ seq: 1, move: draw }]);
     expect(reveal.state.pendingReveal).toEqual({ seq: 1, move: draw, count: 1 });
@@ -59,7 +59,7 @@ describe("optimistic moves", () => {
     state = playMove(state, { type: "recycle" }).state;
     const first = applyMove(deal.game, draw);
     if (!first.ok) throw new Error(first.reason);
-    const reveal = receiveReveal(state, { seq: 0, cards: first.revealed });
+    const reveal = receiveReveal(state, { seq: 0, revealed: first.revealed });
     // Recycling with cards left in the stock is illegal, so it is dropped, not sent.
     expect(reveal.send).toEqual([]);
     expect(reveal.state.buffered).toEqual([]);
@@ -79,15 +79,15 @@ describe("optimistic moves", () => {
 
   it("ignores a late or repeated reveal", () => {
     const pending = playMove(fromServerState(deal.view), draw).state;
-    expect(receiveReveal(pending, { seq: 5, cards: [] }).outcome).toBe("ignored");
-    expect(receiveReveal(fromServerState(deal.view), { seq: 0, cards: [] }).outcome).toBe(
+    expect(receiveReveal(pending, { seq: 5, revealed: [] }).outcome).toBe("ignored");
+    expect(receiveReveal(fromServerState(deal.view), { seq: 0, revealed: [] }).outcome).toBe(
       "ignored",
     );
   });
 
   it("reports a reveal whose cards do not fit as a desync", () => {
     const pending = playMove(fromServerState(deal.view), draw).state;
-    expect(receiveReveal(pending, { seq: 0, cards: [] }).outcome).toBe("desync");
+    expect(receiveReveal(pending, { seq: 0, revealed: [] }).outcome).toBe("desync");
   });
 
   it("confirms every earlier move when a later reveal arrives", () => {
@@ -98,23 +98,40 @@ describe("optimistic moves", () => {
     if (!quiet.ok) throw new Error(quiet.reason);
     const drawn = applyMove(quiet.state, draw);
     if (!drawn.ok) throw new Error(drawn.reason);
-    const reveal = receiveReveal(state, { seq: 1, cards: drawn.revealed });
+    const reveal = receiveReveal(state, { seq: 1, revealed: drawn.revealed });
     expect(reveal.state.unconfirmed).toEqual([]);
     expect(reveal.state.view).toEqual(toVisibleState(drawn.state));
+  });
+
+  it("confirms a move that revealed nothing as soon as it is accepted", () => {
+    const state = playMove(fromServerState(deal.view), deal.quietMove).state;
+    const step = receiveReveal(state, { seq: 0, revealed: [] });
+    expect(step.outcome).toBe("applied");
+    expect(step.state).toEqual({ ...state, unconfirmed: [] });
   });
 
   it("rolls back to the server's state on a rejection and drops pending work", () => {
     let state = playMove(fromServerState(deal.view), deal.quietMove).state;
     state = playMove(state, draw).state;
     state = playMove(state, draw).state;
-    const step = receiveRejection(state, { seq: 0, reason: "doesNotFit", state: deal.view });
+    const step = receiveRejection(state, {
+      seq: 0,
+      reason: "doesNotFit",
+      state: deal.view,
+      undoCount: 0,
+    });
     expect(step.outcome).toBe("rolledBack");
     expect(step.state).toEqual(fromServerState(deal.view));
   });
 
   it("ignores a rejection for a move it did not send since the last server state", () => {
     const state = playMove(fromServerState(deal.view), deal.quietMove).state;
-    const step = receiveRejection(state, { seq: 7, reason: "doesNotFit", state: deal.view });
+    const step = receiveRejection(state, {
+      seq: 7,
+      reason: "doesNotFit",
+      state: deal.view,
+      undoCount: 0,
+    });
     expect(step.outcome).toBe("ignored");
     expect(step.state).toBe(state);
   });

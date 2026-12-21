@@ -75,7 +75,7 @@ export function PlaceholderBoard({ view, pendingReveal, disabled, onMove }: Plac
           accessibilityLabel="Waste"
         >
           {drawing ? (
-            // The face-down half of the flip; the face arrives with cardRevealed.
+            // The face-down half of the flip; the face arrives with moveAccepted.
             <CardBack size={size} label="…" flipping />
           ) : waste !== undefined ? (
             <CardFace card={waste} size={size} selected={isSelected({ kind: "waste" })} />

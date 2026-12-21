@@ -26,6 +26,8 @@ export const REJECTION_TEXT: Record<MoveRejectedMessage["reason"], string> = {
   stockNotEmpty: "The stock still has cards.",
   doesNotFit: "That card does not fit there.",
   matchNotRunning: "The match is not running.",
+  nothingToUndo: "There is nothing to undo.",
+  undoNotAllowed: "Undo is not allowed in this match.",
 };
 
 export const OUTCOME_TITLE: Record<MatchOutcome, string> = {
@@ -44,5 +46,7 @@ export function endReasonText(reason: MatchEndMessage["reason"], outcome: MatchO
         : "Time ran out. Most foundation cards wins, then whoever got there first.";
     case "forfeit":
       return outcome === "win" ? "Your opponent left the match." : "You left or lost connection.";
+    case "aborted":
+      return "The server had to stop the match. It does not count.";
   }
 }

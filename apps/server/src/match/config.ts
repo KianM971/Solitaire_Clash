@@ -7,6 +7,8 @@ export interface MatchConfig {
   readonly startDelayMs: number;
   /** How long an invite waits for the friend, and for a creator who lost the connection. */
   readonly inviteLifetimeMs: number;
+  /** How often a player's progress is sent to the opponent. Faster gives away single moves. */
+  readonly progressIntervalMs: number;
   /** A client that sends more than this is disconnected. Leaves room for a fast auto-complete. */
   readonly maxMessagesPerSecond: number;
 }
@@ -17,6 +19,7 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   reconnectGraceMs: 30_000,
   startDelayMs: 3_000,
   inviteLifetimeMs: 10 * 60_000,
+  progressIntervalMs: 1_000,
   maxMessagesPerSecond: 100,
 };
 

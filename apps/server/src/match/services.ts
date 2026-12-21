@@ -49,7 +49,8 @@ export interface MoveRecord {
   readonly matchId: string;
   readonly playerId: string;
   readonly seq: number;
-  readonly move: Move;
+  /** An undo is stored too, so that the whole game can be played back from the moves. */
+  readonly move: Move | { readonly type: "undo" };
   /** When the server accepted the move. */
   readonly playedAt: ServerTime;
 }
@@ -57,7 +58,7 @@ export interface MoveRecord {
 export interface MatchEndRecord {
   readonly matchId: string;
   readonly winnerId: string | null;
-  readonly reason: MatchEndMessage["reason"];
+  readonly reason: Exclude<MatchEndMessage["reason"], "aborted">;
   readonly endedAt: ServerTime;
 }
 

@@ -182,13 +182,29 @@ export function createMatchClient(
       game: fromServerState(snapshot.state),
     });
     startClockSync();
+    // The match ended while we were away.
+    if (snapshot.result !== null) endMatch(snapshot.result);
+  };
+
+  const endMatch = (message: MatchEndMessage) => {
+    const { info, game } = get();
+    if (info === null || message.matchId !== info.matchId) return;
+    stopClockSync();
+    const you = info.you.playerId;
+    set({
+      phase: "ended",
+      restoring: false,
+      result: message,
+      outcome: message.winnerId === null ? "draw" : message.winnerId === you ? "win" : "loss",
+      game: game === null ? null : fromServerState(game.view),
+    });
   };
 
   const unsubscribers = [
     transport.onMessage("matchFound", applySnapshot),
     transport.onMessage("reconnect", applySnapshot),
 
-    transport.onMessage("cardRevealed", (message) => {
+    transport.onMessage("moveAccepted", (message) => {
       const game = get().game;
       if (game === null) return;
       const step = receiveReveal(game, message);
@@ -231,19 +247,7 @@ export function createMatchClient(
       set({ clock: { offsetMs: best.offsetMs, roundTripMs: best.roundTripMs } });
     }),
 
-    transport.onMessage("matchEnd", (message) => {
-      const { info, game } = get();
-      if (info === null || message.matchId !== info.matchId) return;
-      stopClockSync();
-      const you = info.you.playerId;
-      set({
-        phase: "ended",
-        restoring: false,
-        result: message,
-        outcome: message.winnerId === null ? "draw" : message.winnerId === you ? "win" : "loss",
-        game: game === null ? null : fromServerState(game.view),
-      });
-    }),
+    transport.onMessage("matchEnd", endMatch),
 
     // Display-only for now. Power-ups do nothing yet (§16), and balances are never computed here.
     transport.onMessage("powerUpUsed", (message) => log("powerUpUsed", message)),

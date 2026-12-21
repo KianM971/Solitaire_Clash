@@ -130,6 +130,17 @@ describe("toVisibleState", () => {
 });
 
 describe("toBoardShape", () => {
+  test("has only the total and the face-down counts, so single moves cannot be told apart", () => {
+    const game = createGame(createDeal(testSeed(3)));
+    expect(toBoardShape(game)).toStrictEqual({
+      foundationCount: 0,
+      faceDownCounts: [0, 1, 2, 3, 4, 5, 6],
+    });
+    const drawn = applyMove(game, { type: "draw" });
+    if (!drawn.ok) throw new Error(drawn.reason);
+    expect(toBoardShape(drawn.state)).toEqual(toBoardShape(game));
+  });
+
   test("contains only numbers", () => {
     for (const { after } of randomGame(1, 1, 150)) {
       for (const leaf of leaves(toBoardShape(after))) expect(leaf).toMatch(/=\d+$/);
