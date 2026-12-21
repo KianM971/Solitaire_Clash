@@ -1,4 +1,9 @@
-import type { MatchEndMessage, MoveRejectedMessage } from "@solitaire-clash/shared";
+import {
+  DECK_SIZE,
+  type FinalStanding,
+  type MatchEndMessage,
+  type MoveRejectedMessage,
+} from "@solitaire-clash/shared";
 import type { MatchOutcome } from "./matchStore.ts";
 
 /** "4:05" for 245 000 ms. Rounds up, so a countdown shows 0:00 only when time is up. */
@@ -27,17 +32,87 @@ export const OUTCOME_TITLE: Record<MatchOutcome, string> = {
   aborted: "Match stopped",
 };
 
-export function endReasonText(reason: MatchEndMessage["reason"], outcome: MatchOutcome): string {
+/** Why the match ended, from this player's side. Only puts the server's verdict into words. */
+export function endReasonText(result: MatchEndMessage, you: string, opponentName: string): string {
+  const { reason, winnerId, forfeit, standings } = result;
+  const won = winnerId === you;
+  const [first, second] = standings;
+  const sameCount = first !== undefined && first.foundationCount === second?.foundationCount;
   switch (reason) {
     case "cleared":
-      return outcome === "win" ? "You cleared the board faster." : "Your opponent was faster.";
+      if (winnerId === null) return "You both cleared the deal at the same time.";
+      return won ? "You cleared the deal first." : `${opponentName} cleared the deal first.`;
     case "timeout":
-      return outcome === "draw"
-        ? "Time ran out with neither player ahead."
-        : "Time ran out. Most foundation cards wins, then whoever got there first.";
-    case "forfeit":
-      return outcome === "win" ? "Your opponent left the match." : "You left or lost connection.";
+      if (winnerId === null) {
+        return first?.foundationCount === 0
+          ? "Time ran out, and nobody had a card on the foundations."
+          : "Time ran out with both players level.";
+      }
+      if (sameCount) {
+        return `Time ran out. You had the same number of cards, but ${won ? "you" : opponentName} got there first.`;
+      }
+      return `Time ran out. ${won ? "You" : opponentName} had more cards on the foundations.`;
+    case "forfeit": {
+      if (forfeit === null) return won ? "Your opponent left the match." : "You left the match.";
+      const who = forfeit.playerId === you ? "You" : opponentName;
+      return forfeit.kind === "quit"
+        ? `${who} gave up.`
+        : `${who} lost the connection and did not come back in time.`;
+    }
     case "aborted":
       return "The server had to stop the match. It does not count.";
   }
+}
+
+/** The player's rating after the match. Null in unrated matches. */
+export function ratingText(rating: MatchEndMessage["rating"]): string | null {
+  if (rating === null) return null;
+  const { before, after, placementMatchesLeft } = rating;
+  if (after === null) {
+    return placementMatchesLeft === 1
+      ? "1 placement match left until you get a rating"
+      : `${placementMatchesLeft} placement matches left until you get a rating`;
+  }
+  if (before === null) return `Placement done. Your rating: ${after}`;
+  const change = after - before;
+  return `Rating ${before} \u2192 ${after} (${change >= 0 ? "+" : "\u2212"}${Math.abs(change)})`;
+}
+
+export interface StandingRow {
+  readonly label: string;
+  readonly you: string;
+  readonly opponent: string;
+}
+
+/** The server's final standings as table rows. */
+export function standingRows(
+  { standings }: MatchEndMessage,
+  you: string,
+  startsAt: number,
+): StandingRow[] {
+  const mine = standings.find((entry) => entry.playerId === you);
+  const theirs = standings.find((entry) => entry.playerId !== you);
+  if (mine === undefined || theirs === undefined) return [];
+  const row = (label: string, value: (entry: FinalStanding) => string): StandingRow => ({
+    label,
+    you: value(mine),
+    opponent: value(theirs),
+  });
+  return [
+    row("Foundation cards", (entry) => `${entry.foundationCount} / ${DECK_SIZE}`),
+    // On each player's own clock, so penalties are included. It decides if the cards are equal.
+    row("Reached at", ({ foundationCountSince }) =>
+      foundationCountSince === null ? "\u2013" : formatRaceTime(foundationCountSince - startsAt),
+    ),
+    ...(mine.penaltyMs + theirs.penaltyMs > 0
+      ? [row("Undo penalty", (entry) => `+${entry.penaltyMs / 1000} s`)]
+      : []),
+    row("Moves and undos", (entry) => String(entry.moveCount)),
+  ];
+}
+
+/** "4:05.3": with tenths, because close matches are decided by less than a second. */
+export function formatRaceTime(ms: number): string {
+  const tenths = Math.floor(Math.max(0, ms) / 100);
+  return `${formatClock(Math.floor(tenths / 10) * 1000, false)}.${tenths % 10}`;
 }

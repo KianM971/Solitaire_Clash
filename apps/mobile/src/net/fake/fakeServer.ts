@@ -148,6 +148,9 @@ export class FakeMatchServer {
       case "undo":
         this.onUndo(payload as ClientMessages["undo"]);
         break;
+      case "resign":
+        if (this.human !== null) this.forfeit(this.human, "quit");
+        break;
       case "clockSync":
         this.sendToClient("clockSync", {
           clientSentAt: (payload as ClientMessages["clockSync"]).clientSentAt,

@@ -297,6 +297,22 @@ describe("match client", () => {
     expect(match.state().phase).toBe("ended");
   });
 
+  it("resigns: the server answers with the result and the connection stays", () => {
+    const match = setup();
+    expect(match.client.resign()).toBe(false);
+    match.start();
+    expect(match.client.resign()).toBe(true);
+    vi.advanceTimersByTime(ROUND_TRIP);
+    expect(match.state().outcome).toBe("loss");
+    const you = match.state().info?.you.playerId;
+    expect(match.state().result).toMatchObject({
+      reason: "forfeit",
+      forfeit: { playerId: you, kind: "quit" },
+    });
+    expect(match.state().connection).toBe("connected");
+    expect(match.client.resign()).toBe(false);
+  });
+
   it("does not start over when the server repeats matchFound after a reconnect", () => {
     // The real server does this; the fake one does not. So this test speaks for the server.
     const handlers = new Map<string, (payload: never) => void>();
