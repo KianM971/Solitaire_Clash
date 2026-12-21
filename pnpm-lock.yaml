@@ -283,6 +283,9 @@ importers:
       '@colyseus/sdk':
         specifier: ^0.18.10
         version: 0.18.10(@colyseus/core@0.18.30)(typescript@7.1.2)
+      '@solitaire-clash/solver':
+        specifier: workspace:*
+        version: link:../../packages/solver
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.8
