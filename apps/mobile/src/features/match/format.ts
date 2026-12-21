@@ -1,4 +1,4 @@
-import type { MatchEndMessage, MoveRejectedMessage, Rank, Suit } from "@solitaire-clash/shared";
+import type { MatchEndMessage, MoveRejectedMessage } from "@solitaire-clash/shared";
 import type { MatchOutcome } from "./matchStore.ts";
 
 /** "4:05" for 245 000 ms. Rounds up, so a countdown shows 0:00 only when time is up. */
@@ -7,17 +7,6 @@ export function formatClock(ms: number, roundUp: boolean): string {
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-}
-
-export const SUIT_SYMBOLS: Record<Suit, string> = {
-  clubs: "♣",
-  diamonds: "♦",
-  hearts: "♥",
-  spades: "♠",
-};
-
-export function rankLabel(rank: Rank): string {
-  return { 1: "A", 11: "J", 12: "Q", 13: "K" }[rank as 1 | 11 | 12 | 13] ?? String(rank);
 }
 
 export const REJECTION_TEXT: Record<MoveRejectedMessage["reason"], string> = {

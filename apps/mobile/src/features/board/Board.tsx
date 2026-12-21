@@ -1,27 +1,36 @@
-import type { Move, VisibleState } from "@solitaire-clash/shared";
+import type { Move, PredictedState } from "@solitaire-clash/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type LayoutChangeEvent, Pressable, StyleSheet, View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import { giveFeedback } from "../../lib/feedback";
+import { NO_VIEW_KEYS, type ViewKeys } from "./cardFace";
 import { INVALID_FEEDBACK, PICKUP_FEEDBACK } from "./feedback";
 import { type BoardLayout, cardRect, computeLayout, stockRect } from "./layout";
-import { type DropTarget, dropMove, dropTargetsAt, stockTapMove, tapMove } from "./moveIntents";
+import { type DropTarget, dropMoves, dropTargetsAt, stockTapMoves, tapMoves } from "./moveIntents";
 import { PileSlots } from "./PileSlots";
 import { type DragValues, PlayingCard } from "./PlayingCard";
 import { type CardSource, computePlacements, type Placement } from "./placements";
 import { celebrationOrder, computeEntrances, computeExits, type Entrance } from "./transitions";
 
 export interface BoardProps {
-  /** Everything the board shows. It never sees hidden cards. */
-  readonly state: VisibleState;
+  /**
+   * Everything the board shows. It never sees hidden cards. Pending cards look face down and turn
+   * over once a later `state` names them.
+   */
+  readonly state: PredictedState;
+  /** For states that had pending cards: see `ViewKeys`. */
+  readonly viewKeys?: ViewKeys;
   /** Changing it starts a fresh deal: every card view is rebuilt and dealt from the stock. */
   readonly dealKey: string;
   /**
    * Called with a legal move the player made. Return true if it was taken, false to send the
    * cards back. The board shows the result by animating to the next `state` it gets, so a move
    * that is later rolled back (for example rejected by a server) animates back on its own.
+   *
+   * With pending cards the move may still have to wait for one. `alternatives` are what else the
+   * touch can mean then, best first: play the first legal one once the card is known.
    */
-  readonly onMove: (move: Move) => boolean;
+  readonly onMove: (move: Move, alternatives: readonly Move[]) => boolean;
   /** Ignores touches, e.g. while auto-complete plays or after the game ends. */
   readonly disabled?: boolean;
   /** Plays the win cascade. */
@@ -29,7 +38,7 @@ export interface BoardProps {
 }
 
 /**
- * The Klondike table: renders a VisibleState and turns taps and drags into Move intents.
+ * The Klondike table: renders what the player sees and turns taps and drags into Move intents.
  * It holds no game state and knows no rules beyond asking the shared engine what is legal.
  */
 export function Board(props: BoardProps) {
@@ -50,7 +59,7 @@ export function Board(props: BoardProps) {
 const EXIT_MS = 380;
 
 interface Transition {
-  readonly state: VisibleState;
+  readonly state: PredictedState;
   readonly placements: readonly Placement[];
   readonly entrances: ReadonlyMap<string, Entrance>;
   readonly exits: readonly Placement[];
@@ -58,6 +67,7 @@ interface Transition {
 
 function BoardLayer({
   state,
+  viewKeys = NO_VIEW_KEYS,
   layout,
   onMove,
   disabled = false,
@@ -73,10 +83,10 @@ function BoardLayer({
   const [releaseToken, setReleaseToken] = useState(0);
 
   const placements = useMemo(
-    () => computePlacements(state, layout, { allFoundationCards: celebrate }),
-    [state, layout, celebrate],
+    () => computePlacements(state, layout, { allFoundationCards: celebrate, viewKeys }),
+    [state, layout, celebrate, viewKeys],
   );
-  const transition = useTransition(state, placements, layout);
+  const transition = useTransition(state, viewKeys, placements, layout);
 
   // Cards that leave (back to the stock, or face down again) stay a moment to animate out.
   const [settledExits, setSettledExits] = useState<readonly Placement[] | null>(null);
@@ -87,14 +97,19 @@ function BoardLayer({
     return () => clearTimeout(timer);
   }, [transition.exits]);
 
+  // Disabling the board cancels a drag without a drop, so let go of the cards here.
+  useEffect(() => {
+    if (disabled) setReleaseToken((token) => token + 1);
+  }, [disabled]);
+
   const latest = useRef({ state, layout, onMove, disabled });
   latest.current = { state, layout, onMove, disabled };
 
   const handleTap = useCallback((source: CardSource) => {
     const { state, onMove, disabled } = latest.current;
     if (disabled) return true;
-    const move = tapMove(state, source);
-    if (move !== null && onMove(move)) return true;
+    const [move, ...alternatives] = tapMoves(state, source);
+    if (move !== undefined && onMove(move, alternatives)) return true;
     giveFeedback(INVALID_FEEDBACK);
     return false;
   }, []);
@@ -107,8 +122,8 @@ function BoardLayer({
       const targets = dropTargetsAt(layout, state, cardRect(layout, x, y)).filter(
         (target) => !isOwnPile(source, target),
       );
-      const move = dropMove(state, source, targets);
-      const accepted = move !== null && onMove(move);
+      const [move, ...alternatives] = dropMoves(state, source, targets);
+      const accepted = move !== undefined && onMove(move, alternatives);
       if (!accepted && targets.length > 0) giveFeedback(INVALID_FEEDBACK);
     }
     setReleaseToken((token) => token + 1);
@@ -117,8 +132,8 @@ function BoardLayer({
   const handleStock = useCallback(() => {
     const { state, onMove, disabled } = latest.current;
     if (disabled) return;
-    const move = stockTapMove(state);
-    if (move !== null) onMove(move);
+    const [move] = stockTapMoves(state);
+    if (move !== undefined) onMove(move, []);
   }, []);
 
   const stock = stockRect(layout);
@@ -174,7 +189,8 @@ function BoardLayer({
  * to go. Updated during render so the very first frame of a change already animates.
  */
 function useTransition(
-  state: VisibleState,
+  state: PredictedState,
+  viewKeys: ViewKeys,
   placements: readonly Placement[],
   layout: BoardLayout,
 ): Transition {
@@ -184,15 +200,15 @@ function useTransition(
     ref.current = {
       state,
       placements,
-      entrances: computeEntrances(null, state, placements, layout),
+      entrances: computeEntrances(null, state, placements, layout, viewKeys),
       exits: [],
     };
   } else if (previous.state !== state) {
     ref.current = {
       state,
       placements,
-      entrances: computeEntrances(previous.state, state, placements, layout),
-      exits: computeExits(previous.state, state, previous.placements, layout),
+      entrances: computeEntrances(previous.state, state, placements, layout, viewKeys),
+      exits: computeExits(previous.state, state, previous.placements, layout, viewKeys),
     };
   } else if (previous.placements !== placements) {
     ref.current = { ...previous, placements };

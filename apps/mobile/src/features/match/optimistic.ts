@@ -11,6 +11,7 @@
  */
 import {
   addToHistory,
+  type ClientCard,
   fillRevealed,
   type GameHistory,
   type Move,
@@ -19,6 +20,7 @@ import {
   type MoveRejectedMessage,
   type PredictedState,
   predictMove,
+  type Rank,
   startHistory,
   type UndoAcceptedMessage,
   type UndoMessage,
@@ -26,12 +28,23 @@ import {
   type VisibleState,
   validateMove,
 } from "@solitaire-clash/shared";
+import { cardId, NO_VIEW_KEYS, type ViewKeys, viewKey } from "../board/cardFace.ts";
 
 /** Actions kept while they wait for a card or a state. More than this is a stuck connection, not fast play. */
 export const MAX_BUFFERED_ACTIONS = 8;
 
 /** A `move` or an `undo` message. */
 export type SentAction = MoveMessage | UndoMessage;
+
+interface WaitingMove {
+  /** Best first. The first legal one is played. */
+  readonly options: readonly Move[];
+  /**
+   * View key of the card the player touched, null for the stock. Moves name places, not cards: if
+   * another card is there by then, for example after a second tap, the move is dropped.
+   */
+  readonly touched: string | null;
+}
 
 export interface OptimisticState {
   /** What the player sees, unconfirmed moves included, and the earlier views an undo goes back to. */
@@ -45,9 +58,11 @@ export interface OptimisticState {
   /** Sent without a kept view to go back to. Waiting for the server's state. */
   readonly pendingUndo: UndoMessage | null;
   /** Waiting for a card or for `pendingUndo`, so not sent yet. Undos always come before moves. */
-  readonly buffered: readonly (readonly Move[] | "undo")[];
+  readonly buffered: readonly (WaitingMove | "undo")[];
   /** Seqs sent since the server's state last replaced ours. A rejection must name one of them. */
   readonly sentSeqs: readonly number[];
+  /** For the board, so a card that was shown before we knew it keeps its view. */
+  readonly viewKeys: ViewKeys;
 }
 
 export type PlayOutcome = "applied" | "buffered" | "illegal";
@@ -68,7 +83,11 @@ export interface ServerGame {
 }
 
 /** Starts over from a state the server sent (match start, reconnect, rejection). */
-export function fromServerState({ state, undoCount, penaltyMs }: ServerGame): OptimisticState {
+export function fromServerState(
+  { state, undoCount, penaltyMs }: ServerGame,
+  /** From the state it replaces, so the cards on the board keep their views. */
+  viewKeys: ViewKeys = NO_VIEW_KEYS,
+): OptimisticState {
   return {
     history: startHistory<PredictedState>(state),
     earlierUndos: undoCount,
@@ -77,6 +96,7 @@ export function fromServerState({ state, undoCount, penaltyMs }: ServerGame): Op
     pendingUndo: null,
     buffered: [],
     sentSeqs: [],
+    viewKeys,
   };
 }
 
@@ -106,7 +126,10 @@ export function playMove(state: OptimisticState, options: readonly Move[]): Step
   }
   if (state.buffered.length >= MAX_BUFFERED_ACTIONS) return { state, send: [], outcome: "illegal" };
   return {
-    state: { ...state, buffered: [...state.buffered, options] },
+    state: {
+      ...state,
+      buffered: [...state.buffered, { options, touched: touchedCard(state, options) }],
+    },
     send: [],
     outcome: "buffered",
   };
@@ -187,7 +210,12 @@ export function receiveReveal(
       state: fillRevealed(history.state, seq, revealed),
       past: history.past.map((view) => fillRevealed(view, seq, revealed)),
     };
-    return replay({ ...confirm(state, seq), history: filled }, state.buffered);
+    const named = revealed.map((card, index) => [
+      cardId(card),
+      viewKey({ pendingSeq: seq, index }),
+    ]);
+    const viewKeys = { ...state.viewKeys, ...Object.fromEntries(named) };
+    return replay({ ...confirm(state, seq), history: filled, viewKeys }, state.buffered);
   } catch {
     return { state, send: [], outcome: "desync" };
   }
@@ -199,7 +227,7 @@ export function receiveUndo(
   message: UndoAcceptedMessage,
 ): Step<"applied" | "ignored"> {
   if (state.pendingUndo?.seq === message.seq) {
-    return replay(fromServerState(message), state.buffered);
+    return replay(fromServerState(message, state.viewKeys), state.buffered);
   }
   if (!state.unconfirmed.some(({ seq }) => seq === message.seq)) {
     return { state, send: [], outcome: "ignored" };
@@ -217,7 +245,7 @@ export function receiveRejection(
   message: MoveRejectedMessage,
 ): Step<"rolledBack" | "ignored"> {
   if (!state.sentSeqs.includes(message.seq)) return { state, send: [], outcome: "ignored" };
-  return { state: fromServerState(message), send: [], outcome: "rolledBack" };
+  return { state: fromServerState(message, state.viewKeys), send: [], outcome: "rolledBack" };
 }
 
 /** The server answered `seq`, so it accepted that and everything before it. */
@@ -229,12 +257,35 @@ function confirm(state: OptimisticState, seq: number): OptimisticState {
   };
 }
 
+/** The view key of the card these moves take. All options of one touch take the same card. */
+function touchedCard(state: OptimisticState, [move]: readonly Move[]): string | null {
+  const { waste, tableau, foundations } = state.history.state;
+  let card: ClientCard | undefined;
+  switch (move?.type) {
+    case "wasteToFoundation":
+    case "wasteToTableau":
+      card = waste.at(-1);
+      break;
+    case "tableauToFoundation":
+      card = tableau[move.from]?.faceUp.at(-1);
+      break;
+    case "tableauToTableau":
+      card = tableau[move.from]?.faceUp.at(-move.count);
+      break;
+    case "foundationToTableau":
+      card = { suit: move.suit, rank: foundations[move.suit] as Rank };
+      break;
+  }
+  return card === undefined ? null : viewKey(card, state.viewKeys);
+}
+
 /** Plays waiting actions in order. The first one that still has to wait holds back the rest. */
 function replay(state: OptimisticState, actions: OptimisticState["buffered"]): Step<"applied"> {
   let next: OptimisticState = { ...state, buffered: [] };
   const send: SentAction[] = [];
   for (const action of actions) {
-    const step = action === "undo" ? playUndo(next) : playMove(next, action);
+    if (action !== "undo" && action.touched !== touchedCard(next, action.options)) continue;
+    const step = action === "undo" ? playUndo(next) : playMove(next, action.options);
     next = step.state;
     send.push(...step.send);
   }

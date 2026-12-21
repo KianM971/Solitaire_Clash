@@ -2,8 +2,10 @@ import {
   applyMove,
   createDeal,
   createGame,
+  fillRevealed,
   type GameState,
   type Move,
+  predictMove,
   toVisibleState,
 } from "@solitaire-clash/shared";
 import { describe, expect, test } from "vitest";
@@ -115,6 +117,55 @@ describe("computeExits", () => {
   test("ordinary moves have no exits", () => {
     const before = position({ waste: "1H" });
     expect(exits(before, play(before, { type: "wasteToFoundation" }))).toEqual([]);
+  });
+});
+
+describe("pending cards", () => {
+  const stock = toVisibleState(position({ stock: "5H 9C" }));
+  const drawn = predictMove(stock, { type: "draw" });
+  const viewKeys = { c9: "pending-0-0" };
+
+  test("fly from the stock face down, and do not turn over by themselves", () => {
+    const placements = computePlacements(drawn, layout);
+    expect(placements.find((p) => p.pending)).toMatchObject({
+      key: "pending-0-0",
+      card: null,
+      source: { pile: "waste" },
+    });
+    expect(computeEntrances(stock, drawn, placements, layout).get("pending-0-0")).toEqual({
+      fromX: layout.stockX,
+      fromY: layout.topRowY,
+      delay: 0,
+      flip: false,
+    });
+  });
+
+  test("keep their view once the server names them", () => {
+    const filled = fillRevealed(drawn, 0, [card("9C")]);
+    const placements = computePlacements(filled, layout, { viewKeys });
+    expect(placements.find((p) => p.key === "pending-0-0")?.card).toEqual(card("9C"));
+    expect(computeEntrances(drawn, filled, placements, layout, viewKeys).size).toBe(0);
+    expect(computeExits(drawn, filled, computePlacements(drawn, layout), layout, viewKeys)).toEqual(
+      [],
+    );
+  });
+
+  test("turn over in place in a column", () => {
+    const before = toVisibleState(position({ columns: ["4D|13S"] }));
+    const after = predictMove(before, { type: "tableauToTableau", from: 0, to: 1, count: 1 });
+    const entrance = computeEntrances(before, after, computePlacements(after, layout), layout);
+    expect(entrance.get("pending-0-0")).toMatchObject({
+      fromX: layout.columnX[0],
+      fromY: layout.tableauY,
+      flip: false,
+    });
+  });
+
+  test("go back to the stock when the draw is undone", () => {
+    const from = computePlacements(drawn, layout);
+    expect(computeExits(drawn, stock, from, layout).map((p) => [p.key, p.x])).toEqual([
+      ["pending-0-0", layout.stockX],
+    ]);
   });
 });
 

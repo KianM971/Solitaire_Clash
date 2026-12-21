@@ -206,6 +206,7 @@ export function createMatchClient(
       set({ restoring: false });
       return;
     }
+    const sameMatch = get().info?.matchId === snapshot.matchId;
     set({
       phase: "playing",
       restoring: false,
@@ -219,7 +220,7 @@ export function createMatchClient(
         endsAt: snapshot.endsAt,
       },
       progress: snapshot.progress,
-      game: fromServerState(snapshot),
+      game: fromServerState(snapshot, sameMatch ? get().game?.viewKeys : undefined),
     });
     startClockSync();
     // The match ended while we were away.
@@ -240,7 +241,11 @@ export function createMatchClient(
   };
 
   const unsubscribers = [
-    transport.onMessage("matchFound", applySnapshot),
+    transport.onMessage("matchFound", (snapshot) => {
+      // After a reconnect the server may repeat this by itself. We asked for a snapshot of our own
+      // then, and playing on from this one would be undone by it.
+      if (get().info?.matchId !== snapshot.matchId) applySnapshot(snapshot);
+    }),
     transport.onMessage("reconnect", applySnapshot),
 
     transport.onMessage("moveAccepted", (message) => {

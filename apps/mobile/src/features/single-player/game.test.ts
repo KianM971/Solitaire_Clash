@@ -6,7 +6,7 @@ import {
 } from "@solitaire-clash/shared";
 import { describe, expect, test } from "vitest";
 import { position, testSeed } from "../../test/positions";
-import { stockTapMove, tapMove } from "../board/moveIntents";
+import { stockTapMoves, tapMoves } from "../board/moveIntents";
 import {
   canUndo,
   elapsedMs,
@@ -147,10 +147,9 @@ describe("undo across a whole game", () => {
       );
       const move =
         [{ pile: "waste" } as const, ...sources]
-          .map((source) => tapMove(view, source))
-          .find((candidate) => candidate !== null && candidate.type !== "foundationToTableau") ??
-        stockTapMove(view);
-      if (move === null) break;
+          .flatMap((source) => tapMoves(view, source))
+          .find((candidate) => candidate.type !== "foundationToTableau") ?? stockTapMoves(view)[0];
+      if (move === undefined) break;
       game = mustPlay(game, move, i);
     }
     expect(game.history.length).toBeGreaterThan(50);
