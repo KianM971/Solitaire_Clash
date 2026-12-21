@@ -120,9 +120,8 @@ export function MatchView({ session }: { session: MatchSession }) {
       <View style={styles.boardArea}>
         <PlaceholderBoard
           view={game.history.state}
-          pendingReveal={game.pendingReveal}
           disabled={!playable}
-          onMove={(move) => session.client.play(move)}
+          onMove={(move, alternatives) => session.client.play(move, alternatives)}
         />
       </View>
       {undo && (

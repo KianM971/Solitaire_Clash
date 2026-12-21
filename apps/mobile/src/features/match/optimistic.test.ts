@@ -1,9 +1,18 @@
-import { applyMove, applyMoveToView, type Move, toVisibleState } from "@solitaire-clash/shared";
+import {
+  applyMove,
+  type GameState,
+  isPending,
+  legalMoves,
+  type Move,
+  predictMove,
+  toVisibleState,
+} from "@solitaire-clash/shared";
 import { describe, expect, it } from "vitest";
-import { dealWithQuietMove } from "../../testing/deals.ts";
+import { clearingGame, dealWithQuietMove } from "../../testing/deals.ts";
 import {
   fromServerState,
   MAX_BUFFERED_ACTIONS,
+  type OptimisticState,
   playMove,
   playUndo,
   receiveRejection,
@@ -14,140 +23,174 @@ import {
 } from "./optimistic.ts";
 
 const draw: Move = { type: "draw" };
+const deal = dealWithQuietMove();
+const start = fromServerState({ state: deal.view, undoCount: 0, penaltyMs: 0 });
+
+function play(game: GameState, move: Move) {
+  const result = applyMove(game, move);
+  if (!result.ok) throw new Error(result.reason);
+  return result;
+}
+
+const viewOf = (state: OptimisticState) => state.history.state;
 
 describe("optimistic moves", () => {
-  const deal = dealWithQuietMove();
-  const start = fromServerState({ state: deal.view, undoCount: 0, penaltyMs: 0 });
-
-  it("applies a move that reveals nothing at once and sends it with the state's moveCount", () => {
-    const step = playMove(start, deal.quietMove);
+  it("shows a move that reveals nothing at once and sends it with the view's moveCount", () => {
+    const step = playMove(start, [deal.quietMove]);
     expect(step.outcome).toBe("applied");
     expect(step.send).toEqual([{ seq: 0, move: deal.quietMove }]);
-    expect(step.state.history.state).toEqual(applyMoveToView(deal.view, deal.quietMove));
-    expect(step.state.unconfirmed).toEqual([{ seq: 0, move: deal.quietMove }]);
+    expect(viewOf(step.state)).toEqual(predictMove(deal.view, deal.quietMove));
   });
 
-  it("sends a revealing move at once but applies it only when its cards arrive", () => {
-    const step = playMove(start, draw);
-    expect(step.outcome).toBe("awaitingServer");
-    expect(step.send).toEqual([{ seq: 0, move: draw }]);
-    expect(step.state.history.state).toEqual(deal.view);
-    expect(step.state.pendingReveal).toEqual({ seq: 0, move: draw, count: 1 });
-
-    const result = applyMove(deal.game, draw);
-    if (!result.ok) throw new Error(result.reason);
-    const reveal = receiveReveal(step.state, { seq: 0, revealed: result.revealed });
-    expect(reveal.outcome).toBe("applied");
-    expect(reveal.state.history.state).toEqual(toVisibleState(result.state));
-    expect(reveal.state.pendingReveal).toBeNull();
+  it("shows a draw at once with a pending card, then fills it in", () => {
+    const step = playMove(start, [draw]);
+    expect(step.outcome).toBe("applied");
+    expect(viewOf(step.state).waste).toEqual([{ pendingSeq: 0, index: 0 }]);
+    const drawn = play(deal.game, draw);
+    const filled = receiveReveal(step.state, { seq: 0, revealed: drawn.revealed });
+    expect(filled.outcome).toBe("applied");
+    expect(viewOf(filled.state)).toEqual(toVisibleState(drawn.state));
+    expect(filled.state.unconfirmed).toEqual([]);
+    expect(receiveReveal(filled.state, { seq: 0, revealed: drawn.revealed }).outcome).toBe(
+      "ignored",
+    );
   });
 
-  it("buffers moves while a reveal is pending and replays them in order", () => {
-    let state = playMove(start, draw).state;
-    const second = playMove(state, draw);
-    expect(second.outcome).toBe("buffered");
-    expect(second.send).toEqual([]);
-    state = second.state;
-
-    const first = applyMove(deal.game, draw);
-    if (!first.ok) throw new Error(first.reason);
-    const reveal = receiveReveal(state, { seq: 0, revealed: first.revealed });
-    // The buffered draw is sent with the next seq and waits for its own card.
-    expect(reveal.send).toEqual([{ seq: 1, move: draw }]);
-    expect(reveal.state.pendingReveal).toEqual({ seq: 1, move: draw, count: 1 });
-    expect(reveal.state.history.state.waste).toHaveLength(1);
+  it("sends several draws without waiting, and fills them in one by one", () => {
+    const step = playMove(playMove(start, [draw]).state, [draw]);
+    expect(step.send).toEqual([{ seq: 1, move: draw }]);
+    const first = play(deal.game, draw);
+    const second = play(first.state, draw);
+    const one = receiveReveal(step.state, { seq: 0, revealed: first.revealed }).state;
+    expect(viewOf(one).waste.map(isPending)).toEqual([false, true]);
+    const two = receiveReveal(one, { seq: 1, revealed: second.revealed }).state;
+    expect(viewOf(two)).toEqual(toVisibleState(second.state));
   });
 
-  it("drops a buffered move that is no longer legal once the cards are known", () => {
-    let state = playMove(start, draw).state;
-    // Buffered without a check: the stale view cannot say what is legal.
-    state = playMove(state, { type: "recycle" }).state;
-    const first = applyMove(deal.game, draw);
-    if (!first.ok) throw new Error(first.reason);
-    const reveal = receiveReveal(state, { seq: 0, revealed: first.revealed });
-    // Recycling with cards left in the stock is illegal, so it is dropped, not sent.
-    expect(reveal.send).toEqual([]);
-    expect(reveal.state.buffered).toEqual([]);
+  it("holds a move on a pending card, and what follows it, until the card is known", () => {
+    const { game, move } = drawThenPlayable();
+    const drawn = play(game, draw);
+    const fresh = fromServerState({ state: toVisibleState(game), undoCount: 0, penaltyMs: 0 });
+    let state = playMove(fresh, [draw]).state;
+    const waiting = playMove(state, [move]);
+    expect(waiting.outcome).toBe("buffered");
+    expect(waiting.send).toEqual([]);
+    state = playMove(waiting.state, [draw]).state;
+    expect(state.buffered).toHaveLength(2);
+
+    const seq = game.moveCount;
+    const step = receiveReveal(state, { seq, revealed: drawn.revealed });
+    expect(step.send).toEqual([
+      { seq: seq + 1, move },
+      { seq: seq + 2, move: draw },
+    ]);
+    expect(step.state.buffered).toEqual([]);
   });
 
-  it("caps the buffer", () => {
-    let state = playMove(start, draw).state;
-    for (let index = 0; index < MAX_BUFFERED_ACTIONS; index++) state = playMove(state, draw).state;
-    expect(playMove(state, draw).outcome).toBe("illegal");
+  it("plays the first legal alternative once the card is known, or drops the move", () => {
+    const { game, move } = drawThenPlayable();
+    const drawn = play(game, draw);
+    const after = toVisibleState(drawn.state);
+    const illegal = Array.from(
+      { length: 7 },
+      (_, to): Move => ({ type: "wasteToTableau", to }),
+    ).find(
+      (option) =>
+        !legalMoves(after).some((legal) => JSON.stringify(legal) === JSON.stringify(option)),
+    ) as Move;
+    const fresh = fromServerState({ state: toVisibleState(game), undoCount: 0, penaltyMs: 0 });
+    const drew = playMove(fresh, [draw]).state;
+    const message = { seq: game.moveCount, revealed: drawn.revealed };
+
+    const withChoice = playMove(drew, [illegal, move]).state;
+    expect(receiveReveal(withChoice, message).send).toEqual([{ seq: game.moveCount + 1, move }]);
+    const without = receiveReveal(playMove(drew, [illegal]).state, message);
+    expect(without.send).toEqual([]);
+    expect(without.state.buffered).toEqual([]);
+  });
+
+  it("caps what may wait", () => {
+    let state = playMove(start, [draw]).state;
+    const move: Move = { type: "wasteToFoundation" };
+    for (let index = 0; index < MAX_BUFFERED_ACTIONS; index++)
+      state = playMove(state, [move]).state;
+    expect(playMove(state, [move]).outcome).toBe("illegal");
   });
 
   it("refuses an illegal move without sending it", () => {
-    const step = playMove(start, { type: "recycle" });
+    const step = playMove(start, [{ type: "recycle" }]);
     expect(step.outcome).toBe("illegal");
     expect(step.send).toEqual([]);
   });
 
-  it("ignores a late or repeated reveal", () => {
-    const pending = playMove(start, draw).state;
-    expect(receiveReveal(pending, { seq: 5, revealed: [] }).outcome).toBe("ignored");
-    expect(receiveReveal(start, { seq: 0, revealed: [] }).outcome).toBe("ignored");
-  });
-
   it("reports a reveal whose cards do not fit as a desync", () => {
-    const pending = playMove(start, draw).state;
-    expect(receiveReveal(pending, { seq: 0, revealed: [] }).outcome).toBe("desync");
+    const state = playMove(start, [draw]).state;
+    expect(receiveReveal(state, { seq: 0, revealed: [] }).outcome).toBe("desync");
   });
 
-  it("confirms every earlier move when a later reveal arrives", () => {
-    let state = playMove(start, deal.quietMove).state;
-    state = playMove(state, draw).state;
-    expect(state.unconfirmed).toHaveLength(1);
-    const quiet = applyMove(deal.game, deal.quietMove);
-    if (!quiet.ok) throw new Error(quiet.reason);
-    const drawn = applyMove(quiet.state, draw);
-    if (!drawn.ok) throw new Error(drawn.reason);
-    const reveal = receiveReveal(state, { seq: 1, revealed: drawn.revealed });
-    expect(reveal.state.unconfirmed).toEqual([]);
-    expect(reveal.state.history.state).toEqual(toVisibleState(drawn.state));
+  it("stays in step with the server through a whole game, however late the answers are", () => {
+    const { game, moves } = clearingGame();
+    for (const delay of [0, 1, 5]) {
+      let server = game;
+      let state = fromServerState({ state: toVisibleState(game), undoCount: 0, penaltyMs: 0 });
+      const wire: { seq: number; move: Move }[] = [];
+      const answer = () => {
+        const message = wire.shift();
+        if (message === undefined) return;
+        expect(message.seq).toBe(server.moveCount);
+        const result = play(server, message.move);
+        server = result.state;
+        const step = receiveReveal(state, { seq: message.seq, revealed: result.revealed });
+        expect(step.outcome).toBe("applied");
+        state = step.state;
+        for (const next of step.send) if ("move" in next) wire.push(next);
+      };
+      for (const move of moves) {
+        const step = playMove(state, [move]);
+        expect(step.outcome).not.toBe("illegal");
+        state = step.state;
+        for (const next of step.send) if ("move" in next) wire.push(next);
+        // Time passes while a move waits for a card, so an answer comes in.
+        while (wire.length > delay || state.buffered.length > 2) answer();
+      }
+      while (wire.length > 0) answer();
+      expect(viewOf(state)).toEqual(toVisibleState(server));
+    }
   });
 
-  it("confirms a move that revealed nothing as soon as it is accepted", () => {
-    const state = playMove(start, deal.quietMove).state;
-    const step = receiveReveal(state, { seq: 0, revealed: [] });
-    expect(step.outcome).toBe("applied");
-    expect(step.state).toEqual({ ...state, unconfirmed: [], sentSeqs: [] });
-  });
-
-  it("rolls back to the server's state on a rejection and drops pending work", () => {
-    let state = playMove(start, deal.quietMove).state;
-    state = playMove(state, draw).state;
-    state = playMove(state, draw).state;
-    const step = receiveRejection(state, {
-      seq: 0,
+  it("rolls back to the server's state on a rejection and drops everything else", () => {
+    let state = playMove(start, [deal.quietMove]).state;
+    state = playMove(state, [draw]).state;
+    state = playMove(state, [{ type: "wasteToFoundation" }]).state;
+    const message = {
       reason: "doesNotFit",
       state: deal.view,
       undoCount: 0,
       penaltyMs: 0,
-    });
+    } as const;
+    expect(receiveRejection(state, { ...message, seq: 7 }).outcome).toBe("ignored");
+    const step = receiveRejection(state, { ...message, seq: 0 });
     expect(step.outcome).toBe("rolledBack");
     expect(step.state).toEqual(start);
   });
-
-  it("ignores a rejection for a move it did not send since the last server state", () => {
-    const state = playMove(start, deal.quietMove).state;
-    const step = receiveRejection(state, {
-      seq: 7,
-      reason: "doesNotFit",
-      state: deal.view,
-      undoCount: 0,
-      penaltyMs: 0,
-    });
-    expect(step.outcome).toBe("ignored");
-    expect(step.state).toBe(state);
-  });
 });
 
-describe("optimistic undo", () => {
-  const deal = dealWithQuietMove();
-  const start = fromServerState({ state: deal.view, undoCount: 0, penaltyMs: 0 });
+/** A game whose next draw turns over a card that can be played from the waste at once. */
+function drawThenPlayable(): { game: GameState; move: Move } {
+  let { game } = clearingGame();
+  for (;;) {
+    const drawn = play(game, draw);
+    const move = legalMoves(toVisibleState(drawn.state)).find((option) =>
+      option.type.startsWith("wasteTo"),
+    );
+    if (move !== undefined) return { game, move };
+    game = drawn.state;
+  }
+}
 
+describe("optimistic undo", () => {
   it("goes back at once, uses up a seq and counts the penalty before the server answers", () => {
-    const moved = playMove(start, deal.quietMove).state;
+    const moved = playMove(start, [deal.quietMove]).state;
     const step = playUndo(moved);
     expect(step.outcome).toBe("applied");
     expect(step.send).toEqual([{ seq: 1 }]);
@@ -170,24 +213,32 @@ describe("optimistic undo", () => {
     expect(step.send).toEqual([]);
   });
 
-  it("undoes a draw once its card has arrived", () => {
-    const waiting = playUndo(playMove(start, draw).state);
-    expect(waiting.outcome).toBe("buffered");
-    expect(undosLeft(waiting.state)).toBe(0);
-    const drawn = applyMove(deal.game, draw);
-    if (!drawn.ok) throw new Error(drawn.reason);
-    const step = receiveReveal(waiting.state, { seq: 0, revealed: drawn.revealed });
+  it("undoes a draw before its card has arrived, and the late card changes nothing", () => {
+    const step = playUndo(playMove(start, [draw]).state);
+    expect(step.outcome).toBe("applied");
     expect(step.send).toEqual([{ seq: 1 }]);
-    expect(step.state.history.state).toEqual({ ...deal.view, moveCount: 2 });
+    const { revealed } = play(deal.game, draw);
+    const late = receiveReveal(step.state, { seq: 0, revealed });
+    expect(late.outcome).toBe("applied");
+    expect(viewOf(late.state)).toEqual({ ...deal.view, moveCount: 2 });
   });
 
-  it("drops a move that is only buffered, without asking the server", () => {
-    const buffered = playMove(playMove(start, draw).state, draw).state;
-    const step = playUndo(buffered);
+  it("fills in the kept views too, so undoing later shows no pending card", () => {
+    const state = playMove(playMove(start, [draw]).state, [draw]).state;
+    const drawn = play(deal.game, draw);
+    const filled = receiveReveal(state, { seq: 0, revealed: drawn.revealed }).state;
+    const undone = playUndo(filled).state;
+    expect(viewOf(undone)).toEqual({ ...toVisibleState(drawn.state), moveCount: 3 });
+  });
+
+  it("drops a move that still waits, without asking the server", () => {
+    const waiting = playMove(playMove(start, [draw]).state, [{ type: "wasteToFoundation" }]).state;
+    expect(undosLeft(waiting)).toBe(2);
+    const step = playUndo(waiting);
     expect(step.outcome).toBe("applied");
     expect(step.send).toEqual([]);
     expect(step.state.buffered).toEqual([]);
-    expect(step.state.pendingReveal).not.toBeNull();
+    expect(viewOf(step.state).waste).toHaveLength(1);
   });
 
   it("waits for the server's state when there is no kept view, as after a reconnect", () => {
@@ -212,7 +263,7 @@ describe("optimistic undo", () => {
   });
 
   it("takes over the server's undo count and penalty on a rejection", () => {
-    const undone = playUndo(playMove(start, deal.quietMove).state).state;
+    const undone = playUndo(playMove(start, [deal.quietMove]).state).state;
     const step = receiveRejection(undone, {
       seq: 1,
       reason: "nothingToUndo",

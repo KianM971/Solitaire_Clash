@@ -95,7 +95,11 @@ export interface MatchClient {
    * the match once both players are in.
    */
   waitForMatch(): void;
-  play(move: Move): MatchPlayResult;
+  /**
+   * Plays a move and shows it at once. If it depends on a card that the server has not named yet,
+   * it waits for the card, and then the first legal one of the move and its alternatives is played.
+   */
+  play(move: Move, alternatives?: readonly Move[]): MatchPlayResult;
   /** Takes back the last move, if the match's rules allow undo. */
   undo(): MatchUndoResult;
   /** Server time now, from the clock estimate. */
@@ -337,10 +341,10 @@ export function createMatchClient(
       set({ phase: "searching" });
       startClockSync();
     },
-    play(move) {
+    play(move, alternatives = []) {
       const game = runningGame();
       if (game === null) return "notRunning";
-      const step = playMove(game, move);
+      const step = playMove(game, [move, ...alternatives]);
       set({ game: step.state });
       sendActions(step.send);
       return step.outcome;

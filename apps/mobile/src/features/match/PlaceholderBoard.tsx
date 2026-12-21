@@ -7,31 +7,30 @@
  */
 import {
   type Card,
+  type ClientCard,
+  isPending,
   isRed,
   type Move,
+  type PredictedState,
   SUITS,
   type Suit,
-  type VisibleState,
 } from "@solitaire-clash/shared";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { colors } from "../../ui/theme.ts";
-import { type BoardSource, type BoardTarget, moveTo, tapMove } from "./boardInput.ts";
+import { type BoardSource, type BoardTarget, moveTo, tapMoves } from "./boardInput.ts";
 import { rankLabel, SUIT_SYMBOLS } from "./format.ts";
-import type { PendingReveal } from "./optimistic.ts";
 
 const GAP = 4;
 const PADDING = 8;
 
 export interface PlaceholderBoardProps {
-  readonly view: VisibleState;
-  /** A move waiting for its cards from the server. Its source is drawn mid-flip. */
-  readonly pendingReveal: PendingReveal | null;
+  readonly view: PredictedState;
   readonly disabled: boolean;
-  readonly onMove: (move: Move) => void;
+  readonly onMove: (move: Move, alternatives?: readonly Move[]) => void;
 }
 
-export function PlaceholderBoard({ view, pendingReveal, disabled, onMove }: PlaceholderBoardProps) {
+export function PlaceholderBoard({ view, disabled, onMove }: PlaceholderBoardProps) {
   const { width } = useWindowDimensions();
   const cardWidth = Math.floor((width - PADDING * 2 - GAP * 6) / 7);
   const cardHeight = Math.round(cardWidth * 1.4);
@@ -40,8 +39,8 @@ export function PlaceholderBoard({ view, pendingReveal, disabled, onMove }: Plac
   const tap = (source: BoardSource) => {
     if (disabled) return;
     setSelected(null);
-    const move = tapMove(view, source);
-    if (move !== null) onMove(move);
+    const [move, ...alternatives] = tapMoves(view, source);
+    if (move !== undefined) onMove(move, alternatives);
   };
   const choose = (target: BoardTarget) => {
     if (disabled || selected === null) return false;
@@ -56,8 +55,6 @@ export function PlaceholderBoard({ view, pendingReveal, disabled, onMove }: Plac
   const isSelected = (source: BoardSource) => JSON.stringify(selected) === JSON.stringify(source);
 
   const size = { width: cardWidth, height: cardHeight };
-  const pending = pendingReveal?.move;
-  const drawing = pending?.type === "draw";
   const waste = view.waste.at(-1);
 
   return (
@@ -75,10 +72,7 @@ export function PlaceholderBoard({ view, pendingReveal, disabled, onMove }: Plac
           onLongPress={() => select({ kind: "waste" })}
           accessibilityLabel="Waste"
         >
-          {drawing ? (
-            // The face-down half of the flip; the face arrives with moveAccepted.
-            <CardBack size={size} label="…" flipping />
-          ) : waste !== undefined ? (
+          {waste !== undefined ? (
             <CardFace card={waste} size={size} selected={isSelected({ kind: "waste" })} />
           ) : (
             <Slot size={size} />
@@ -107,15 +101,6 @@ export function PlaceholderBoard({ view, pendingReveal, disabled, onMove }: Plac
 
       <View style={[styles.row, { minHeight: cardHeight * 4 }]}>
         {view.tableau.map((column, columnIndex) => {
-          const flipsHere =
-            pending !== undefined &&
-            (pending.type === "tableauToTableau" || pending.type === "tableauToFoundation") &&
-            pending.from === columnIndex;
-          const movingCount = flipsHere
-            ? pending.type === "tableauToTableau"
-              ? pending.count
-              : 1
-            : 0;
           const step = Math.round(cardHeight * 0.28);
           return (
             <Pressable
@@ -132,23 +117,20 @@ export function PlaceholderBoard({ view, pendingReveal, disabled, onMove }: Plac
                   key={`down-${index}`}
                   style={[styles.stacked, { top: index * (step / 2) }]}
                 >
-                  <CardBack
-                    size={size}
-                    flipping={flipsHere && index === column.faceDownCount - 1}
-                  />
+                  <CardBack size={size} />
                 </View>
               ))}
               {column.faceUp.map((card, index) => {
                 const count = column.faceUp.length - index;
                 const source: BoardSource = { kind: "tableau", column: columnIndex, count };
-                const moving = count <= movingCount;
                 return (
                   <Pressable
-                    key={`${card.suit}-${card.rank}`}
+                    key={
+                      isPending(card) ? `pending-${card.pendingSeq}` : `${card.suit}-${card.rank}`
+                    }
                     style={[
                       styles.stacked,
                       { top: column.faceDownCount * (step / 2) + index * step },
-                      moving && styles.moving,
                     ]}
                     onPress={() => {
                       if (!choose({ kind: "tableau", column: columnIndex })) tap(source);
@@ -172,7 +154,9 @@ interface Size {
   readonly height: number;
 }
 
-function CardFace({ card, size, selected }: { card: Card; size: Size; selected: boolean }) {
+function CardFace({ card, size, selected }: { card: ClientCard; size: Size; selected: boolean }) {
+  // Turning over: the server names the card in a moment.
+  if (isPending(card)) return <CardBack size={size} label="…" flipping />;
   const red = isRed(card.suit);
   return (
     <View style={[styles.card, styles.face, size, selected && styles.selected]}>
@@ -214,7 +198,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   flipping: { transform: [{ scaleX: 0.6 }], opacity: 0.8 },
-  moving: { opacity: 0.5 },
   slot: {
     borderColor: colors.slot,
     borderStyle: "dashed",
