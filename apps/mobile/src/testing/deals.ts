@@ -41,10 +41,15 @@ export function dealWithQuietMove(): TestDeal {
 }
 
 /** The first seed the fake server's bot clears, and its moves. */
-export function clearingGame(): { readonly seed: Seed; readonly moves: readonly Move[] } {
+export function clearingGame(): {
+  readonly seed: Seed;
+  readonly game: GameState;
+  readonly moves: readonly Move[];
+} {
   for (let number = 1; number < 1000; number++) {
     const seed = seedNumber(number);
-    let state = createGame(createDeal(seed));
+    const game = createGame(createDeal(seed));
+    let state = game;
     const memory = { idleRecycles: 0 };
     const moves: Move[] = [];
     while (!isCleared(state) && moves.length < 500) {
@@ -55,7 +60,7 @@ export function clearingGame(): { readonly seed: Seed; readonly moves: readonly 
       moves.push(move);
       state = result.state;
     }
-    if (isCleared(state)) return { seed, moves };
+    if (isCleared(state)) return { seed, game, moves };
   }
   throw new Error("The bot clears no deal");
 }

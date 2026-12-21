@@ -1,4 +1,4 @@
-import { applyMoveToView, type Move, NO_TRANSFORM } from "@solitaire-clash/shared";
+import { applyMoveToView, isPending, type Move, NO_TRANSFORM } from "@solitaire-clash/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ConnectOptions, connectToMatch } from "../../net/connect.ts";
 import { dealWithQuietMove, seedNumber } from "../../testing/deals.ts";
@@ -90,20 +90,17 @@ describe("match client", () => {
     expect(match.state().game?.unconfirmed).toHaveLength(1);
   });
 
-  it("fills in drawn cards when moveAccepted arrives, and replays buffered input", () => {
+  it("shows draws at once and fills in their cards when moveAccepted arrives", () => {
     const match = setup();
     match.start();
     const stock = match.view().stockCount;
-    expect(match.client.play(draw)).toBe("awaitingServer");
-    expect(match.client.play(draw)).toBe("buffered");
-    expect(match.view().waste).toHaveLength(0);
-    vi.advanceTimersByTime(ROUND_TRIP);
-    expect(match.view().waste).toHaveLength(1);
-    expect(match.state().game?.pendingReveal?.seq).toBe(1);
-    vi.advanceTimersByTime(ROUND_TRIP);
-    expect(match.view().waste).toHaveLength(2);
+    expect(match.client.play(draw)).toBe("applied");
+    expect(match.client.play(draw)).toBe("applied");
     expect(match.view().stockCount).toBe(stock - 2);
-    expect(match.state().game?.pendingReveal).toBeNull();
+    expect(match.view().waste.map(isPending)).toEqual([true, true]);
+    vi.advanceTimersByTime(ROUND_TRIP);
+    expect(match.view().waste.map(isPending)).toEqual([false, false]);
+    expect(match.state().game?.unconfirmed).toEqual([]);
   });
 
   it("rolls back to the server's state on a rejection", () => {
@@ -113,17 +110,16 @@ describe("match client", () => {
     match.dev.rejectNextMove();
     match.client.play(deal.quietMove);
     match.client.play(draw);
-    expect(match.view().moveCount).toBe(1);
+    expect(match.view().moveCount).toBe(2);
     vi.advanceTimersByTime(ROUND_TRIP);
     expect(match.view()).toEqual(deal.view);
-    expect(match.state().game?.pendingReveal).toBeNull();
     expect(match.state().game?.unconfirmed).toEqual([]);
     expect(match.state().lastRejection).toEqual({ id: 1, seq: 0, reason: "doesNotFit" });
     // The draw sent after the rejected move had the wrong seq, so the server ignored it.
     vi.advanceTimersByTime(ROUND_TRIP);
     expect(match.view()).toEqual(deal.view);
     // Play goes on from the server's state.
-    expect(match.client.play(draw)).toBe("awaitingServer");
+    expect(match.client.play(draw)).toBe("applied");
     vi.advanceTimersByTime(ROUND_TRIP);
     expect(match.view().waste).toHaveLength(1);
   });
@@ -142,8 +138,7 @@ describe("match client", () => {
     vi.advanceTimersByTime(ROUND_TRIP);
     expect(match.state().restoring).toBe(false);
     expect(match.view().moveCount).toBe(0);
-    expect(match.state().game?.pendingReveal).toBeNull();
-    expect(match.client.play(draw)).toBe("awaitingServer");
+    expect(match.client.play(draw)).toBe("applied");
   });
 
   it("tracks the opponent's progress and connection", () => {
