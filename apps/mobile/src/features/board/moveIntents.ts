@@ -1,8 +1,8 @@
 import {
   type Move,
+  type PredictedState,
   SUITS,
   TABLEAU_COLUMNS,
-  type VisibleState,
   validateMove,
 } from "@solitaire-clash/shared";
 import { type BoardLayout, foundationRect, overlapArea, type Rect, tableauCardY } from "./layout";
@@ -11,6 +11,10 @@ import type { CardSource } from "./placements";
 /**
  * Turns touches into Move intents. Nothing here knows the rules: it only names the move a touch
  * means and asks the shared engine (`validateMove`) whether it is legal.
+ *
+ * A touch gives a list of moves, best first. Usually that is the one legal move, or none. If the
+ * engine cannot tell yet because a card is pending, it is every move the touch could still mean:
+ * whoever plays them takes the first legal one once the card is known.
  */
 
 /** Any foundation slot accepts a drop: the engine puts the card on its own suit's foundation. */
@@ -19,7 +23,7 @@ export type DropTarget =
 
 /** The move that takes the card at `source` to `target`, or null if no such move exists. */
 export function moveBetween(
-  view: VisibleState,
+  view: PredictedState,
   source: CardSource,
   target: DropTarget,
 ): Move | null {
@@ -44,8 +48,16 @@ export function moveBetween(
   }
 }
 
-export function isLegal(view: VisibleState, move: Move): boolean {
-  return validateMove(view, move) === null;
+/** The first legal move, or all that wait for a pending card if none is known to be legal. */
+function playable(view: PredictedState, candidates: readonly (Move | null)[]): readonly Move[] {
+  const pending: Move[] = [];
+  for (const move of candidates) {
+    if (move === null) continue;
+    const verdict = validateMove(view, move);
+    if (verdict === null) return [move];
+    if (verdict === "pending") pending.push(move);
+  }
+  return pending;
 }
 
 /**
@@ -54,10 +66,7 @@ export function isLegal(view: VisibleState, move: Move): boolean {
  * From the waste or a foundation that is the leftmost column that fits.
  * Moving a whole column into another empty column changes nothing, so a tap never does that.
  */
-export function tapMove(view: VisibleState, source: CardSource): Move | null {
-  const toFoundation = moveBetween(view, source, { pile: "foundation" });
-  if (toFoundation !== null && isLegal(view, toFoundation)) return toFoundation;
-
+export function tapMoves(view: PredictedState, source: CardSource): readonly Move[] {
   const start = source.pile === "tableau" ? source.column + 1 : 0;
   const columns = Array.from({ length: TABLEAU_COLUMNS }, (_, i) => (start + i) % TABLEAU_COLUMNS);
   const isEmpty = (column: number) => (view.tableau[column]?.faceUp.length ?? 0) === 0;
@@ -67,12 +76,12 @@ export function tapMove(view: VisibleState, source: CardSource): Move | null {
     source.index === 0 &&
     (view.tableau[source.column]?.faceDownCount ?? 0) === 0;
 
-  for (const column of ordered) {
-    if (wholeColumn && isEmpty(column)) continue;
-    const move = moveBetween(view, source, { pile: "tableau", column });
-    if (move !== null && isLegal(view, move)) return move;
-  }
-  return null;
+  return playable(view, [
+    moveBetween(view, source, { pile: "foundation" }),
+    ...ordered
+      .filter((column) => !(wholeColumn && isEmpty(column)))
+      .map((column) => moveBetween(view, source, { pile: "tableau", column })),
+  ]);
 }
 
 const DOUBLE_TAP_MS = 350;
@@ -86,11 +95,8 @@ export function isDoubleTap(movedAt: number | null, now: number): boolean {
 }
 
 /** A tap on the stock draws, or turns the waste over once the stock is empty. */
-export function stockTapMove(view: VisibleState): Move | null {
-  const draw: Move = { type: "draw" };
-  if (isLegal(view, draw)) return draw;
-  const recycle: Move = { type: "recycle" };
-  return isLegal(view, recycle) ? recycle : null;
+export function stockTapMoves(view: PredictedState): readonly Move[] {
+  return playable(view, [{ type: "draw" }, { type: "recycle" }]);
 }
 
 /**
@@ -99,7 +105,7 @@ export function stockTapMove(view: VisibleState): Move | null {
  */
 export function dropTargetsAt(
   layout: BoardLayout,
-  view: VisibleState,
+  view: PredictedState,
   dragged: Rect,
 ): DropTarget[] {
   const scored: { target: DropTarget; score: number }[] = [];
@@ -129,15 +135,14 @@ export function dropTargetsAt(
   return scored.sort((a, b) => b.score - a.score).map((entry) => entry.target);
 }
 
-/** The first legal move among the drop targets, or null to send the cards back. */
-export function dropMove(
-  view: VisibleState,
+/** The first legal move among the drop targets. Empty: send the cards back. */
+export function dropMoves(
+  view: PredictedState,
   source: CardSource,
   targets: readonly DropTarget[],
-): Move | null {
-  for (const target of targets) {
-    const move = moveBetween(view, source, target);
-    if (move !== null && isLegal(view, move)) return move;
-  }
-  return null;
+): readonly Move[] {
+  return playable(
+    view,
+    targets.map((target) => moveBetween(view, source, target)),
+  );
 }

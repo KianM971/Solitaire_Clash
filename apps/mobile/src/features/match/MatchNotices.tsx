@@ -1,7 +1,9 @@
 import { isCleared } from "@solitaire-clash/shared";
 import { useEffect, useRef } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
+import { giveFeedback } from "../../lib/feedback.ts";
 import { colors, radius } from "../../ui/theme.ts";
+import { INVALID_FEEDBACK } from "../board/feedback.ts";
 import { formatClock, REJECTION_TEXT } from "./format.ts";
 import { type MatchSession, useMatchState, useOwnNow } from "./useMatch.ts";
 
@@ -63,6 +65,7 @@ export function RejectionNotice({ session }: { session: MatchSession }) {
 
   useEffect(() => {
     if (rejection === null) return;
+    giveFeedback(INVALID_FEEDBACK);
     opacity.setValue(1);
     const fade = Animated.timing(opacity, {
       toValue: 0,

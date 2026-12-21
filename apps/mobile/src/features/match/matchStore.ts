@@ -206,6 +206,7 @@ export function createMatchClient(
       set({ restoring: false });
       return;
     }
+    const sameMatch = get().info?.matchId === snapshot.matchId;
     set({
       phase: "playing",
       restoring: false,
@@ -219,7 +220,7 @@ export function createMatchClient(
         endsAt: snapshot.endsAt,
       },
       progress: snapshot.progress,
-      game: fromServerState(snapshot),
+      game: fromServerState(snapshot, sameMatch ? get().game?.viewKeys : undefined),
     });
     startClockSync();
     // The match ended while we were away.

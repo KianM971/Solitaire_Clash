@@ -51,6 +51,8 @@ describe("optimistic moves", () => {
     expect(filled.outcome).toBe("applied");
     expect(viewOf(filled.state)).toEqual(toVisibleState(drawn.state));
     expect(filled.state.unconfirmed).toEqual([]);
+    // The board goes on with the view the card had while we did not know it.
+    expect(Object.values(filled.state.viewKeys)).toEqual(["pending-0-0"]);
     expect(receiveReveal(filled.state, { seq: 0, revealed: drawn.revealed }).outcome).toBe(
       "ignored",
     );

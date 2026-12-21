@@ -1,4 +1,10 @@
-import type { Card, Rank, Suit } from "@solitaire-clash/shared";
+import {
+  type Card,
+  type ClientCard,
+  isPending,
+  type Rank,
+  type Suit,
+} from "@solitaire-clash/shared";
 
 const RANK_LABELS: Record<Rank, string> = {
   1: "A",
@@ -26,9 +32,24 @@ const SUIT_SYMBOLS: Record<Suit, string> = {
 
 const SUIT_LETTERS: Record<Suit, string> = { clubs: "c", diamonds: "d", hearts: "h", spades: "s" };
 
-/** A stable React key for a face-up card, e.g. "h12" for the queen of hearts. */
+/** Names a card, e.g. "h12" for the queen of hearts. */
 export function cardId(card: Card): string {
   return `${SUIT_LETTERS[card.suit]}${card.rank}`;
+}
+
+/**
+ * View keys of cards that were first shown before the server named them, by `cardId`. Such a card
+ * keeps the key it had while pending, so the same view goes on moving and just turns over.
+ */
+export type ViewKeys = Readonly<Record<string, string>>;
+
+export const NO_VIEW_KEYS: ViewKeys = {};
+
+/** The React key of a card's view. It stays the same for as long as the card is visible. */
+export function viewKey(card: ClientCard, viewKeys: ViewKeys = NO_VIEW_KEYS): string {
+  if (isPending(card)) return `pending-${card.pendingSeq}-${card.index}`;
+  const id = cardId(card);
+  return viewKeys[id] ?? id;
 }
 
 export function rankLabel(rank: Rank): string {

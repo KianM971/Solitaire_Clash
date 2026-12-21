@@ -1,18 +1,22 @@
-import { isCleared } from "@solitaire-clash/shared";
+import { isCleared, type Move, revealCount } from "@solitaire-clash/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { giveFeedback } from "../../lib/feedback.ts";
+import { haptic } from "../../lib/haptics.ts";
+import { preloadSounds } from "../../lib/sound.ts";
 import type { ConnectOptions } from "../../net/connect.ts";
 import { Button } from "../../ui/Button.tsx";
 import { colors } from "../../ui/theme.ts";
+import { Board } from "../board/Board.tsx";
+import { feedbackForMove } from "../board/feedback.ts";
 import { DevPanel } from "./DevPanel.tsx";
 import { MatchClock } from "./MatchClock.tsx";
 import { MatchEndOverlay } from "./MatchEndOverlay.tsx";
 import { PlayOnBanner, ReconnectBanner, RejectionNotice } from "./MatchNotices.tsx";
 import { OpponentPanel } from "./OpponentPanel.tsx";
 import { undosLeft } from "./optimistic.ts";
-import { PlaceholderBoard } from "./PlaceholderBoard.tsx";
 import { type MatchSession, useMatchSession, useMatchState, useServerNow } from "./useMatch.ts";
 
 /**
@@ -60,7 +64,9 @@ export function MatchView({ session }: { session: MatchSession }) {
   const restoring = useMatchState(session, (state) => state.restoring);
   const finished = useMatchState(session, (state) => state.finished);
   const failure = useMatchState(session, (state) => state.failure);
+  const outcome = useMatchState(session, (state) => state.outcome);
   const now = useServerNow(session, 500);
+  useEffect(() => preloadSounds(), []);
 
   const goHome = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const confirmLeave = () => {
@@ -102,6 +108,17 @@ export function MatchView({ session }: { session: MatchSession }) {
     !isCleared(game.history.state) &&
     now >= info.startsAt;
   const { undo, undoPenaltyMs } = info.rules;
+  const view = game.history.state;
+  const play = (move: Move, alternatives: readonly Move[]) => {
+    const played = session.client.play(move, alternatives);
+    // Clearing the deal is not a win yet: the result screen plays that sound.
+    if (played === "applied") giveFeedback(feedbackForMove(move, revealCount(view, move), false));
+    return played === "applied" || played === "buffered";
+  };
+  const undoLastMove = () => {
+    const undone = session.client.undo();
+    if (undone !== "notRunning" && undone !== "nothingToUndo") haptic("undo");
+  };
   return (
     <View style={styles.match}>
       <ReconnectBanner session={session} />
@@ -118,10 +135,13 @@ export function MatchView({ session }: { session: MatchSession }) {
       </View>
       {/* The player's own board sits low on the screen, within thumb reach. */}
       <View style={styles.boardArea}>
-        <PlaceholderBoard
-          view={game.history.state}
+        <Board
+          state={view}
+          viewKeys={game.viewKeys}
+          dealKey={info.matchId}
+          onMove={play}
           disabled={!playable}
-          onMove={(move, alternatives) => session.client.play(move, alternatives)}
+          celebrate={outcome === "win" && isCleared(view)}
         />
       </View>
       {undo && (
@@ -129,7 +149,7 @@ export function MatchView({ session }: { session: MatchSession }) {
           <Button
             label={undoPenaltyMs === 0 ? "Undo" : `Undo (+${undoPenaltyMs / 1000} s)`}
             disabled={!playable || undosLeft(game) === 0}
-            onPress={() => session.client.undo()}
+            onPress={undoLastMove}
           />
         </View>
       )}
@@ -174,7 +194,7 @@ const styles = StyleSheet.create({
   leave: { color: colors.text, fontSize: 15, fontWeight: "600" },
   mode: { color: colors.textDim, fontSize: 12, fontWeight: "700", letterSpacing: 1 },
   opponent: { paddingHorizontal: 8 },
-  boardArea: { flex: 1, justifyContent: "flex-end", paddingTop: 12 },
+  boardArea: { flex: 1, paddingTop: 12 },
   /** On the right, within reach of the thumb. */
   toolbar: { flexDirection: "row", justifyContent: "flex-end", padding: 12 },
   searching: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },

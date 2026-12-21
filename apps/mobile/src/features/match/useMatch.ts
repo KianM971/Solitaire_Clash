@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { LayoutAnimation } from "react-native";
 import { useStore } from "zustand";
 import { type ConnectOptions, connectToMatch } from "../../net/connect.ts";
 import type { MatchConnection, MatchDevHooks } from "../../net/transport.ts";
@@ -18,21 +17,7 @@ export interface OpenMatchSession extends MatchSession {
 /** Puts a match client on a connection. The caller must `close()` it. */
 export function openMatchSession(connection: MatchConnection): OpenMatchSession {
   const client = createMatchClient(connection.transport);
-  // Every change of the visible board animates, so a rollback after a rejection or a reconnect
-  // slides cards back instead of jumping. Placeholder until the shared board has real motion.
-  const unsubscribe = client.store.subscribe((next, previous) => {
-    if (next.game?.history.state !== previous.game?.history.state && previous.game !== null) {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    }
-  });
-  return {
-    client,
-    dev: connection.dev,
-    close() {
-      unsubscribe();
-      client.leave();
-    },
-  };
+  return { client, dev: connection.dev, close: () => client.leave() };
 }
 
 /**

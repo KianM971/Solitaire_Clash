@@ -26,6 +26,7 @@ import {
   type VisibleState,
   validateMove,
 } from "@solitaire-clash/shared";
+import { cardId, NO_VIEW_KEYS, type ViewKeys, viewKey } from "../board/cardFace.ts";
 
 /** Actions kept while they wait for a card or a state. More than this is a stuck connection, not fast play. */
 export const MAX_BUFFERED_ACTIONS = 8;
@@ -48,6 +49,8 @@ export interface OptimisticState {
   readonly buffered: readonly (readonly Move[] | "undo")[];
   /** Seqs sent since the server's state last replaced ours. A rejection must name one of them. */
   readonly sentSeqs: readonly number[];
+  /** For the board, so a card that was shown before we knew it keeps its view. */
+  readonly viewKeys: ViewKeys;
 }
 
 export type PlayOutcome = "applied" | "buffered" | "illegal";
@@ -68,7 +71,11 @@ export interface ServerGame {
 }
 
 /** Starts over from a state the server sent (match start, reconnect, rejection). */
-export function fromServerState({ state, undoCount, penaltyMs }: ServerGame): OptimisticState {
+export function fromServerState(
+  { state, undoCount, penaltyMs }: ServerGame,
+  /** From the state it replaces, so the cards on the board keep their views. */
+  viewKeys: ViewKeys = NO_VIEW_KEYS,
+): OptimisticState {
   return {
     history: startHistory<PredictedState>(state),
     earlierUndos: undoCount,
@@ -77,6 +84,7 @@ export function fromServerState({ state, undoCount, penaltyMs }: ServerGame): Op
     pendingUndo: null,
     buffered: [],
     sentSeqs: [],
+    viewKeys,
   };
 }
 
@@ -187,7 +195,12 @@ export function receiveReveal(
       state: fillRevealed(history.state, seq, revealed),
       past: history.past.map((view) => fillRevealed(view, seq, revealed)),
     };
-    return replay({ ...confirm(state, seq), history: filled }, state.buffered);
+    const named = revealed.map((card, index) => [
+      cardId(card),
+      viewKey({ pendingSeq: seq, index }),
+    ]);
+    const viewKeys = { ...state.viewKeys, ...Object.fromEntries(named) };
+    return replay({ ...confirm(state, seq), history: filled, viewKeys }, state.buffered);
   } catch {
     return { state, send: [], outcome: "desync" };
   }
@@ -199,7 +212,7 @@ export function receiveUndo(
   message: UndoAcceptedMessage,
 ): Step<"applied" | "ignored"> {
   if (state.pendingUndo?.seq === message.seq) {
-    return replay(fromServerState(message), state.buffered);
+    return replay(fromServerState(message, state.viewKeys), state.buffered);
   }
   if (!state.unconfirmed.some(({ seq }) => seq === message.seq)) {
     return { state, send: [], outcome: "ignored" };
@@ -217,7 +230,7 @@ export function receiveRejection(
   message: MoveRejectedMessage,
 ): Step<"rolledBack" | "ignored"> {
   if (!state.sentSeqs.includes(message.seq)) return { state, send: [], outcome: "ignored" };
-  return { state: fromServerState(message), send: [], outcome: "rolledBack" };
+  return { state: fromServerState(message, state.viewKeys), send: [], outcome: "rolledBack" };
 }
 
 /** The server answered `seq`, so it accepted that and everything before it. */

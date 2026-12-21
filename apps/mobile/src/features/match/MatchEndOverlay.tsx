@@ -1,5 +1,7 @@
 import type { MatchEndMessage } from "@solitaire-clash/shared";
+import { useEffect } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { giveFeedback } from "../../lib/feedback.ts";
 import { Button } from "../../ui/Button.tsx";
 import { colors, radius } from "../../ui/theme.ts";
 import { endReasonText, OUTCOME_TITLE } from "./format.ts";
@@ -15,6 +17,9 @@ export function MatchEndOverlay({
 }) {
   const result = useMatchState(session, (state) => state.result);
   const outcome = useMatchState(session, (state) => state.outcome);
+  useEffect(() => {
+    if (outcome === "win") giveFeedback({ sounds: ["win"], haptic: "win" });
+  }, [outcome]);
   if (result === null || outcome === null) return null;
 
   const rating = result.rating;

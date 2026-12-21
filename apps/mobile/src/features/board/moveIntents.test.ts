@@ -1,17 +1,26 @@
-import { toVisibleState } from "@solitaire-clash/shared";
+import { type Move, predictMove, toVisibleState } from "@solitaire-clash/shared";
 import { describe, expect, test } from "vitest";
 import { position } from "../../test/positions";
 import { computeLayout, tableauCardY } from "./layout";
 import {
-  dropMove,
+  dropMoves,
   dropTargetsAt,
   isDoubleTap,
   moveBetween,
-  stockTapMove,
-  tapMove,
+  stockTapMoves,
+  tapMoves,
 } from "./moveIntents";
 
 const layout = computeLayout(390, 700);
+
+/** Without pending cards a touch means one move or none. */
+const only = (moves: readonly Move[]) => {
+  expect(moves.length).toBeLessThan(2);
+  return moves[0] ?? null;
+};
+const tapMove = (...args: Parameters<typeof tapMoves>) => only(tapMoves(...args));
+const dropMove = (...args: Parameters<typeof dropMoves>) => only(dropMoves(...args));
+const stockTapMove = (...args: Parameters<typeof stockTapMoves>) => only(stockTapMoves(...args));
 
 describe("moveBetween", () => {
   const view = toVisibleState(position({ columns: ["|13S 12H 11S"] }));
@@ -176,5 +185,35 @@ describe("dropTargetsAt and dropMove", () => {
     ] as const;
     expect(dropMove(view, { pile: "waste" }, targets)).toEqual({ type: "wasteToTableau", to: 2 });
     expect(dropMove(view, { pile: "waste" }, [{ pile: "foundation" }])).toBeNull();
+  });
+});
+
+describe("with a pending card", () => {
+  const drawn = predictMove(
+    toVisibleState(position({ stock: "5H", columns: ["|6S", "", "|7D"] })),
+    { type: "draw" },
+  );
+
+  test("a tap on it means every move it could turn out to make, cards before empty columns", () => {
+    const moves = tapMoves(drawn, { pile: "waste" });
+    expect(moves.slice(0, 4)).toEqual([
+      { type: "wasteToFoundation" },
+      { type: "wasteToTableau", to: 0 },
+      { type: "wasteToTableau", to: 2 },
+      { type: "wasteToTableau", to: 1 },
+    ]);
+  });
+
+  test("a drop of it means only the targets under it", () => {
+    const targets = [{ pile: "tableau", column: 2 }] as const;
+    expect(dropMoves(drawn, { pile: "waste" }, targets)).toEqual([
+      { type: "wasteToTableau", to: 2 },
+    ]);
+  });
+
+  test("cards we know still move at once", () => {
+    expect(tapMoves(drawn, { pile: "tableau", column: 0, index: 0 })).toEqual([
+      { type: "tableauToTableau", from: 0, to: 2, count: 1 },
+    ]);
   });
 });

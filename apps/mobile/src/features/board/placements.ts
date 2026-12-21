@@ -1,5 +1,13 @@
-import { type Card, type Rank, SUITS, type Suit, type VisibleState } from "@solitaire-clash/shared";
-import { cardId } from "./cardFace";
+import {
+  type Card,
+  type ClientCard,
+  isPending,
+  type PredictedState,
+  type Rank,
+  SUITS,
+  type Suit,
+} from "@solitaire-clash/shared";
+import { NO_VIEW_KEYS, type ViewKeys, viewKey } from "./cardFace";
 import { type BoardLayout, tableauCardY } from "./layout";
 
 /** Where a card the player touches lives. `index` counts the column's face-up cards from 0. */
@@ -8,11 +16,15 @@ export type CardSource =
   | { readonly pile: "tableau"; readonly column: number; readonly index: number }
   | { readonly pile: "foundation"; readonly suit: Suit };
 
-/** One card view on the board. Face-down cards have no identity, only a slot key. */
+/**
+ * One card view on the board. Face-down cards have no identity, only a slot key. A pending card
+ * looks face down until the server names it, but it is in play: it can be tapped and dragged.
+ */
 export interface Placement {
   readonly key: string;
-  /** null for a face-down card. */
+  /** null for a face-down or pending card. */
   readonly card: Card | null;
+  readonly pending: boolean;
   readonly x: number;
   readonly y: number;
   /** Stacking order. Cards in flight are raised above everything by the card view. */
@@ -31,12 +43,18 @@ const WASTE_VIEWS = 3;
 const FOUNDATION_VIEWS = 2;
 
 export function computePlacements(
-  view: VisibleState,
+  view: PredictedState,
   layout: BoardLayout,
-  options: { readonly allFoundationCards?: boolean } = {},
+  options: { readonly allFoundationCards?: boolean; readonly viewKeys?: ViewKeys } = {},
 ): Placement[] {
   const placements: Placement[] = [];
-  const base = { source: null, group: "", tableau: null };
+  const base = { pending: false, source: null, group: "", tableau: null };
+  const keyOf = (card: ClientCard) => viewKey(card, options.viewKeys ?? NO_VIEW_KEYS);
+  const face = (card: ClientCard) => ({
+    key: keyOf(card),
+    card: isPending(card) ? null : card,
+    pending: isPending(card),
+  });
 
   for (let i = 0; i < Math.min(view.stockCount, STOCK_VIEWS); i++) {
     placements.push({
@@ -56,13 +74,12 @@ export function computePlacements(
     const isTop = fromTop === 0;
     placements.push({
       ...base,
-      key: cardId(card),
-      card,
+      ...face(card),
       x: layout.wasteX - (fanned ? fromTop * layout.wasteFan : 0),
       y: layout.topRowY,
       z: view.waste.length - fromTop,
       source: isTop ? { pile: "waste" } : null,
-      group: isTop ? cardId(card) : "",
+      group: isTop ? keyOf(card) : "",
     });
   });
 
@@ -74,13 +91,12 @@ export function computePlacements(
       const isTop = rank === top;
       placements.push({
         ...base,
-        key: cardId(card),
-        card,
+        ...face(card),
         x: layout.foundationX[suit],
         y: layout.topRowY,
         z: rank,
         source: isTop ? { pile: "foundation", suit } : null,
-        group: isTop ? cardId(card) : "",
+        group: isTop ? keyOf(card) : "",
       });
     }
   }
@@ -101,12 +117,11 @@ export function computePlacements(
         tableau: { column: columnIndex, position },
       });
     }
-    const ids = column.faceUp.map(cardId);
+    const ids = column.faceUp.map(keyOf);
     column.faceUp.forEach((card, index) => {
       const position = faceDownCount + index;
       placements.push({
-        key: cardId(card),
-        card,
+        ...face(card),
         x,
         y: y(position),
         z: 10 + position,
