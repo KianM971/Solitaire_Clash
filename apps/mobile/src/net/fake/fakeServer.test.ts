@@ -12,7 +12,7 @@ import {
   type VisibleState,
 } from "@solitaire-clash/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dealWithQuietMove, seedNumber } from "../../testing/deals.ts";
+import { clearingGame, dealWithQuietMove, seedNumber } from "../../testing/deals.ts";
 import { chooseBotMove } from "./bot.ts";
 import { BOT_ID, HUMAN_ID } from "./fakeServer.ts";
 import { createFakeConnection, type FakeConnectionOptions } from "./fakeTransport.ts";
@@ -50,6 +50,7 @@ function setup(options: FakeConnectionOptions = {}) {
     "matchFound",
     "moveRejected",
     "moveAccepted",
+    "undoAccepted",
     "opponentProgress",
     "clockSync",
     "powerUpUsed",
@@ -77,7 +78,11 @@ function setup(options: FakeConnectionOptions = {}) {
     connection.transport.send("move", { seq, move: value });
     vi.advanceTimersByTime(2 * LATENCY);
   };
-  return { ...connection, sent, received, last, startMatch, move };
+  const undo = (seq: number) => {
+    connection.transport.send("undo", { seq });
+    vi.advanceTimersByTime(2 * LATENCY);
+  };
+  return { ...connection, sent, received, last, startMatch, move, undo };
 }
 
 beforeEach(() => {
@@ -207,6 +212,71 @@ describe("fake server: moves", () => {
       .filter((entry) => entry.name === "clockSync")
       .map((entry) => (entry.payload as ServerMessages["clockSync"]).clientSentAt);
     expect(echoes).toEqual([...echoes].sort((a, b) => a - b));
+  });
+});
+
+describe("fake server: undo", () => {
+  it("goes back to the deal, uses up a seq and adds the Ranked penalty", () => {
+    const client = setup();
+    const found = client.startMatch();
+    client.move(0, { type: "draw" });
+    client.undo(1);
+    expect(client.last("undoAccepted")).toEqual({
+      seq: 1,
+      state: { ...found.state, moveCount: 2 },
+      undoCount: 0,
+      penaltyMs: 2000,
+    });
+    client.undo(1); // sent twice
+    expect(client.last("moveRejected")).toBeUndefined();
+    client.undo(2);
+    expect(client.last("moveRejected")).toMatchObject({ seq: 2, reason: "nothingToUndo" });
+  });
+
+  it("costs nothing in a friend match", () => {
+    const client = setup({ server: { mode: "friend" } });
+    client.startMatch();
+    client.move(0, { type: "draw" });
+    client.undo(1);
+    expect(client.last("undoAccepted")?.penaltyMs).toBe(0);
+  });
+
+  it("lets a human who cleared with a penalty lose to a faster clock, and win otherwise", () => {
+    const { seed, moves } = clearingGame();
+    for (const undoFirst of [false, true]) {
+      const client = setup({ server: { seed } });
+      client.startMatch();
+      let seq = 0;
+      if (undoFirst) {
+        client.move(seq++, { type: "draw" });
+        client.undo(seq++);
+      }
+      for (const move of moves) client.move(seq++, move);
+      if (!undoFirst) {
+        expect(client.last("matchEnd")).toMatchObject({ winnerId: HUMAN_ID, reason: "cleared" });
+        continue;
+      }
+      expect(client.last("matchEnd")).toBeUndefined();
+      client.move(seq, { type: "draw" });
+      expect(client.last("moveRejected")?.reason).toBe("finished");
+      client.dev.clearOpponent(0); // within two seconds of the human
+      vi.advanceTimersByTime(LATENCY);
+      expect(client.last("matchEnd")).toMatchObject({ winnerId: BOT_ID, reason: "cleared" });
+      expect(client.last("matchEnd")?.standings[0]).toMatchObject({ penaltyMs: 2000 });
+    }
+  });
+
+  it("lets a player leave without a forfeit once they have cleared", () => {
+    const { seed, moves } = clearingGame();
+    const client = setup({ server: { seed } });
+    client.startMatch();
+    client.move(0, { type: "draw" });
+    client.undo(1);
+    moves.forEach((move, index) => {
+      client.move(index + 2, move);
+    });
+    client.transport.leave();
+    expect(client.server.resultForTests()).toBeNull();
   });
 });
 

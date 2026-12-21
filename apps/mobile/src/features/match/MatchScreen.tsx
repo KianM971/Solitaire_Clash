@@ -1,3 +1,4 @@
+import { isCleared } from "@solitaire-clash/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
@@ -8,8 +9,9 @@ import { colors } from "../../ui/theme.ts";
 import { DevPanel } from "./DevPanel.tsx";
 import { MatchClock } from "./MatchClock.tsx";
 import { MatchEndOverlay } from "./MatchEndOverlay.tsx";
-import { ReconnectBanner, RejectionNotice } from "./MatchNotices.tsx";
+import { PlayOnBanner, ReconnectBanner, RejectionNotice } from "./MatchNotices.tsx";
 import { OpponentPanel } from "./OpponentPanel.tsx";
+import { undosLeft } from "./optimistic.ts";
 import { PlaceholderBoard } from "./PlaceholderBoard.tsx";
 import { type MatchSession, useMatchSession, useMatchState, useServerNow } from "./useMatch.ts";
 
@@ -56,6 +58,7 @@ export function MatchView({ session }: { session: MatchSession }) {
   const game = useMatchState(session, (state) => state.game);
   const connection = useMatchState(session, (state) => state.connection);
   const restoring = useMatchState(session, (state) => state.restoring);
+  const finished = useMatchState(session, (state) => state.finished);
   const failure = useMatchState(session, (state) => state.failure);
   const now = useServerNow(session, 500);
 
@@ -92,10 +95,17 @@ export function MatchView({ session }: { session: MatchSession }) {
   }
 
   const playable =
-    phase === "playing" && connection === "connected" && !restoring && now >= info.startsAt;
+    phase === "playing" &&
+    connection === "connected" &&
+    !restoring &&
+    !finished &&
+    !isCleared(game.history.state) &&
+    now >= info.startsAt;
+  const { undo, undoPenaltyMs } = info.rules;
   return (
     <View style={styles.match}>
       <ReconnectBanner session={session} />
+      <PlayOnBanner session={session} />
       <View style={styles.header}>
         <Pressable onPress={confirmLeave} accessibilityRole="button" hitSlop={12}>
           <Text style={styles.leave}>{phase === "ended" ? "Close" : "Leave"}</Text>
@@ -109,12 +119,21 @@ export function MatchView({ session }: { session: MatchSession }) {
       {/* The player's own board sits low on the screen, within thumb reach. */}
       <View style={styles.boardArea}>
         <PlaceholderBoard
-          view={game.view}
+          view={game.history.state}
           pendingReveal={game.pendingReveal}
           disabled={!playable}
           onMove={(move) => session.client.play(move)}
         />
       </View>
+      {undo && (
+        <View style={styles.toolbar}>
+          <Button
+            label={undoPenaltyMs === 0 ? "Undo" : `Undo (+${undoPenaltyMs / 1000} s)`}
+            disabled={!playable || undosLeft(game) === 0}
+            onPress={() => session.client.undo()}
+          />
+        </View>
+      )}
       <DevPanel dev={session.dev} />
       <RejectionNotice session={session} />
       <MatchEndOverlay session={session} onDone={goHome} />
@@ -157,6 +176,8 @@ const styles = StyleSheet.create({
   mode: { color: colors.textDim, fontSize: 12, fontWeight: "700", letterSpacing: 1 },
   opponent: { paddingHorizontal: 8 },
   boardArea: { flex: 1, justifyContent: "flex-end", paddingTop: 12 },
+  /** On the right, within reach of the thumb. */
+  toolbar: { flexDirection: "row", justifyContent: "flex-end", padding: 12 },
   searching: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   searchingText: { color: colors.text, fontSize: 16 },
   hint: { color: colors.textDim, fontSize: 14 },

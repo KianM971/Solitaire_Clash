@@ -21,7 +21,7 @@ export function openMatchSession(connection: MatchConnection): OpenMatchSession 
   // Every change of the visible board animates, so a rollback after a rejection or a reconnect
   // slides cards back instead of jumping. Placeholder until the shared board has real motion.
   const unsubscribe = client.store.subscribe((next, previous) => {
-    if (next.game?.view !== previous.game?.view && previous.game !== null) {
+    if (next.game?.history.state !== previous.game?.history.state && previous.game !== null) {
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     }
   });
@@ -60,10 +60,22 @@ export function useMatchState<T>(session: MatchSession, select: (state: MatchSta
 
 /** Server time, refreshed a few times a second for clocks. */
 export function useServerNow(session: MatchSession, intervalMs = 250): number {
-  const [now, setNow] = useState(() => session.client.serverNow());
+  return useTicking(session.client.serverNow, intervalMs);
+}
+
+/** The player's own clock (server time plus undo penalties), refreshed like `useServerNow`. */
+export function useOwnNow(session: MatchSession, intervalMs = 250): number {
+  // Reading the game re-renders at once when an undo adds a penalty.
+  useMatchState(session, (state) => state.game);
+  useTicking(session.client.ownNow, intervalMs);
+  return session.client.ownNow();
+}
+
+function useTicking(read: () => number, intervalMs: number): number {
+  const [now, setNow] = useState(read);
   useEffect(() => {
-    const timer = setInterval(() => setNow(session.client.serverNow()), intervalMs);
+    const timer = setInterval(() => setNow(read()), intervalMs);
     return () => clearInterval(timer);
-  }, [session, intervalMs]);
+  }, [read, intervalMs]);
   return now;
 }

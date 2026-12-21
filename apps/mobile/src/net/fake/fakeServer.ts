@@ -6,6 +6,7 @@
  * Nothing outside src/net/fake/ may import this file, except the one transport factory.
  */
 import {
+  addToHistory,
   applyMove,
   type ClientMessages,
   compareAtTimeout,
@@ -14,10 +15,13 @@ import {
   DEAL_TRANSFORMS,
   type DealTransform,
   type FinalStanding,
+  type Foundations,
   foundationCount,
+  type GameHistory,
   type GameState,
   isCleared,
   isMove,
+  KING,
   MATCH_RULES,
   type MatchEndMessage,
   type MatchMode,
@@ -26,10 +30,12 @@ import {
   type PlayerInfo,
   type Seed,
   type ServerMessages,
+  SUITS,
   seedFromBytes,
-  type TimeoutStanding,
+  startHistory,
   toBoardShape,
   toVisibleState,
+  undoLast,
 } from "@solitaire-clash/shared";
 import { type BotMemory, chooseBotMove } from "./bot.ts";
 
@@ -89,11 +95,13 @@ type Phase = "waiting" | "running" | "ended";
 
 interface PlayerRecord {
   readonly info: PlayerInfo;
-  state: GameState;
+  history: GameHistory<GameState>;
+  /** When the foundation count last changed, on this player's clock (CLAUDE.md §2.9). */
+  foundationCountSince: number;
+  /** How far undos have moved this player's clock ahead of the server's. */
+  penaltyMs: number;
   connected: boolean;
   graceEndsAt: number | null;
-  /** For the time-limit tie-break (CLAUDE.md §2.9). */
-  standing: TimeoutStanding;
   graceTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -115,6 +123,7 @@ export class FakeMatchServer {
   private ending: MatchEndMessage | null = null;
   private rejectNext = false;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
+  private settleTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: FakeServerOptions, sendToClient: SendToClient) {
     this.options = options;
@@ -135,6 +144,9 @@ export class FakeMatchServer {
         break;
       case "move":
         this.onMove(payload as ClientMessages["move"]);
+        break;
+      case "undo":
+        this.onUndo(payload as ClientMessages["undo"]);
         break;
       case "clockSync":
         this.sendToClient("clockSync", {
@@ -159,7 +171,7 @@ export class FakeMatchServer {
     human.graceEndsAt = this.now() + this.options.reconnectGraceMs;
     human.graceTimer = this.after(this.options.reconnectGraceMs, () => {
       human.graceTimer = null;
-      this.endMatch(BOT_ID, "forfeit", { playerId: HUMAN_ID, kind: "disconnect" });
+      this.forfeit(human, "disconnect");
     });
   }
 
@@ -174,9 +186,7 @@ export class FakeMatchServer {
 
   /** Leaving on purpose. A quit counts as a loss (CLAUDE.md §2.9). */
   clientLeft(): void {
-    if (this.phase !== "ended" && this.human !== null) {
-      this.endMatch(BOT_ID, "forfeit", { playerId: HUMAN_ID, kind: "quit" });
-    }
+    if (this.human !== null) this.forfeit(this.human, "quit");
     this.dispose();
   }
 
@@ -196,7 +206,32 @@ export class FakeMatchServer {
   }
 
   forceTimeout(): void {
-    if (this.phase === "running" || this.phase === "waiting") this.resolveTimeout();
+    if (this.phase !== "ended") this.resolve();
+  }
+
+  /**
+   * The opponent clears the deal now, but their clock is this far ahead, as if they had used undo.
+   * The human can still win until their own clock gets there.
+   */
+  clearOpponent(leadMs: number): void {
+    const bot = this.bot;
+    if (bot === null || this.phase !== "running" || isCleared(bot.history.state)) return;
+    this.cancel(this.botTimer);
+    bot.penaltyMs += leadMs;
+    const { state } = bot.history;
+    this.commit(
+      bot,
+      addToHistory(bot.history, {
+        ...state,
+        tableau: state.tableau.map(() => ({ faceDown: [], faceUp: [] })),
+        foundations: Object.fromEntries(SUITS.map((suit) => [suit, KING])) as Foundations,
+        stock: [],
+        waste: [],
+        moveCount: state.moveCount + 1,
+      }),
+    );
+    this.sendProgress();
+    this.settle();
   }
 
   dropOpponent(durationMs: number): void {
@@ -208,7 +243,7 @@ export class FakeMatchServer {
     this.sendProgress();
     bot.graceTimer = this.after(this.options.reconnectGraceMs, () => {
       bot.graceTimer = null;
-      this.endMatch(HUMAN_ID, "forfeit", { playerId: BOT_ID, kind: "disconnect" });
+      this.forfeit(bot, "disconnect");
     });
     this.after(durationMs, () => {
       if (this.phase === "ended" || bot.connected) return;
@@ -223,7 +258,7 @@ export class FakeMatchServer {
 
   /** The human's full game, hidden cards included. Only for tests that check nothing leaks. */
   fullStateForTests(): GameState | null {
-    return this.human?.state ?? null;
+    return this.human?.history.state ?? null;
   }
 
   resultForTests(): MatchEndMessage | null {
@@ -265,10 +300,11 @@ export class FakeMatchServer {
 
     const record = (info: PlayerInfo): PlayerRecord => ({
       info,
-      state: createGame(deal),
+      history: startHistory(createGame(deal)),
+      foundationCountSince: this.startsAt,
+      penaltyMs: 0,
       connected: true,
       graceEndsAt: null,
-      standing: { foundationCount: 0, foundationCountSince: this.startsAt },
       graceTimer: null,
     });
     this.human = record({
@@ -292,22 +328,12 @@ export class FakeMatchServer {
       this.phase = "running";
       this.scheduleBot();
     });
-    if (this.endsAt !== null) {
-      this.after(this.endsAt - this.now(), () => {
-        if (this.phase !== "ended") this.resolveTimeout();
-      });
-    }
+    this.settle();
   }
 
   private onMove({ seq, move }: ClientMessages["move"]): void {
-    const human = this.human;
+    const human = this.checkAction(seq);
     if (human === null) return;
-    // Any other number is ignored, so moves sent after a rejected one, or twice, do nothing.
-    if (seq !== human.state.moveCount) return;
-    if (this.phase !== "running" || this.now() < this.startsAt) {
-      this.reject(seq, "matchNotRunning");
-      return;
-    }
     if (!isMove(move)) {
       this.reject(seq, "malformed");
       return;
@@ -318,14 +344,51 @@ export class FakeMatchServer {
       this.reject(seq, "doesNotFit");
       return;
     }
-    const result = applyMove(human.state, move);
+    const result = applyMove(human.history.state, move);
     if (!result.ok) {
       this.reject(seq, result.reason);
       return;
     }
-    this.commit(human, result.state);
+    this.commit(human, addToHistory(human.history, result.state));
     this.sendToClient("moveAccepted", { seq, revealed: result.revealed });
-    if (isCleared(human.state)) this.endMatch(HUMAN_ID, "cleared");
+    this.settle();
+  }
+
+  private onUndo({ seq }: ClientMessages["undo"]): void {
+    const human = this.checkAction(seq);
+    if (human === null) return;
+    const rules = MATCH_RULES[this.options.mode];
+    if (!rules.undo) {
+      this.reject(seq, "undoNotAllowed");
+      return;
+    }
+    const undone = this.rejectNext ? null : undoLast(human.history);
+    this.rejectNext = false;
+    if (undone === null) {
+      this.reject(seq, "nothingToUndo");
+      return;
+    }
+    human.penaltyMs += rules.undoPenaltyMs;
+    this.commit(human, undone);
+    this.sendToClient("undoAccepted", { seq, ...gameOf(human) });
+    this.settle();
+  }
+
+  /** What `move` and `undo` have in common. Null if the message was ignored or rejected. */
+  private checkAction(seq: number): PlayerRecord | null {
+    const human = this.human;
+    // Any other number is ignored, so messages sent after a rejected one, or twice, do nothing.
+    if (human === null || seq !== human.history.state.moveCount) return null;
+    this.settle();
+    if (this.phase !== "running" || this.now() < this.startsAt) {
+      this.reject(seq, "matchNotRunning");
+      return null;
+    }
+    if (this.isFinished(human)) {
+      this.reject(seq, "finished");
+      return null;
+    }
+    return human;
   }
 
   private onReconnect({ matchId }: ClientMessages["reconnect"]): void {
@@ -339,18 +402,15 @@ export class FakeMatchServer {
     this.sendToClient("moveRejected", {
       seq,
       reason,
-      state: toVisibleState(human.state),
-      undoCount: 0,
-      penaltyMs: 0,
+      ...gameOf(human),
     });
   }
 
-  private commit(player: PlayerRecord, state: GameState): void {
-    const count = foundationCount(state);
-    if (count !== player.standing.foundationCount) {
-      player.standing = { foundationCount: count, foundationCountSince: this.now() };
+  private commit(player: PlayerRecord, history: GameHistory<GameState>): void {
+    if (foundationCount(history.state) !== foundationCount(player.history.state)) {
+      player.foundationCountSince = this.now() + player.penaltyMs;
     }
-    player.state = state;
+    player.history = history;
   }
 
   private scheduleBot(): void {
@@ -367,14 +427,14 @@ export class FakeMatchServer {
 
   private botTurn(): void {
     const bot = this.bot;
-    if (bot === null || this.phase !== "running" || !bot.connected) return;
-    const move = chooseBotMove(toVisibleState(bot.state), this.botMemory);
+    if (bot === null || this.phase !== "running" || !bot.connected || this.isFinished(bot)) return;
+    const move = chooseBotMove(toVisibleState(bot.history.state), this.botMemory);
     if (move === null) return; // Stuck: the clock decides.
-    const result = applyMove(bot.state, move);
+    const result = applyMove(bot.history.state, move);
     if (!result.ok) return;
-    this.commit(bot, result.state);
+    this.commit(bot, addToHistory(bot.history, result.state));
     this.sendProgress();
-    if (isCleared(bot.state)) this.endMatch(BOT_ID, "cleared");
+    if (isCleared(bot.history.state)) this.settle();
     else this.scheduleBot();
   }
 
@@ -384,12 +444,56 @@ export class FakeMatchServer {
     this.sendToClient("opponentProgress", progressOf(bot));
   }
 
-  private resolveTimeout(): void {
-    const human = this.human;
-    const bot = this.bot;
+  /**
+   * From when on this player can no longer change the result: they cleared the deal, or their own
+   * clock reached the time limit or the opponent's clearing time. Null if nothing stops them.
+   */
+  private finishesAt(player: PlayerRecord): number | null {
+    if (isCleared(player.history.state)) return player.foundationCountSince - player.penaltyMs;
+    const opponent = player === this.human ? this.bot : this.human;
+    const limits: number[] = [];
+    if (this.endsAt !== null) limits.push(this.endsAt);
+    if (opponent !== null && isCleared(opponent.history.state)) {
+      limits.push(opponent.foundationCountSince);
+    }
+    return limits.length === 0 ? null : Math.min(...limits) - player.penaltyMs;
+  }
+
+  private isFinished(player: PlayerRecord): boolean {
+    const finishesAt = this.finishesAt(player);
+    return finishesAt !== null && this.now() >= finishesAt;
+  }
+
+  /** Ends the match once neither player can change the result, or sets a timer for that moment. */
+  private settle(): void {
+    if (this.phase === "ended" || this.human === null || this.bot === null) return;
+    this.cancel(this.settleTimer);
+    this.settleTimer = null;
+    const human = this.finishesAt(this.human);
+    const bot = this.finishesAt(this.bot);
     if (human === null || bot === null) return;
-    const order = compareAtTimeout(human.standing, bot.standing);
-    this.endMatch(order < 0 ? HUMAN_ID : order > 0 ? BOT_ID : null, "timeout");
+    const wait = Math.max(human, bot) - this.now();
+    if (wait <= 0) this.resolve();
+    else this.settleTimer = this.after(wait, () => this.settle());
+  }
+
+  /** Ends the match and ranks the players as they stand. */
+  private resolve(): void {
+    if (this.human === null || this.bot === null) return;
+    const order = compareAtTimeout(standingOf(this.human), standingOf(this.bot));
+    const cleared = [this.human, this.bot].some((player) => isCleared(player.history.state));
+    this.endMatch(
+      order < 0 ? HUMAN_ID : order > 0 ? BOT_ID : null,
+      cleared ? "cleared" : "timeout",
+    );
+  }
+
+  /** A player who has cleared the deal or used up their time may leave: their result stands. */
+  private forfeit(player: PlayerRecord, kind: "quit" | "disconnect"): void {
+    this.settle();
+    if (this.phase === "ended" || this.isFinished(player)) return;
+    const { playerId } = player.info;
+    this.endMatch(player === this.human ? BOT_ID : HUMAN_ID, "forfeit", { playerId, kind });
   }
 
   private endMatch(
@@ -400,6 +504,7 @@ export class FakeMatchServer {
     if (this.phase === "ended" || this.matchId === null) return;
     this.phase = "ended";
     this.cancel(this.botTimer);
+    this.cancel(this.settleTimer);
     for (const player of [this.human, this.bot]) {
       if (player !== null) this.cancel(player.graceTimer);
     }
@@ -412,7 +517,7 @@ export class FakeMatchServer {
       forfeit,
       endedAt: this.now(),
       standings: [this.human, this.bot].flatMap((player) =>
-        player === null ? [] : [standingOf(player)],
+        player === null ? [] : [finalStandingOf(player)],
       ),
       rating: before === null ? null : { before, after: before + delta, placementMatchesLeft: 0 },
     };
@@ -442,12 +547,9 @@ export class FakeMatchServer {
       mode: this.options.mode,
       you: human.info,
       opponents: [bot.info],
-      // The fake server cannot undo yet. The real one allows it in every mode.
-      rules: { ...MATCH_RULES[this.options.mode], undo: false },
+      rules: MATCH_RULES[this.options.mode],
       progress: [progressOf(bot)],
-      state: toVisibleState(human.state),
-      undoCount: 0,
-      penaltyMs: 0,
+      ...gameOf(human),
       startsAt: this.startsAt,
       endsAt: this.endsAt,
       result: this.ending,
@@ -485,23 +587,32 @@ export class FakeMatchServer {
 }
 
 function progressOf(player: PlayerRecord): OpponentProgress {
-  const { info, state, connected, graceEndsAt, standing } = player;
+  const { info, history, connected, graceEndsAt, foundationCountSince } = player;
   return {
     playerId: info.playerId,
-    board: toBoardShape(state),
+    board: toBoardShape(history.state),
     connected,
     graceEndsAt,
-    clearedAt: isCleared(state) ? standing.foundationCountSince : null,
+    clearedAt: isCleared(history.state) ? foundationCountSince : null,
   };
 }
 
-function standingOf({ info, state, standing }: PlayerRecord): FinalStanding {
-  const { foundationCount, foundationCountSince } = standing;
+/** The player's own game, as they may see it. */
+function gameOf({ history, penaltyMs }: PlayerRecord) {
+  return { state: toVisibleState(history.state), undoCount: history.past.length, penaltyMs };
+}
+
+function standingOf({ history, foundationCountSince }: PlayerRecord) {
+  return { foundationCount: foundationCount(history.state), foundationCountSince };
+}
+
+function finalStandingOf(player: PlayerRecord): FinalStanding {
+  const { foundationCount, foundationCountSince } = standingOf(player);
   return {
-    playerId: info.playerId,
+    playerId: player.info.playerId,
     foundationCount,
     foundationCountSince: foundationCount === 0 ? null : foundationCountSince,
-    penaltyMs: 0,
-    moveCount: state.moveCount,
+    penaltyMs: player.penaltyMs,
+    moveCount: player.history.state.moveCount,
   };
 }

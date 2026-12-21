@@ -9,10 +9,11 @@ export function DevPanel({ dev }: { dev: MatchDevHooks | null }) {
   if (!__DEV__ || dev === null) return null;
 
   const actions: [string, () => void][] = [
-    ["Reject next move", () => dev.rejectNextMove()],
+    ["Reject next move or undo", () => dev.rejectNextMove()],
     ["Drop 3 s", () => dev.dropConnection(3000)],
     ["Drop past grace", () => dev.dropConnection(dev.reconnectGraceMs + 2000)],
     ["Opponent drops 3 s", () => dev.dropOpponent(3000)],
+    ["Opponent clears, 20 s left", () => dev.clearOpponent(20_000)],
     ["Force timeout", () => dev.forceTimeout()],
   ];
   return (

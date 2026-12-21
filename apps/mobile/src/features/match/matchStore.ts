@@ -8,6 +8,7 @@ import type {
   JoinQueueMessage,
   MatchEndMessage,
   MatchMode,
+  MatchRules,
   MatchSnapshot,
   Move,
   MoveRejectedMessage,
@@ -22,8 +23,13 @@ import {
   type OptimisticState,
   type PlayOutcome,
   playMove,
+  playUndo,
   receiveRejection,
   receiveReveal,
+  receiveUndo,
+  type SentAction,
+  shownPenaltyMs,
+  type UndoOutcome,
 } from "./optimistic.ts";
 
 export type MatchPhase = "idle" | "searching" | "playing" | "ended";
@@ -33,9 +39,11 @@ export type MatchOutcome = "win" | "loss" | "draw" | "aborted";
 export interface MatchInfo {
   readonly matchId: string;
   readonly mode: MatchMode;
+  readonly rules: MatchRules;
   readonly you: PlayerInfo;
   readonly opponents: readonly PlayerInfo[];
   readonly startsAt: ServerTime;
+  /** On the player's own clock: server time plus their penalty. */
   readonly endsAt: ServerTime | null;
 }
 
@@ -63,6 +71,11 @@ export interface MatchState {
   readonly info: MatchInfo | null;
   readonly progress: readonly OpponentProgress[];
   readonly game: OptimisticState | null;
+  /**
+   * The server said this player's game is over (`finished`) while the opponent plays on. Only the
+   * server decides this, so it is never worked out from the clock here.
+   */
+  readonly finished: boolean;
   readonly clock: ClockEstimate;
   readonly lastRejection: Rejection | null;
   /** The server's verdict, as sent. */
@@ -72,6 +85,7 @@ export interface MatchState {
 }
 
 export type MatchPlayResult = PlayOutcome | "notRunning";
+export type MatchUndoResult = UndoOutcome | "notRunning";
 
 export interface MatchClient {
   readonly store: StoreApi<MatchState>;
@@ -82,8 +96,12 @@ export interface MatchClient {
    */
   waitForMatch(): void;
   play(move: Move): MatchPlayResult;
+  /** Takes back the last move, if the match's rules allow undo. */
+  undo(): MatchUndoResult;
   /** Server time now, from the clock estimate. */
   serverNow(): ServerTime;
+  /** The player's own clock: server time plus their undo penalties. */
+  ownNow(): ServerTime;
   /** Leaves the match: a forfeit if it is still running. */
   leave(): void;
   /** Stops timers and listeners without leaving. */
@@ -110,6 +128,7 @@ const INITIAL_STATE: MatchState = {
   info: null,
   progress: [],
   game: null,
+  finished: false,
   clock: { offsetMs: 0, roundTripMs: null },
   lastRejection: null,
   result: null,
@@ -152,8 +171,23 @@ export function createMatchClient(
     clockInterval = null;
   };
 
-  const sendMoves = (messages: readonly { seq: number; move: Move }[]) => {
-    for (const message of messages) transport.send("move", message);
+  const penaltyMs = () => {
+    const { game, info } = get();
+    return game === null || info === null ? 0 : shownPenaltyMs(game, info.rules.undoPenaltyMs);
+  };
+
+  const sendActions = (messages: readonly SentAction[]) => {
+    for (const message of messages) {
+      if ("move" in message) transport.send("move", message);
+      else transport.send("undo", message);
+    }
+  };
+
+  /** The game, if the player may act on it now. */
+  const runningGame = (): OptimisticState | null => {
+    const { phase, connection, restoring, finished, game, info } = get();
+    if (phase !== "playing" || connection !== "connected" || restoring || finished) return null;
+    return info === null || serverNow() < info.startsAt ? null : game;
   };
 
   const requestSnapshot = () => {
@@ -174,13 +208,14 @@ export function createMatchClient(
       info: {
         matchId: snapshot.matchId,
         mode: snapshot.mode,
+        rules: snapshot.rules,
         you: snapshot.you,
         opponents: snapshot.opponents,
         startsAt: snapshot.startsAt,
         endsAt: snapshot.endsAt,
       },
       progress: snapshot.progress,
-      game: fromServerState(snapshot.state),
+      game: fromServerState(snapshot),
     });
     startClockSync();
     // The match ended while we were away.
@@ -188,7 +223,7 @@ export function createMatchClient(
   };
 
   const endMatch = (message: MatchEndMessage) => {
-    const { info, game } = get();
+    const { info } = get();
     if (info === null || message.matchId !== info.matchId) return;
     stopClockSync();
     const you = info.you.playerId;
@@ -197,7 +232,6 @@ export function createMatchClient(
       restoring: false,
       result: message,
       outcome: outcomeFor(you, message),
-      game: game === null ? null : fromServerState(game.view),
     });
   };
 
@@ -214,16 +248,30 @@ export function createMatchClient(
         return;
       }
       set({ game: step.state });
-      sendMoves(step.send);
+      sendActions(step.send);
+    }),
+
+    transport.onMessage("undoAccepted", (message) => {
+      const game = get().game;
+      if (game === null) return;
+      const step = receiveUndo(game, message);
+      set({ game: step.state });
+      sendActions(step.send);
     }),
 
     transport.onMessage("moveRejected", (message) => {
       const game = get().game;
-      if (game === null || get().phase !== "playing") return;
+      if (game === null) return;
       const step = receiveRejection(game, message);
       if (step.outcome === "ignored") return;
+      if (get().phase === "ended") {
+        // Played just as the match ended. The result says enough, so there is no notice.
+        set({ game: step.state });
+        return;
+      }
       set({
         game: step.state,
+        finished: get().finished || message.reason === "finished",
         lastRejection: {
           id: (get().lastRejection?.id ?? 0) + 1,
           seq: message.seq,
@@ -276,6 +324,7 @@ export function createMatchClient(
   return {
     store,
     serverNow,
+    ownNow: () => serverNow() + penaltyMs(),
     findMatch(message) {
       if (get().phase !== "idle") return;
       join = message;
@@ -289,12 +338,19 @@ export function createMatchClient(
       startClockSync();
     },
     play(move) {
-      const { phase, connection, restoring, game, info } = get();
-      if (phase !== "playing" || connection !== "connected" || restoring) return "notRunning";
-      if (game === null || info === null || serverNow() < info.startsAt) return "notRunning";
+      const game = runningGame();
+      if (game === null) return "notRunning";
       const step = playMove(game, move);
       set({ game: step.state });
-      sendMoves(step.send);
+      sendActions(step.send);
+      return step.outcome;
+    },
+    undo() {
+      const game = runningGame();
+      if (game === null || get().info?.rules.undo !== true) return "notRunning";
+      const step = playUndo(game);
+      set({ game: step.state });
+      sendActions(step.send);
       return step.outcome;
     },
     leave() {

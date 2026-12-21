@@ -1,8 +1,10 @@
 /** Test helpers only, never imported by app code. They deal locally, which only tests and the fake server may do. */
 import {
+  applyMove,
   createDeal,
   createGame,
   type GameState,
+  isCleared,
   legalMoves,
   type Move,
   revealCount,
@@ -10,6 +12,7 @@ import {
   toVisibleState,
   type VisibleState,
 } from "@solitaire-clash/shared";
+import { chooseBotMove } from "../net/fake/bot.ts";
 
 export function seedNumber(number: number): Seed {
   return number.toString(16).padStart(64, "0");
@@ -35,4 +38,24 @@ export function dealWithQuietMove(): TestDeal {
     if (quietMove !== undefined) return { seed, game, view, quietMove };
   }
   throw new Error("No deal with a quiet opening move");
+}
+
+/** The first seed the fake server's bot clears, and its moves. */
+export function clearingGame(): { readonly seed: Seed; readonly moves: readonly Move[] } {
+  for (let number = 1; number < 1000; number++) {
+    const seed = seedNumber(number);
+    let state = createGame(createDeal(seed));
+    const memory = { idleRecycles: 0 };
+    const moves: Move[] = [];
+    while (!isCleared(state) && moves.length < 500) {
+      const move = chooseBotMove(toVisibleState(state), memory);
+      if (move === null) break;
+      const result = applyMove(state, move);
+      if (!result.ok) break;
+      moves.push(move);
+      state = result.state;
+    }
+    if (isCleared(state)) return { seed, moves };
+  }
+  throw new Error("The bot clears no deal");
 }
