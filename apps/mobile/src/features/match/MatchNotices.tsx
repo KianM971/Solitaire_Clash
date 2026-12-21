@@ -98,6 +98,8 @@ const styles = StyleSheet.create({
     position: "absolute",
     alignSelf: "center",
     bottom: 120,
+    // Above the board, whose cards raise themselves while they move.
+    zIndex: 4000,
     backgroundColor: colors.surfaceRaised,
     paddingVertical: 8,
     paddingHorizontal: 14,
