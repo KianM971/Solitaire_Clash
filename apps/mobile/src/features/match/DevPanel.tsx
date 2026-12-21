@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { MatchDevHooks } from "../../net/transport.ts";
+import { colors } from "../../ui/theme.ts";
 
 /** Fake-server controls for development builds only. Renders nothing in release builds. */
 export function DevPanel({ dev }: { dev: MatchDevHooks | null }) {
@@ -34,13 +35,13 @@ export function DevPanel({ dev }: { dev: MatchDevHooks | null }) {
 
 const styles = StyleSheet.create({
   panel: { paddingHorizontal: 8, paddingVertical: 4, gap: 6 },
-  toggle: { color: "#f5c542", fontSize: 12, fontWeight: "600" },
+  toggle: { color: colors.warning, fontSize: 12, fontWeight: "600" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   action: {
-    backgroundColor: "rgba(0,0,0,0.4)",
+    backgroundColor: colors.surfaceRaised,
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 12,
   },
-  actionText: { color: "#fff", fontSize: 12 },
+  actionText: { color: colors.text, fontSize: 12 },
 });

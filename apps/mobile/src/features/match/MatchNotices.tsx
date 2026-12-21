@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
+import { colors, radius } from "../../ui/theme.ts";
 import { REJECTION_TEXT } from "./format.ts";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
 
@@ -49,16 +50,16 @@ export function RejectionNotice({ session }: { session: MatchSession }) {
 }
 
 const styles = StyleSheet.create({
-  banner: { backgroundColor: "#f5c542", paddingVertical: 6, paddingHorizontal: 12 },
-  bannerText: { color: "#1b1b1b", fontWeight: "600", textAlign: "center" },
+  banner: { backgroundColor: colors.warning, paddingVertical: 6, paddingHorizontal: 12 },
+  bannerText: { color: colors.onBright, fontWeight: "600", textAlign: "center" },
   notice: {
     position: "absolute",
     alignSelf: "center",
     bottom: 120,
-    backgroundColor: "rgba(20,20,20,0.85)",
+    backgroundColor: colors.surfaceRaised,
     paddingVertical: 8,
     paddingHorizontal: 14,
-    borderRadius: 16,
+    borderRadius: radius.medium,
   },
-  noticeText: { color: "#fff" },
+  noticeText: { color: colors.text },
 });

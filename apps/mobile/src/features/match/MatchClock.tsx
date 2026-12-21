@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View } from "react-native";
+import { colors } from "../../ui/theme.ts";
 import { formatClock } from "./format.ts";
 import { type MatchSession, useMatchState, useServerNow } from "./useMatch.ts";
 
@@ -40,7 +41,7 @@ export function MatchClock({ session }: { session: MatchSession }) {
 
 const styles = StyleSheet.create({
   box: { alignItems: "center", minWidth: 72 },
-  label: { fontSize: 11, color: "#c9e3d2", textTransform: "uppercase" },
-  time: { fontSize: 22, fontWeight: "700", color: "#fff", fontVariant: ["tabular-nums"] },
-  urgent: { color: "#ffb4a8" },
+  label: { fontSize: 11, color: colors.textDim, textTransform: "uppercase" },
+  time: { fontSize: 22, fontWeight: "700", color: colors.text, fontVariant: ["tabular-nums"] },
+  urgent: { color: colors.negative },
 });

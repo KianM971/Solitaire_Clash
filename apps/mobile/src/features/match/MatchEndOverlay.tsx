@@ -1,5 +1,7 @@
 import type { MatchEndMessage } from "@solitaire-clash/shared";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { Button } from "../../ui/Button.tsx";
+import { colors, radius } from "../../ui/theme.ts";
 import { endReasonText, OUTCOME_TITLE } from "./format.ts";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
 
@@ -22,9 +24,7 @@ export function MatchEndOverlay({
         <Text style={[styles.title, styles[outcome]]}>{OUTCOME_TITLE[outcome]}</Text>
         <Text style={styles.reason}>{endReasonText(result.reason, outcome)}</Text>
         {rating !== null && <Text style={styles.rating}>{ratingText(rating)}</Text>}
-        <Pressable style={styles.button} onPress={onDone} accessibilityRole="button">
-          <Text style={styles.buttonText}>Done</Text>
-        </Pressable>
+        <Button label="Done" kind="primary" onPress={onDone} />
       </View>
     </View>
   );
@@ -44,14 +44,16 @@ function ratingText({
 const styles = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0,0,0,0.55)",
+    backgroundColor: colors.scrim,
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
   },
   card: {
-    backgroundColor: "#fff",
-    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
+    borderWidth: 1,
+    borderRadius: radius.large,
     padding: 24,
     gap: 10,
     alignItems: "center",
@@ -59,18 +61,10 @@ const styles = StyleSheet.create({
     maxWidth: 360,
   },
   title: { fontSize: 28, fontWeight: "800" },
-  win: { color: "#1f8a4c" },
-  loss: { color: "#c62828" },
-  draw: { color: "#555" },
-  aborted: { color: "#555" },
-  reason: { fontSize: 15, color: "#333", textAlign: "center" },
-  rating: { fontSize: 15, fontWeight: "600", color: "#1b1b1b" },
-  button: {
-    marginTop: 8,
-    backgroundColor: "#1f6b45",
-    paddingVertical: 12,
-    paddingHorizontal: 32,
-    borderRadius: 24,
-  },
-  buttonText: { color: "#fff", fontWeight: "700", fontSize: 16 },
+  win: { color: colors.positive },
+  loss: { color: colors.negative },
+  draw: { color: colors.text },
+  aborted: { color: colors.text },
+  reason: { fontSize: 15, color: colors.textDim, textAlign: "center" },
+  rating: { fontSize: 15, fontWeight: "600", color: colors.text },
 });

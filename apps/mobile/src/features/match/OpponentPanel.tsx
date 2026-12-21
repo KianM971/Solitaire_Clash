@@ -1,5 +1,6 @@
 import { DECK_SIZE } from "@solitaire-clash/shared";
 import { StyleSheet, Text, View } from "react-native";
+import { colors, radius } from "../../ui/theme.ts";
 import { OpponentBoardShape } from "./OpponentBoardShape.tsx";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
 
@@ -60,15 +61,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     padding: 10,
-    borderRadius: 10,
-    backgroundColor: "rgba(0,0,0,0.25)",
+    borderRadius: radius.medium,
+    backgroundColor: colors.surface,
   },
   info: { flex: 1, gap: 3 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  name: { color: "#fff", fontSize: 15, fontWeight: "600", flexShrink: 1 },
+  name: { color: colors.text, fontSize: 15, fontWeight: "600", flexShrink: 1 },
   ghost: {
-    color: "#1b1b1b",
-    backgroundColor: "#e8d9ff",
+    color: colors.onBright,
+    backgroundColor: colors.warning,
     fontSize: 10,
     fontWeight: "700",
     paddingHorizontal: 5,
@@ -76,13 +77,13 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     overflow: "hidden",
   },
-  meta: { color: "#c9e3d2", fontSize: 11 },
+  meta: { color: colors.textDim, fontSize: 11 },
   bar: {
     height: 8,
     borderRadius: 4,
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: colors.surfaceRaised,
     overflow: "hidden",
   },
-  fill: { height: 8, backgroundColor: "#7fd19b" },
+  fill: { height: 8, backgroundColor: colors.opponent },
   faded: { opacity: 0.4 },
 });

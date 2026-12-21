@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ConnectOptions } from "../../net/connect.ts";
+import { Button } from "../../ui/Button.tsx";
+import { colors } from "../../ui/theme.ts";
 import { DevPanel } from "./DevPanel.tsx";
 import { MatchClock } from "./MatchClock.tsx";
 import { MatchEndOverlay } from "./MatchEndOverlay.tsx";
@@ -123,18 +125,10 @@ export function MatchView({ session }: { session: MatchSession }) {
 function Searching({ onCancel, onInvite }: { onCancel?: () => void; onInvite?: () => void }) {
   return (
     <View style={styles.searching}>
-      <ActivityIndicator color="#fff" />
+      <ActivityIndicator color={colors.accent} />
       <Text style={styles.searchingText}>Finding a match…</Text>
-      {onInvite !== undefined && (
-        <Pressable style={styles.invite} onPress={onInvite} accessibilityRole="button">
-          <Text style={styles.inviteText}>Invite a friend instead</Text>
-        </Pressable>
-      )}
-      {onCancel !== undefined && (
-        <Pressable onPress={onCancel} accessibilityRole="button">
-          <Text style={styles.leave}>Cancel</Text>
-        </Pressable>
-      )}
+      {onInvite !== undefined && <Button label="Invite a friend instead" onPress={onInvite} />}
+      {onCancel !== undefined && <Button label="Cancel" kind="plain" onPress={onCancel} />}
     </View>
   );
 }
@@ -144,15 +138,13 @@ function ConnectionFailed({ onClose }: { onClose: () => void }) {
     <View style={styles.searching}>
       <Text style={styles.searchingText}>Couldn't reach the game server.</Text>
       <Text style={styles.hint}>Check your connection and try again.</Text>
-      <Pressable onPress={onClose} accessibilityRole="button">
-        <Text style={styles.leave}>Close</Text>
-      </Pressable>
+      <Button label="Close" onPress={onClose} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#1f6b45" },
+  screen: { flex: 1, backgroundColor: colors.background },
   match: { flex: 1 },
   header: {
     flexDirection: "row",
@@ -161,18 +153,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  leave: { color: "#fff", fontSize: 15, fontWeight: "600" },
-  mode: { color: "#c9e3d2", fontSize: 12, fontWeight: "700", letterSpacing: 1 },
+  leave: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  mode: { color: colors.textDim, fontSize: 12, fontWeight: "700", letterSpacing: 1 },
   opponent: { paddingHorizontal: 8 },
   boardArea: { flex: 1, justifyContent: "flex-end", paddingTop: 12 },
   searching: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-  searchingText: { color: "#fff", fontSize: 16 },
-  hint: { color: "#c9e3d2", fontSize: 14 },
-  invite: {
-    backgroundColor: "#fff",
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 20,
-  },
-  inviteText: { color: "#1f6b45", fontWeight: "700", fontSize: 15 },
+  searchingText: { color: colors.text, fontSize: 16 },
+  hint: { color: colors.textDim, fontSize: 14 },
 });

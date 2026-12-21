@@ -15,6 +15,7 @@ import {
 } from "@solitaire-clash/shared";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { colors } from "../../ui/theme.ts";
 import { type BoardSource, type BoardTarget, moveTo, tapMove } from "./boardInput.ts";
 import { rankLabel, SUIT_SYMBOLS } from "./format.ts";
 import type { PendingReveal } from "./optimistic.ts";
@@ -205,24 +206,24 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: GAP },
   stacked: { position: "absolute", left: 0 },
   card: { borderRadius: 5, borderWidth: 1 },
-  face: { backgroundColor: "#fff", borderColor: "#b9b9b9", padding: 2 },
+  face: { backgroundColor: colors.cardFace, borderColor: colors.cardEdge, padding: 2 },
   back: {
-    backgroundColor: "#2f5fa7",
-    borderColor: "#1d3f73",
+    backgroundColor: colors.cardBack,
+    borderColor: colors.cardBackLine,
     alignItems: "center",
     justifyContent: "center",
   },
   flipping: { transform: [{ scaleX: 0.6 }], opacity: 0.8 },
   moving: { opacity: 0.5 },
   slot: {
-    borderColor: "rgba(255,255,255,0.35)",
+    borderColor: colors.slot,
     borderStyle: "dashed",
     alignItems: "center",
     justifyContent: "center",
   },
-  selected: { borderColor: "#f5c542", borderWidth: 2 },
-  corner: { fontSize: 13, fontWeight: "700", color: "#1b1b1b" },
-  red: { color: "#c62828" },
-  backLabel: { color: "#fff", fontSize: 11, fontWeight: "600" },
-  slotLabel: { color: "rgba(255,255,255,0.5)", fontSize: 16 },
+  selected: { borderColor: colors.accent, borderWidth: 2 },
+  corner: { fontSize: 13, fontWeight: "700", color: colors.suitBlack },
+  red: { color: colors.suitRed },
+  backLabel: { color: colors.text, fontSize: 11, fontWeight: "600" },
+  slotLabel: { color: colors.slotText, fontSize: 16 },
 });

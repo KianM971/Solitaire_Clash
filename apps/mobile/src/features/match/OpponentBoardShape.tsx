@@ -1,5 +1,6 @@
 import type { BoardShape } from "@solitaire-clash/shared";
 import { StyleSheet, View } from "react-native";
+import { colors } from "../../ui/theme.ts";
 
 /**
  * A compact picture of the opponent's board: how many cards are still face down in each column.
@@ -33,7 +34,7 @@ const styles = StyleSheet.create({
     height: 5,
     marginBottom: 1,
     borderRadius: 1,
-    backgroundColor: "#2f5fa7",
+    backgroundColor: colors.cardBack,
   },
-  cleared: { width: 12, height: 5, borderRadius: 1, backgroundColor: "#7fd19b" },
+  cleared: { width: 12, height: 5, borderRadius: 1, backgroundColor: colors.opponent },
 });
