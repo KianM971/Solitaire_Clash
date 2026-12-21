@@ -1,7 +1,7 @@
 import { NO_TRANSFORM, type ServerMessages } from "@solitaire-clash/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seedNumber } from "../../testing/deals.ts";
-import { InviteError, inviteErrorText, NotInContractError } from "../invite/inviteApi.ts";
+import { InviteError, inviteErrorText } from "../invite/inviteApi.ts";
 import { parseInviteUrl } from "../invite/inviteLink.ts";
 import type { MatchTransport } from "../transport.ts";
 import { FAKE_EXPIRED_INVITE_CODE, FakeInviteApi } from "./fakeInviteApi.ts";
@@ -110,11 +110,11 @@ describe("fake invite API", () => {
 
 describe("invite error text", () => {
   it("is polite for every error", () => {
-    expect(inviteErrorText(new NotInContractError("Joining a friend invite"))).toMatch(
-      /aren't ready yet/,
+    expect(inviteErrorText(new InviteError("invalidCode"))).toMatch(
+      /doesn't look like an invite code/,
     );
-    expect(inviteErrorText(new InviteError("invalidCode"))).toMatch(/doesn't look right/);
     expect(inviteErrorText(new InviteError("notFound"))).toMatch(/expired/);
+    expect(inviteErrorText(new InviteError("unreachable"))).toMatch(/Wi-Fi/);
     expect(inviteErrorText(new Error("socket"))).toMatch(/try again/);
   });
 });

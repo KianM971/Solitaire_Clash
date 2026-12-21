@@ -11,6 +11,7 @@ import { createFakeConnection, type FakeConnectionOptions } from "./fake/fakeTra
 import type { InviteApi } from "./invite/inviteApi.ts";
 import {
   parseServerUrl,
+  SERVER_HAS_QUEUE,
   SERVER_PLACEHOLDERS,
   type ServerEndpoint,
   type ServerPlaceholders,
@@ -64,9 +65,23 @@ export interface InviteApiOptions {
   readonly target?: ServerTarget;
   /** Used only by the fake server. */
   readonly fake?: FakeInviteOptions;
+  /** Used only by the real server. For tests. */
+  readonly colyseus?: ColyseusDeps;
 }
 
 export function createInviteApi(options: InviteApiOptions = {}): InviteApi {
   const target = options.target ?? resolveServerTarget();
-  return target.kind === "colyseus" ? new ColyseusInviteApi() : new FakeInviteApi(options.fake);
+  return target.kind === "colyseus"
+    ? new ColyseusInviteApi(target.endpoint, SERVER_PLACEHOLDERS, options.colyseus)
+    : new FakeInviteApi(options.fake);
+}
+
+/** Whether "Find a match" can work: the real server has only friend matches so far. */
+export function hasPublicQueue(target: ServerTarget = resolveServerTarget()): boolean {
+  return target.kind === "fake" || SERVER_HAS_QUEUE;
+}
+
+/** Whether players log in with a guest name they can choose. The fake server has no login. */
+export function usesGuestLogin(target: ServerTarget = resolveServerTarget()): boolean {
+  return target.kind === "colyseus";
 }

@@ -1,10 +1,10 @@
 /**
- * Opens a match connection to the real Colyseus server. The room name, join method, join options
- * and auth token are placeholders from serverConfig.ts until Kian confirms them.
+ * Opens connections to the real Colyseus server. For the public queue, the room name, join method
+ * and join options are placeholders from serverConfig.ts until the server has one.
  */
 import { Client } from "@colyseus/sdk";
 import type { ServerEndpoint, ServerPlaceholders } from "../serverConfig.ts";
-import type { MatchConnection } from "../transport.ts";
+import type { MatchConnection, MatchTransport } from "../transport.ts";
 import { createColyseusTransport, type RoomLike } from "./colyseusTransport.ts";
 
 /** The part of the SDK's `Client` used here. */
@@ -13,6 +13,7 @@ export interface ClientLike {
   joinOrCreate(roomName: string, options?: unknown): Promise<RoomLike>;
   join(roomName: string, options?: unknown): Promise<RoomLike>;
   create(roomName: string, options?: unknown): Promise<RoomLike>;
+  joinById(roomId: string, options?: unknown): Promise<RoomLike>;
 }
 
 export interface ColyseusDeps {
@@ -26,18 +27,38 @@ export function createSdkClient(endpoint: ServerEndpoint): ClientLike {
   return new Client({ ...endpoint });
 }
 
+/** Logs in and enters a room. `joined` rejects with the server's error if that fails. */
+export function openRoom(
+  endpoint: ServerEndpoint,
+  config: Pick<ServerPlaceholders, "getAuthToken">,
+  enter: (client: ClientLike) => Promise<RoomLike>,
+  deps: ColyseusDeps = {},
+): { readonly transport: MatchTransport; readonly joined: Promise<void> } {
+  const client = (deps.createClient ?? createSdkClient)(endpoint);
+  const joining = (async () => {
+    const token = await config.getAuthToken();
+    if (token !== null) client.auth.token = token;
+    return enter(client);
+  })();
+  const options = deps.log === undefined ? {} : { log: deps.log };
+  // The transport first, so it is connected by the time `joined` resolves.
+  const transport = createColyseusTransport(joining, options);
+  return { transport, joined: joining.then(() => undefined) };
+}
+
 export function connectColyseus(
   endpoint: ServerEndpoint,
   config: ServerPlaceholders,
   deps: ColyseusDeps = {},
 ): MatchConnection {
-  const client = (deps.createClient ?? createSdkClient)(endpoint);
-  const joining = (async () => {
-    const token = await config.getAuthToken();
-    if (token !== null) client.auth.token = token;
-    return client[config.joinMethod](config.queueRoomName, { ...config.joinOptions });
-  })();
-  const options = deps.log === undefined ? {} : { log: deps.log };
+  const { transport, joined } = openRoom(
+    endpoint,
+    config,
+    (client) => client[config.joinMethod](config.queueRoomName, { ...config.joinOptions }),
+    deps,
+  );
+  // The transport reports a failed join as its `failure`.
+  joined.catch(() => undefined);
   // No dev hooks: a real server cannot be told to drop or reject things.
-  return { transport: createColyseusTransport(joining, options), dev: null };
+  return { transport, dev: null };
 }

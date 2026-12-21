@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildInviteLink, isInviteCode, parseInviteUrl } from "./inviteLink.ts";
+import {
+  buildInviteLink,
+  inviteMessage,
+  isInviteCode,
+  parseInviteUrl,
+  readInviteCode,
+} from "./inviteLink.ts";
 
 describe("invite links", () => {
   it("builds the placeholder link", () => {
@@ -48,5 +54,34 @@ describe("invite links", () => {
     expect(isInviteCode("K7Q")).toBe(false);
     expect(isInviteCode("a".repeat(33))).toBe(false);
     expect(isInviteCode("K7 QX")).toBe(false);
+  });
+});
+
+describe("reading a code from typed or pasted text", () => {
+  // Like the server's: 16 random bytes in base64url.
+  const code = "-hT3_kQ9xLw2ZbN0aRfGmA";
+
+  it("takes the code itself, a link and the whole shared message", () => {
+    for (const text of [
+      code,
+      ` ${code}\n`,
+      `solitaireclash://invite/${code}`,
+      inviteMessage(code),
+    ]) {
+      expect(readInviteCode(text)).toBe(code);
+    }
+    expect(readInviteCode(`Hey! Code: ${code} see you`)).toBe(code);
+  });
+
+  it("finds nothing in other text", () => {
+    for (const text of [
+      "",
+      "abc",
+      "join my match",
+      "Code: ?",
+      "https://example.com/invite/ABCDEF",
+    ]) {
+      expect(readInviteCode(text)).toBeNull();
+    }
   });
 });

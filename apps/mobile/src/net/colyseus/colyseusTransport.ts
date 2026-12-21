@@ -22,6 +22,8 @@ export interface RoomLike {
   onLeave(callback: (code: number, reason?: string) => void): unknown;
   onError(callback: (code: number, message?: string) => void): unknown;
   leave(consented?: boolean): Promise<number>;
+  /** The SDK's settings for coming back after a lost connection. */
+  readonly reconnection?: { minUptime: number };
 }
 
 /** Close codes from @colyseus/shared-types, copied so tests need no SDK. */
@@ -84,6 +86,9 @@ export function createColyseusTransport(
         return;
       }
       room = joined;
+      // By default the SDK gives up if the connection is lost within 5 seconds of joining. That is
+      // just when a host leaves the app to share the invite.
+      if (joined.reconnection !== undefined) joined.reconnection.minUptime = 0;
       for (const name of handlers.keys()) listenOnRoom(joined, name);
       joined.onDrop(() => setStatus("reconnecting"));
       joined.onReconnect(() => setStatus("connected"));

@@ -1,6 +1,6 @@
 /**
- * Invite codes and links. OPEN DECISION: neither the code format nor the link format is in the
- * contract. Everything about them lives in this file, so changing them is one edit.
+ * Invite codes and links. The server makes the code and the app takes it as it is. OPEN DECISION:
+ * the link format is not in the contract. Everything about it lives in this file.
  *
  * Placeholder link: `solitaireclash://invite/<code>` (the app scheme from app.json, which Expo Router
  * maps to src/app/invite/[code].tsx). Universal links (https://…) come later, with an EAS
@@ -10,7 +10,7 @@
 export const APP_SCHEME = "solitaireclash";
 export const INVITE_PATH = "invite";
 
-/** Placeholder code format: 4–32 letters, digits, `-` or `_`. Case is kept. */
+/** Wide enough for the server's codes (22 letters, digits, `-` or `_`) and the fake ones. */
 const CODE_PATTERN = /^[A-Za-z0-9_-]{4,32}$/;
 
 export function isInviteCode(value: string): boolean {
@@ -51,4 +51,21 @@ export function parseInviteUrl(url: string): string | null {
   // Codes need no escaping, so a `%` means it is not a code.
   const code = segments[1] ?? "";
   return isInviteCode(code) ? code : null;
+}
+
+/** The text a host shares. The link does not open in Expo Go, so the code is there as well. */
+export function inviteMessage(code: string): string {
+  return `Race me in Solitaire Clash!\nCode: ${code}\n${buildInviteLink(code)}`;
+}
+
+/** Finds the code in what a player typed or pasted: a code, a link or the whole shared text. */
+export function readInviteCode(text: string): string | null {
+  const trimmed = text.trim();
+  if (isInviteCode(trimmed)) return trimmed;
+  for (const word of trimmed.split(/\s+/)) {
+    const code = parseInviteUrl(word);
+    if (code !== null) return code;
+  }
+  const labeled = /\bcode:\s*(\S+)/i.exec(trimmed)?.[1];
+  return labeled !== undefined && isInviteCode(labeled) ? labeled : null;
 }
