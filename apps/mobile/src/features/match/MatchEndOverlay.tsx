@@ -53,6 +53,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
+    // Above the board, whose cards raise themselves while they move.
+    zIndex: 5000,
   },
   card: {
     backgroundColor: colors.surface,
