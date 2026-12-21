@@ -27,7 +27,8 @@ import {
 } from "./optimistic.ts";
 
 export type MatchPhase = "idle" | "searching" | "playing" | "ended";
-export type MatchOutcome = "win" | "loss" | "draw";
+/** "aborted": the server had to stop the match, so there is no result. */
+export type MatchOutcome = "win" | "loss" | "draw" | "aborted";
 
 export interface MatchInfo {
   readonly matchId: string;
@@ -195,7 +196,7 @@ export function createMatchClient(
       phase: "ended",
       restoring: false,
       result: message,
-      outcome: message.winnerId === null ? "draw" : message.winnerId === you ? "win" : "loss",
+      outcome: outcomeFor(you, message),
       game: game === null ? null : fromServerState(game.view),
     });
   };
@@ -302,4 +303,10 @@ export function createMatchClient(
     },
     dispose,
   };
+}
+
+function outcomeFor(you: string, { reason, winnerId }: MatchEndMessage): MatchOutcome {
+  if (reason === "aborted") return "aborted";
+  if (winnerId === null) return "draw";
+  return winnerId === you ? "win" : "loss";
 }

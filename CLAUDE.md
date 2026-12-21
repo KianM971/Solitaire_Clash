@@ -30,7 +30,7 @@ plus an Arcade side with power-ups, coins and gems.
 6. **No pay-to-win in Ranked.** Power-ups and anything purchasable never appear in Ranked modes. Monetization never affects a ranked outcome.
 7. **Economy is server-authoritative.** Coins, gems, XP and inventory change only on the server, through a ledger. The client only displays balances.
 8. **Coins and gems can never be cashed out.** No real-money mode in v1.
-9. **Win condition:** first to clear the deal wins. If time runs out: most cards on foundations wins; if equal, whoever reached that count first wins; if still tied, or neither player has a card there, it is a draw. Disconnect: reconnect grace period, then forfeit (a quit counts as a loss).
+9. **Win condition:** first to clear the deal wins, by each player's own clock (Ranked undos move it ahead, §6). If time runs out: most cards on foundations wins; if equal, whoever reached that count first wins; if still tied, or neither player has a card there, it is a draw. Disconnect: reconnect grace period, then forfeit (a quit counts as a loss).
 10. **App Store requirements:** Sign in with Apple, in-app account deletion, accurate privacy labels, privacy policy and support URLs.
 11. **Feel is a core feature:** smooth card animations, satisfying sounds, phone-friendly layout, zero perceptible input lag.
 
@@ -129,10 +129,14 @@ After that, each half builds against the contract. Mock the other half (fake ser
 - Same deal for all players in a match; different deal per game in multi-game formats.
 
 ### Feel (Half A)
-- Tap-to-move **and** drag; snap and cascade animations; auto-complete at the end.
-- Satisfying sounds and haptics (expo-av, expo-haptics).
+- Style: **modern and dark**, not classic casino.
+- Tap-to-move **and** drag, also for moving a card back from a foundation. If both cannot work there, dragging only.
+- Snap and cascade animations.
+- Auto-complete at the end is a **button**; it never starts by itself.
+- Satisfying sounds and haptics (expo-audio, expo-haptics).
 - Phone-friendly layout, one-handed play in mind.
 - **Undo button in every mode**, back to the deal if needed. The clock keeps running.
+- **In Ranked modes every undo moves the player's own clock 2 seconds ahead.** Without a time limit that adds 2 seconds to their time; with one it leaves them 2 seconds less. If a player clears the deal with penalty time, the match goes on until the opponent can no longer be faster.
 
 ### Live opponent view
 - Shows the opponent's progress live: foundation count / progress bar, and the face-down cards left in each column. Updated about once a second. This creates the tension.
@@ -323,6 +327,10 @@ The server verifies the Supabase JWT on room join.
 | Matchmaking rating range | Within 100 points, widening by 10 for every second of waiting | §8 |
 | Player names | 3 to 20 characters; duplicates allowed | §8 |
 | Undo | Allowed in every mode for now, Ranked included; stays a setting per mode | §6 |
+| Undo penalty | 2 seconds on the player's own clock per undo, in Ranked modes only | §6 |
+| Visual style | Modern and dark | §6 |
+| Moving a card back from a foundation | By tap and by drag; if both are not possible, by drag | §6 |
+| Auto-complete | A button, never by itself | §6 |
 | Live opponent view | Foundation total and face-down cards per column only, about once a second | §6 |
 
 ---

@@ -59,8 +59,10 @@ export type UndoResult =
 interface Side {
   readonly info: PlayerInfo;
   history: GameHistory<GameState>;
-  /** When the number of cards on the foundations last changed. */
+  /** When the number of cards on the foundations last changed, on this player's clock. */
   foundationCountSince: ServerTime;
+  /** How far undos have moved this player's clock ahead of the server's. */
+  penaltyMs: number;
   /** When this player loses if they do not come back. Null while they are connected. */
   graceEndsAt: ServerTime | null;
   /** The board as the opponent knows it, which is a little behind the real one. */
@@ -75,6 +77,7 @@ export class Match {
   readonly startsAt: ServerTime;
   readonly endsAt: ServerTime | null;
   readonly #sides: readonly [Side, Side];
+  #lastActionAt: ServerTime = 0;
   #result: MatchResult | null = null;
 
   constructor(options: MatchOptions) {
@@ -88,6 +91,7 @@ export class Match {
       info,
       history: startHistory(game),
       foundationCountSince: options.startsAt,
+      penaltyMs: 0,
       graceEndsAt: null,
       shownBoard: toBoardShape(game),
     });
@@ -124,7 +128,7 @@ export class Match {
     if (!played.ok) return this.#reject(side, played.reason);
 
     this.#update(side, addToHistory(side.history, played.state), now);
-    if (isCleared(played.state)) this.#end(playerId, "cleared", now);
+    this.settle(now);
     return { type: "accepted", move, message: { seq, revealed: played.revealed } };
   }
 
@@ -137,21 +141,44 @@ export class Match {
 
     const undone = undoLast(side.history);
     if (undone === null) return this.#reject(side, "nothingToUndo");
+    side.penaltyMs += this.rules.undoPenaltyMs;
     this.#update(side, undone, now);
+    this.settle(now);
     return { type: "accepted", message: { seq, ...current(side) } };
   }
 
-  /** The time limit ran out: compares both players and ends the match. */
-  timeOut(): void {
-    if (this.endsAt === null) throw new Error("This match has no time limit");
+  /**
+   * When the match is decided if nobody plays on: neither player can change the result any more.
+   * Null if that never happens by itself. Every move and undo can change this.
+   */
+  decidesAt(): ServerTime | null {
+    const [a, b] = this.#sides.map((side) => this.#finishesAt(side)) as [
+      ServerTime | null,
+      ServerTime | null,
+    ];
+    return a === null || b === null ? null : Math.max(a, b);
+  }
+
+  /** Ends the match if it is decided by now. */
+  settle(now: ServerTime): void {
+    const decidesAt = this.decidesAt();
+    if (decidesAt === null || now < decidesAt) return;
     const [a, b] = this.#sides;
     const order = compareAtTimeout(standing(a), standing(b));
     const winnerId = order === 0 ? null : (order < 0 ? a : b).info.playerId;
-    this.#end(winnerId, "timeout", this.endsAt);
+    const cleared = this.#sides.some((side) => isCleared(side.history.state));
+    // An undo can move a player's clock past the end, so the match ends with it, not before it.
+    const endedAt = Math.max(decidesAt, this.#lastActionAt);
+    this.#end(winnerId, cleared ? "cleared" : "timeout", endedAt);
   }
 
-  /** The player quit or did not come back in time, so the opponent wins. */
+  /**
+   * The player quit or did not come back in time, so the opponent wins. A player who has cleared
+   * the deal or used up their time may leave: their result stands.
+   */
   forfeit(playerId: string, kind: "quit" | "disconnect", now: ServerTime): void {
+    this.settle(now);
+    if (this.#isFinished(this.#side(playerId), now)) return;
     this.#end(this.#opponent(playerId).info.playerId, "forfeit", now, { playerId, kind });
   }
 
@@ -193,8 +220,15 @@ export class Match {
    * opponent who keeps asking for snapshots learns nothing about single moves.
    */
   progress(playerId: string): OpponentProgress {
-    const { shownBoard, graceEndsAt } = this.#side(playerId);
-    return { playerId, board: shownBoard, connected: graceEndsAt === null, graceEndsAt };
+    const side = this.#side(playerId);
+    const { shownBoard, graceEndsAt } = side;
+    return {
+      playerId,
+      board: shownBoard,
+      connected: graceEndsAt === null,
+      graceEndsAt,
+      clearedAt: isCleared(side.history.state) ? side.foundationCountSince : null,
+    };
   }
 
   /** Shows the opponent this player's board as it is now. False if that changes nothing. */
@@ -213,16 +247,37 @@ export class Match {
     if (!sent || payload.seq !== seq) return { seq, refused: { type: "ignored" } as const };
 
     // The timer that ends the match can fire a little late. The clock decides, not the timer.
-    if (this.endsAt !== null && now >= this.endsAt) this.timeOut();
-    const running = this.#result === null && now >= this.startsAt;
-    return { seq, refused: running ? null : this.#reject(side, "matchNotRunning") };
+    this.settle(now);
+    if (this.#result !== null || now < this.startsAt) {
+      return { seq, refused: this.#reject(side, "matchNotRunning") };
+    }
+    return { seq, refused: this.#isFinished(side, now) ? this.#reject(side, "finished") : null };
+  }
+
+  /**
+   * From when on this player can no longer change the result: they cleared the deal, or their own
+   * clock reached the time limit or the opponent's clearing time. Null if nothing stops them.
+   */
+  #finishesAt(side: Side): ServerTime | null {
+    if (isCleared(side.history.state)) return side.foundationCountSince - side.penaltyMs;
+    const opponent = this.#opponent(side.info.playerId);
+    const limits: ServerTime[] = [];
+    if (this.endsAt !== null) limits.push(this.endsAt);
+    if (isCleared(opponent.history.state)) limits.push(opponent.foundationCountSince);
+    return limits.length === 0 ? null : Math.min(...limits) - side.penaltyMs;
+  }
+
+  #isFinished(side: Side, now: ServerTime): boolean {
+    const finishesAt = this.#finishesAt(side);
+    return finishesAt !== null && now >= finishesAt;
   }
 
   #update(side: Side, history: GameHistory<GameState>, now: ServerTime): void {
     if (foundationCount(history.state) !== foundationCount(side.history.state)) {
-      side.foundationCountSince = now;
+      side.foundationCountSince = now + side.penaltyMs;
     }
     side.history = history;
+    this.#lastActionAt = now;
   }
 
   #reject(side: Side, reason: MoveRejectedMessage["reason"]) {
@@ -252,8 +307,8 @@ export class Match {
 }
 
 /** The player's own game, as they may see it. */
-function current({ history }: Side) {
-  return { state: toVisibleState(history.state), undoCount: history.past.length };
+function current({ history, penaltyMs }: Side) {
+  return { state: toVisibleState(history.state), undoCount: history.past.length, penaltyMs };
 }
 
 function standing(side: Side) {
@@ -269,6 +324,7 @@ function finalStanding(side: Side): FinalStanding {
     playerId: side.info.playerId,
     foundationCount,
     foundationCountSince: foundationCount === 0 ? null : foundationCountSince,
+    penaltyMs: side.penaltyMs,
     moveCount: side.history.state.moveCount,
   };
 }

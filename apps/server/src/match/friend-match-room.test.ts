@@ -1,4 +1,4 @@
-import { type GameState, toBoardShape } from "@solitaire-clash/shared";
+import { type GameState, MATCH_RULES, toBoardShape } from "@solitaire-clash/shared";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import {
   createClient,
@@ -101,7 +101,7 @@ test("after a rejected move, the moves already on their way do nothing", async (
   anna.send("move", { seq: 3, move: { type: "draw" } });
   await anna.sync();
   expect(anna.all("moveRejected")).toEqual([
-    { seq: 1, reason: "noCard", state: view, undoCount: 1 },
+    { seq: 1, reason: "noCard", state: view, undoCount: 1, penaltyMs: 0 },
   ]);
   expect(anna.all("moveAccepted").filter(({ seq }) => seq > 0)).toEqual([]);
 
@@ -140,7 +140,7 @@ test("a player reconnects in mid-game and plays on to win", async () => {
   if (transform === undefined) throw new Error("The match was not stored");
   const board = toBoardShape(winningStates(transform)[10] as GameState);
   expect(snapshot.progress).toEqual([
-    { playerId: "guest-ben", connected: true, graceEndsAt: null, board },
+    { playerId: "guest-ben", connected: true, graceEndsAt: null, clearedAt: null, board },
   ]);
 
   await back.playAll(WINNING_MOVES.slice(40));
@@ -392,4 +392,23 @@ test("asking for snapshots does not show the opponent's moves any sooner", async
   anna.send("reconnect", { matchId });
   expect((await anna.wait("reconnect")).progress).toEqual(progress);
   expect(anna.all("opponentProgress")).toEqual([]);
+});
+
+test("with an undo penalty, the match waits until the opponent can no longer be faster", async () => {
+  // Friend matches have no penalty, but they are the only matches there are so far.
+  const rules = vi.spyOn(MATCH_RULES.friend, "undoPenaltyMs", "get");
+  rules.mockReturnValue(400);
+  try {
+    const [anna, ben] = await startMatch(server.port);
+    await anna.play(firstMove);
+    await anna.undo();
+    await anna.playAll(WINNING_MOVES);
+    await vi.waitFor(() => expect(ben.all("opponentProgress").at(-1)?.clearedAt).not.toBeNull());
+    expect(ben.all("matchEnd")).toEqual([]);
+    const end = await ben.wait("matchEnd");
+    expect(end).toMatchObject({ winnerId: "guest-anna", reason: "cleared" });
+    expect(end.endedAt).toBe(ben.all("opponentProgress").at(-1)?.clearedAt);
+  } finally {
+    rules.mockRestore();
+  }
 });

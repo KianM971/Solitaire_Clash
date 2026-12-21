@@ -148,6 +148,7 @@ describe("fake server: moves", () => {
       reason: "stockNotEmpty",
       state: found.state,
       undoCount: 0,
+      penaltyMs: 0,
     });
   });
 
@@ -179,6 +180,7 @@ describe("fake server: moves", () => {
       reason: "doesNotFit",
       state: found.state,
       undoCount: 0,
+      penaltyMs: 0,
     });
     client.move(0, { type: "draw" });
     expect(client.last("moveAccepted")?.seq).toBe(0);
@@ -221,6 +223,7 @@ describe("fake server: opponent", () => {
       const progress = update.payload as ServerMessages["opponentProgress"];
       expect(Object.keys(progress).sort()).toEqual([
         "board",
+        "clearedAt",
         "connected",
         "graceEndsAt",
         "playerId",

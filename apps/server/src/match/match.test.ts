@@ -1,4 +1,4 @@
-import { createDeal, type PlayerInfo } from "@solitaire-clash/shared";
+import { createDeal, type MatchMode, type PlayerInfo } from "@solitaire-clash/shared";
 import { expect, test } from "vitest";
 import { Match } from "./match.ts";
 import { TEST_SEED, WINNING_MOVES } from "./test-helpers.ts";
@@ -10,10 +10,10 @@ function player(playerId: string): PlayerInfo {
   return { playerId, displayName: playerId, rating: null, title: null, isGhost: false };
 }
 
-function createMatch(endsAt: number | null = END): Match {
+function createMatch(endsAt: number | null = END, mode: MatchMode = "friend"): Match {
   return new Match({
     matchId: "match",
-    mode: "friend",
+    mode,
     players: [player("anna"), player("ben")],
     deck: createDeal(TEST_SEED),
     startsAt: START,
@@ -86,7 +86,7 @@ test("a refused move gets the reason and the real state", () => {
   for (const [move, reason] of reasons) {
     expect(match.play("anna", { seq: 0, move }, START)).toEqual({
       type: "rejected",
-      message: { seq: 0, reason, state, undoCount: 0 },
+      message: { seq: 0, reason, state, undoCount: 0, penaltyMs: 0 },
     });
   }
 });
@@ -95,7 +95,7 @@ test("on time-out the most foundation cards win", () => {
   const match = createMatch();
   playUntil(match, "anna", movesFor(2), START);
   playUntil(match, "ben", movesFor(3), START + 50);
-  match.timeOut();
+  match.settle(END);
   expect(match.result).toMatchObject({ winnerId: "ben", reason: "timeout" });
 });
 
@@ -106,7 +106,7 @@ test("on time-out with equal cards, whoever reached that count first wins", () =
   // A later move that leaves the foundations alone does not count.
   match.play("ben", { seq: movesFor(1), move: { type: "draw" } }, START + 30);
   expect(match.moveCount("ben")).toBe(movesFor(1) + 1);
-  match.timeOut();
+  match.settle(END);
   expect(match.result).toMatchObject({ winnerId: "ben", reason: "timeout" });
 });
 
@@ -114,7 +114,7 @@ test("on time-out an exact tie is a draw", () => {
   const match = createMatch();
   playUntil(match, "anna", movesFor(3), START + 20);
   playUntil(match, "ben", movesFor(3), START + 20);
-  match.timeOut();
+  match.settle(END);
   expect(match.result).toMatchObject({ winnerId: null, reason: "timeout" });
 });
 
@@ -138,14 +138,14 @@ test("a snapshot shows the own game and only the shape of the opponent's", () =>
   expect(Object.keys(snapshot).sort()).toEqual(
     [
       ...["endsAt", "matchId", "mode", "opponents", "progress", "result", "rules", "startsAt"],
-      ...["state", "undoCount", "you"],
+      ...["penaltyMs", "state", "undoCount", "you"],
     ].sort(),
   );
   expect(snapshot.you.playerId).toBe("anna");
   expect(snapshot.opponents).toEqual([player("ben")]);
   expect(snapshot.state.moveCount).toBe(0);
   expect(snapshot.progress).toMatchObject([
-    { playerId: "ben", connected: false, graceEndsAt: START + 30 },
+    { playerId: "ben", connected: false, graceEndsAt: START + 30, clearedAt: null },
   ]);
   match.reconnected("ben");
   expect(match.progress("ben")).toMatchObject({ connected: true, graceEndsAt: null });
@@ -196,7 +196,7 @@ test("undoing a foundation card counts for the time-out", () => {
   expect(match.undo("anna", { seq }, START + 30).type).toBe("accepted");
   const again = { seq: seq + 1, move: WINNING_MOVES[seq - 1] };
   expect(match.play("anna", again, START + 40).type).toBe("accepted");
-  match.timeOut();
+  match.settle(END);
   expect(match.endMessage()).toEqual({
     matchId: "match",
     winnerId: "ben",
@@ -208,9 +208,16 @@ test("undoing a foundation card counts for the time-out", () => {
         playerId: "anna",
         foundationCount: 1,
         foundationCountSince: START + 40,
+        penaltyMs: 0,
         moveCount: seq + 2,
       },
-      { playerId: "ben", foundationCount: 1, foundationCountSince: START + 20, moveCount: seq },
+      {
+        playerId: "ben",
+        foundationCount: 1,
+        foundationCountSince: START + 20,
+        penaltyMs: 0,
+        moveCount: seq,
+      },
     ],
     rating: null,
   });
@@ -232,4 +239,112 @@ test("an aborted match has no winner", () => {
   playUntil(match, "ben", movesFor(3), START);
   match.abort(START + 9);
   expect(match.snapshot("anna").result).toMatchObject({ winnerId: null, reason: "aborted" });
+});
+
+/** Undoes the last move and plays it again, `times` times. */
+function wasteUndos(match: Match, playerId: string, times: number, now: number): void {
+  for (let count = 0; count < times; count++) {
+    const seq = match.moveCount(playerId);
+    const move = WINNING_MOVES[0];
+    expect(match.play(playerId, { seq, move }, now).type).toBe("accepted");
+    expect(match.undo(playerId, { seq: seq + 1 }, now).type).toBe("accepted");
+  }
+}
+
+/** Plays the winning line from the deal, whatever the player's number is by now. */
+function clear(match: Match, playerId: string, now: number): void {
+  for (const move of WINNING_MOVES) {
+    const played = match.play(playerId, { seq: match.moveCount(playerId), move }, now);
+    expect(played.type).toBe("accepted");
+  }
+}
+
+test("in Ranked an undo costs two seconds, in a friend match nothing", () => {
+  const ranked = createMatch(null, "ranked");
+  wasteUndos(ranked, "anna", 3, START);
+  expect(ranked.snapshot("anna").penaltyMs).toBe(6_000);
+  expect(ranked.snapshot("ben").penaltyMs).toBe(0);
+  const friend = createMatch(null);
+  wasteUndos(friend, "anna", 3, START);
+  expect(friend.snapshot("anna").penaltyMs).toBe(0);
+});
+
+test("without a time limit, the opponent gets the penalty time to be faster", () => {
+  const match = createMatch(null, "ranked");
+  wasteUndos(match, "anna", 2, START);
+  clear(match, "anna", 10_000);
+  // Cleared at 10 s, plus 4 s for two undos.
+  expect(match.result).toBeNull();
+  expect(match.progress("anna").clearedAt).toBe(14_000);
+  expect(match.decidesAt()).toBe(14_000);
+  const seq = match.moveCount("anna");
+  expect(match.undo("anna", { seq }, 10_001)).toMatchObject({ message: { reason: "finished" } });
+
+  clear(match, "ben", 13_999);
+  expect(match.endMessage()).toMatchObject({
+    winnerId: "ben",
+    reason: "cleared",
+    endedAt: 13_999,
+    standings: [
+      { playerId: "anna", foundationCountSince: 14_000, penaltyMs: 4_000 },
+      { playerId: "ben", foundationCountSince: 13_999, penaltyMs: 0 },
+    ],
+  });
+});
+
+test("the player who cleared first wins once the opponent can no longer be faster", () => {
+  const match = createMatch(null, "ranked");
+  wasteUndos(match, "anna", 2, START);
+  clear(match, "anna", 10_000);
+  match.settle(13_999);
+  expect(match.result).toBeNull();
+  // Too late, even though the timer has not fired yet.
+  const refused = { type: "rejected", message: { reason: "matchNotRunning" } };
+  expect(match.play("ben", { seq: 0, move: WINNING_MOVES[0] }, 14_000)).toMatchObject(refused);
+  expect(match.result).toMatchObject({ winnerId: "anna", reason: "cleared", endedAt: 14_000 });
+});
+
+test("the opponent's own undos shorten the time they have left", () => {
+  const match = createMatch(null, "ranked");
+  wasteUndos(match, "anna", 3, START);
+  wasteUndos(match, "ben", 1, START);
+  clear(match, "anna", 10_000);
+  expect(match.decidesAt()).toBe(14_000);
+  wasteUndos(match, "ben", 1, 11_000);
+  expect(match.decidesAt()).toBe(12_000);
+  const move = WINNING_MOVES[0];
+  match.play("ben", { seq: match.moveCount("ben"), move }, 11_500);
+  match.undo("ben", { seq: match.moveCount("ben") }, 11_500);
+  // The last undo used up more than was left, so the match ends with it.
+  expect(match.result).toMatchObject({ winnerId: "anna", endedAt: 11_500 });
+});
+
+test("clearing first with fewer undos wins at once", () => {
+  const match = createMatch(null, "ranked");
+  wasteUndos(match, "anna", 1, START);
+  wasteUndos(match, "ben", 1, START);
+  clear(match, "anna", 10_000);
+  expect(match.result).toMatchObject({ winnerId: "anna", reason: "cleared", endedAt: 10_000 });
+});
+
+test("a player who has cleared the deal can leave without losing", () => {
+  const match = createMatch(null, "ranked");
+  wasteUndos(match, "anna", 2, START);
+  clear(match, "anna", 10_000);
+  match.forfeit("anna", "quit", 10_500);
+  expect(match.result).toBeNull();
+  match.settle(14_000);
+  expect(match.result).toMatchObject({ winnerId: "anna", reason: "cleared", forfeit: null });
+});
+
+test("with a time limit, undos cut the player's own time and not the opponent's", () => {
+  const match = createMatch(END, "ranked");
+  wasteUndos(match, "anna", 2, START);
+  const play = (playerId: string, now: number) =>
+    match.play(playerId, { seq: match.moveCount(playerId), move: WINNING_MOVES[0] }, now);
+  expect(play("anna", END - 4_000)).toMatchObject({ message: { reason: "finished" } });
+  expect(match.result).toBeNull();
+  expect(play("ben", END - 1).type).toBe("accepted");
+  match.settle(END);
+  expect(match.result).toMatchObject({ reason: "timeout", endedAt: END });
 });

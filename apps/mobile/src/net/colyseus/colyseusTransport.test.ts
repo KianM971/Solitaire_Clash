@@ -53,10 +53,17 @@ function snapshot(matchId = "match-1"): MatchSnapshot {
     opponents: [player("friend")],
     rules: MATCH_RULES.friend,
     progress: [
-      { playerId: "friend", board: toBoardShape(game), connected: true, graceEndsAt: null },
+      {
+        playerId: "friend",
+        board: toBoardShape(game),
+        connected: true,
+        graceEndsAt: null,
+        clearedAt: null,
+      },
     ],
     state: toVisibleState(game),
     undoCount: 0,
+    penaltyMs: 0,
     startsAt: 0,
     endsAt: null,
     result: null,

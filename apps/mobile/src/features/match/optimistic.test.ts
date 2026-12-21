@@ -119,6 +119,7 @@ describe("optimistic moves", () => {
       reason: "doesNotFit",
       state: deal.view,
       undoCount: 0,
+      penaltyMs: 0,
     });
     expect(step.outcome).toBe("rolledBack");
     expect(step.state).toEqual(fromServerState(deal.view));
@@ -131,6 +132,7 @@ describe("optimistic moves", () => {
       reason: "doesNotFit",
       state: deal.view,
       undoCount: 0,
+      penaltyMs: 0,
     });
     expect(step.outcome).toBe("ignored");
     expect(step.state).toBe(state);

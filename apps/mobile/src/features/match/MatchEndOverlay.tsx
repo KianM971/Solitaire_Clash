@@ -62,6 +62,7 @@ const styles = StyleSheet.create({
   win: { color: "#1f8a4c" },
   loss: { color: "#c62828" },
   draw: { color: "#555" },
+  aborted: { color: "#555" },
   reason: { fontSize: 15, color: "#333", textAlign: "center" },
   rating: { fontSize: 15, fontWeight: "600", color: "#1b1b1b" },
   button: {

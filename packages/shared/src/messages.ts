@@ -11,15 +11,21 @@ export type MatchMode = QueueMode | "friend";
 export interface MatchRules {
   readonly rated: boolean;
   readonly undo: boolean;
+  /**
+   * How far each undo moves the player's own clock ahead. A player's clock is the server time plus
+   * their `penaltyMs`. It counts for everything: when they cleared the deal, when they reached a
+   * number of foundation cards, and when their time is up. The opponent's clock does not change.
+   */
+  readonly undoPenaltyMs: number;
   readonly powerUps: boolean;
 }
 
 export const MATCH_RULES: Readonly<Record<MatchMode, MatchRules>> = {
-  ranked: { rated: true, undo: true, powerUps: false },
-  bestOf3: { rated: true, undo: true, powerUps: false },
-  casual: { rated: false, undo: true, powerUps: false },
-  arcade: { rated: false, undo: true, powerUps: true },
-  friend: { rated: false, undo: true, powerUps: false },
+  ranked: { rated: true, undo: true, powerUps: false, undoPenaltyMs: 2_000 },
+  bestOf3: { rated: true, undo: true, powerUps: false, undoPenaltyMs: 2_000 },
+  casual: { rated: false, undo: true, powerUps: false, undoPenaltyMs: 0 },
+  arcade: { rated: false, undo: true, powerUps: true, undoPenaltyMs: 0 },
+  friend: { rated: false, undo: true, powerUps: false, undoPenaltyMs: 0 },
 };
 
 /**
@@ -53,6 +59,11 @@ export interface OpponentProgress {
   readonly connected: boolean;
   /** When the opponent loses if they do not come back. Null while they are connected. */
   readonly graceEndsAt: ServerTime | null;
+  /**
+   * When the opponent cleared the deal, on the opponent's clock. Null if they have not. The match
+   * goes on while the player can still be faster: until their own clock gets to this time.
+   */
+  readonly clearedAt: ServerTime | null;
 }
 
 /** Everything the client needs to show a match, at the start or after a reconnect. */
@@ -66,9 +77,11 @@ export interface MatchSnapshot {
   readonly state: VisibleState;
   /** How many times the player can undo from here, also without knowing the earlier states. */
   readonly undoCount: number;
+  /** The total for the player's undos so far. See `MatchRules.undoPenaltyMs`. */
+  readonly penaltyMs: number;
   /** Moves are accepted from this time on. */
   readonly startsAt: ServerTime;
-  /** Null if the mode has no time limit. */
+  /** When a player's own clock runs out. Null if the mode has no time limit. */
   readonly endsAt: ServerTime | null;
   /** Null while the match is not over. */
   readonly result: MatchEndMessage | null;
@@ -110,23 +123,37 @@ export interface UndoAcceptedMessage {
   /** The state right after the undo. Only needed if the client did not keep the earlier state. */
   readonly state: VisibleState;
   readonly undoCount: number;
+  /** The total for the player's undos so far. See `MatchRules.undoPenaltyMs`. */
+  readonly penaltyMs: number;
 }
 
 /** The answer to a `move` or `undo` that is not allowed. */
 export interface MoveRejectedMessage {
   readonly seq: number;
-  readonly reason: MoveRejection | "matchNotRunning" | "nothingToUndo" | "undoNotAllowed";
+  readonly reason:
+    | MoveRejection
+    | "matchNotRunning"
+    /** This player has cleared the deal or used up their time, but the opponent plays on. */
+    | "finished"
+    | "nothingToUndo"
+    | "undoNotAllowed";
   /** The real state. Replace the local one with it and drop any moves not yet confirmed. */
   readonly state: VisibleState;
   readonly undoCount: number;
+  /** The total for the player's undos so far. See `MatchRules.undoPenaltyMs`. */
+  readonly penaltyMs: number;
 }
 
 /** How a player did, for the result screen. */
 export interface FinalStanding {
   readonly playerId: string;
   readonly foundationCount: number;
-  /** When the player reached that count, which decides a time-out with equal counts. Null for 0. */
+  /**
+   * When the player reached that count, on their own clock, so penalties are included. The earlier
+   * one wins if both have the same count. Null for 0 cards.
+   */
   readonly foundationCountSince: ServerTime | null;
+  readonly penaltyMs: number;
   /** Accepted moves and undos. */
   readonly moveCount: number;
 }

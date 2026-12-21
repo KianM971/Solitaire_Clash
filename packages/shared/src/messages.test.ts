@@ -46,11 +46,12 @@ test("messages to the client carry only the visible state or the board shape", (
   expectTypeOf<GameState>().not.toExtend<VisibleState>();
 });
 
-test("undo is allowed in every mode, power-ups only in Arcade", () => {
+test("undo is allowed in every mode but costs time in Ranked, power-ups are only in Arcade", () => {
   for (const [mode, rules] of Object.entries(shared.MATCH_RULES)) {
     expect(rules.undo).toBe(true);
     expect(rules.powerUps).toBe(mode === "arcade");
     expect(rules.rated && rules.powerUps).toBe(false);
+    expect(rules.undoPenaltyMs).toBe(rules.rated ? 2_000 : 0);
   }
 });
 

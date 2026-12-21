@@ -113,6 +113,7 @@ function checkMessages(player: TestPlayer, states: readonly GameState[]): void {
       case "opponentProgress":
         expect(Object.keys(message).sort()).toEqual([
           "board",
+          "clearedAt",
           "connected",
           "graceEndsAt",
           "playerId",

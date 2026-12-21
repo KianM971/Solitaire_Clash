@@ -221,12 +221,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       this.#match = match;
 
       clearTimeout(this.#deadline);
-      if (endsAt !== null) {
-        this.#setDeadline(endsAt - Date.now(), () => {
-          match.timeOut();
-          this.#finishIfDecided();
-        });
-      }
+      this.#scheduleDecision();
       this.#record(() =>
         services.store.matchStarted({
           matchId: match.matchId,
@@ -282,9 +277,26 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
         const { playerId } = player.info;
         const record = { matchId, playerId, seq: result.message.seq, move, playedAt: now };
         this.#record(() => services.store.moveAccepted(record));
-        this.#publishSoon(player);
+        // Once a player has cleared the deal, the opponent must know at once how long is left.
+        if (this.#match.progress(playerId).clearedAt === null) this.#publishSoon(player);
+        else if (this.#match.result === null && this.#match.publishBoard(playerId)) {
+          this.#sendProgress(player);
+        }
+        this.#scheduleDecision();
       }
       this.#finishIfDecided();
+    }
+
+    /** Sets the deadline for the moment when the match is decided without another move. */
+    #scheduleDecision(): void {
+      const match = this.#match;
+      const decidesAt = match?.decidesAt() ?? null;
+      if (match === null || match.result !== null || decidesAt === null) return;
+      this.#setDeadline(Math.max(decidesAt - Date.now(), 0), () => {
+        match.settle(Date.now());
+        this.#finishIfDecided();
+        this.#scheduleDecision(); // The timer can fire a little early.
+      });
     }
 
     /** Collects a player's moves for a moment, so the opponent cannot tell them apart. */

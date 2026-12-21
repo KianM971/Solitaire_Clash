@@ -341,6 +341,7 @@ export class FakeMatchServer {
       reason,
       state: toVisibleState(human.state),
       undoCount: 0,
+      penaltyMs: 0,
     });
   }
 
@@ -446,6 +447,7 @@ export class FakeMatchServer {
       progress: [progressOf(bot)],
       state: toVisibleState(human.state),
       undoCount: 0,
+      penaltyMs: 0,
       startsAt: this.startsAt,
       endsAt: this.endsAt,
       result: this.ending,
@@ -482,8 +484,15 @@ export class FakeMatchServer {
   }
 }
 
-function progressOf({ info, state, connected, graceEndsAt }: PlayerRecord): OpponentProgress {
-  return { playerId: info.playerId, board: toBoardShape(state), connected, graceEndsAt };
+function progressOf(player: PlayerRecord): OpponentProgress {
+  const { info, state, connected, graceEndsAt, standing } = player;
+  return {
+    playerId: info.playerId,
+    board: toBoardShape(state),
+    connected,
+    graceEndsAt,
+    clearedAt: isCleared(state) ? standing.foundationCountSince : null,
+  };
 }
 
 function standingOf({ info, state, standing }: PlayerRecord): FinalStanding {
@@ -492,6 +501,7 @@ function standingOf({ info, state, standing }: PlayerRecord): FinalStanding {
     playerId: info.playerId,
     foundationCount,
     foundationCountSince: foundationCount === 0 ? null : foundationCountSince,
+    penaltyMs: 0,
     moveCount: state.moveCount,
   };
 }
