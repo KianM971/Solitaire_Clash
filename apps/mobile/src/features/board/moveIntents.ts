@@ -51,6 +51,7 @@ export function isLegal(view: VisibleState, move: Move): boolean {
 /**
  * The move a tap on a card makes: onto a foundation if possible, otherwise onto a tableau column.
  * Columns with cards win over empty ones, then the nearest column to the right, wrapping around.
+ * From the waste or a foundation that is the leftmost column that fits.
  * Moving a whole column into another empty column changes nothing, so a tap never does that.
  */
 export function tapMove(view: VisibleState, source: CardSource): Move | null {
@@ -72,6 +73,16 @@ export function tapMove(view: VisibleState, source: CardSource): Move | null {
     if (move !== null && isLegal(view, move)) return move;
   }
   return null;
+}
+
+const DOUBLE_TAP_MS = 350;
+
+/**
+ * True if a tap at `now` is the second half of a double tap on a card that a tap already moved at
+ * `movedAt`. Without this check it would send the card straight back, for example off a foundation.
+ */
+export function isDoubleTap(movedAt: number | null, now: number): boolean {
+  return movedAt !== null && now - movedAt < DOUBLE_TAP_MS;
 }
 
 /** A tap on the stock draws, or turns the waste over once the stock is empty. */

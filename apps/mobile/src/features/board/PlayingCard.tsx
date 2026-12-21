@@ -20,6 +20,7 @@ import Animated, {
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { CardBack, CardFront } from "./CardFaces";
 import { cardName } from "./cardFace";
+import { isDoubleTap } from "./moveIntents";
 import type { CardSource } from "./placements";
 import type { Entrance } from "./transitions";
 
@@ -174,11 +175,16 @@ function PlayingCardView(props: PlayingCardProps) {
     );
   };
 
+  // The view stays with its card from pile to pile, so it can tell a double tap on that card.
+  const tapMovedAt = useRef<number | null>(null);
   const tap = useTapGesture({
     enabled: source !== null,
     runOnJS: true,
     onActivate: () => {
-      if (source !== null && !onTap(source)) shakeNo();
+      const now = Date.now();
+      if (source === null || isDoubleTap(tapMovedAt.current, now)) return;
+      if (onTap(source)) tapMovedAt.current = now;
+      else shakeNo();
     },
   });
 
