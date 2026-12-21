@@ -4,8 +4,9 @@ import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { preloadSounds } from "../../lib/sound";
+import { Button } from "../../ui/Button";
+import { colors, radius } from "../../ui/theme";
 import { Board } from "../board/Board";
-import { colors } from "../board/theme";
 import { elapsedMs, type SinglePlayerGame } from "./game";
 import { useSinglePlayerGame } from "./useSinglePlayerGame";
 
@@ -64,57 +65,21 @@ export function SinglePlayerScreen() {
             <Text style={styles.winDetail}>
               {formatTime(elapsedMs(game, Date.now()))} · {view.moveCount} moves
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={controls.newGame}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.primaryLabel}>New game</Text>
-            </Pressable>
+            <Button label="New game" kind="primary" onPress={controls.newGame} />
           </Animated.View>
         )}
       </View>
 
       <View style={styles.toolbar}>
-        <ToolbarButton label="New" onPress={confirmNewGame} />
+        <Button label="New" onPress={confirmNewGame} />
         <View style={styles.toolbarMiddle}>
           {controls.canAutoComplete && (
-            <ToolbarButton label="Auto-complete" onPress={controls.autoComplete} highlight />
+            <Button label="Auto-complete" kind="primary" onPress={controls.autoComplete} />
           )}
         </View>
-        <ToolbarButton label="Undo" onPress={controls.undo} disabled={!controls.canUndo} />
+        <Button label="Undo" onPress={controls.undo} disabled={!controls.canUndo} />
       </View>
     </View>
-  );
-}
-
-function ToolbarButton({
-  label,
-  onPress,
-  disabled = false,
-  highlight = false,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  highlight?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      hitSlop={8}
-      style={({ pressed }) => [
-        styles.toolbarButton,
-        highlight && styles.highlight,
-        pressed && styles.pressed,
-        disabled && styles.disabled,
-      ]}
-    >
-      <Text style={[styles.toolbarLabel, highlight && styles.highlightLabel]}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -152,7 +117,7 @@ function formatTime(ms: number): string {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.table,
+    backgroundColor: colors.background,
   },
   header: {
     height: 40,
@@ -184,37 +149,11 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 10,
     gap: 10,
-    backgroundColor: colors.tableDark,
+    backgroundColor: colors.surface,
   },
   toolbarMiddle: {
     flex: 1,
     alignItems: "center",
-  },
-  toolbarButton: {
-    minWidth: 76,
-    minHeight: 48,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.button,
-  },
-  toolbarLabel: {
-    color: colors.text,
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  highlight: {
-    backgroundColor: colors.accent,
-  },
-  highlightLabel: {
-    color: colors.black,
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  disabled: {
-    opacity: 0.35,
   },
   winPanel: {
     position: "absolute",
@@ -222,14 +161,16 @@ const styles = StyleSheet.create({
     right: 24,
     bottom: 24,
     padding: 20,
-    borderRadius: 18,
+    borderRadius: radius.large,
     alignItems: "center",
     gap: 8,
-    backgroundColor: "rgba(0,0,0,0.72)",
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     zIndex: 5000,
   },
   winTitle: {
-    color: colors.accent,
+    color: colors.positive,
     fontSize: 28,
     fontWeight: "800",
   },
@@ -237,19 +178,5 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 16,
     fontVariant: ["tabular-nums"],
-  },
-  primaryButton: {
-    marginTop: 8,
-    minHeight: 50,
-    paddingHorizontal: 32,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.accent,
-  },
-  primaryLabel: {
-    color: colors.black,
-    fontSize: 18,
-    fontWeight: "700",
   },
 });

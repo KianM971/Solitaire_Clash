@@ -6,10 +6,12 @@
  */
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Share, StyleSheet, Text, View } from "react-native";
 import { createInviteApi } from "../../net/connect.ts";
 import { type Invite, InviteError } from "../../net/invite/inviteApi.ts";
 import { isInviteCode } from "../../net/invite/inviteLink.ts";
+import { Button } from "../../ui/Button.tsx";
+import { colors, radius } from "../../ui/theme.ts";
 import { MatchScreenFrame, MatchView } from "./MatchScreen.tsx";
 import { type FriendOpening, useFriendSession } from "./useFriendSession.ts";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
@@ -88,19 +90,15 @@ function Waiting({ text, invite }: { text: string; invite: Invite | null }) {
           <Text style={styles.code} selectable accessibilityLabel={`Invite code ${invite.code}`}>
             {invite.code}
           </Text>
-          <Pressable style={styles.button} onPress={share} accessibilityRole="button">
-            <Text style={styles.buttonText}>Share invite</Text>
-          </Pressable>
+          <Button label="Share invite" kind="primary" onPress={share} />
           {shareFailed && (
             <Text style={styles.hint}>Couldn't open sharing. Send the code instead.</Text>
           )}
         </View>
       )}
-      <ActivityIndicator color="#fff" />
+      <ActivityIndicator color={colors.accent} />
       <Text style={styles.text}>{text}</Text>
-      <Pressable onPress={() => goHome(router)} accessibilityRole="button" hitSlop={12}>
-        <Text style={styles.link}>Cancel</Text>
-      </Pressable>
+      <Button label="Cancel" kind="plain" onPress={() => goHome(router)} />
     </View>
   );
 }
@@ -110,9 +108,7 @@ function Problem({ message }: { message: string }) {
   return (
     <View style={styles.center} accessibilityLiveRegion="polite">
       <Text style={styles.text}>{message}</Text>
-      <Pressable onPress={() => goHome(router)} accessibilityRole="button" hitSlop={12}>
-        <Text style={styles.link}>Close</Text>
-      </Pressable>
+      <Button label="Close" onPress={() => goHome(router)} />
     </View>
   );
 }
@@ -125,8 +121,8 @@ function goHome(router: ReturnType<typeof useRouter>) {
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14, padding: 24 },
   inviteCard: {
-    backgroundColor: "rgba(0,0,0,0.25)",
-    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderRadius: radius.large,
     padding: 20,
     alignItems: "center",
     gap: 8,
@@ -134,17 +130,8 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 360,
   },
-  label: { color: "#c9e3d2", fontSize: 12, fontWeight: "700", letterSpacing: 1 },
-  code: { color: "#fff", fontSize: 32, fontWeight: "800", letterSpacing: 4 },
-  button: {
-    marginTop: 8,
-    backgroundColor: "#fff",
-    paddingVertical: 12,
-    paddingHorizontal: 28,
-    borderRadius: 24,
-  },
-  buttonText: { color: "#1f6b45", fontWeight: "700", fontSize: 16 },
-  text: { color: "#fff", fontSize: 16, textAlign: "center" },
-  hint: { color: "#f5c542", fontSize: 13, textAlign: "center" },
-  link: { color: "#fff", fontSize: 15, fontWeight: "600" },
+  label: { color: colors.textDim, fontSize: 12, fontWeight: "700", letterSpacing: 1 },
+  code: { color: colors.text, fontSize: 32, fontWeight: "800", letterSpacing: 4 },
+  text: { color: colors.text, fontSize: 16, textAlign: "center" },
+  hint: { color: colors.warning, fontSize: 13, textAlign: "center" },
 });

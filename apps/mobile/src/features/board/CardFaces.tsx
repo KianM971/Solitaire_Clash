@@ -1,8 +1,8 @@
 import { type Card, isRed } from "@solitaire-clash/shared";
 import { memo } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { colors } from "../../ui/theme";
 import { rankLabel, suitSymbol } from "./cardFace";
-import { colors } from "./theme";
 
 interface FaceProps {
   readonly width: number;
@@ -11,7 +11,7 @@ interface FaceProps {
 
 /** The face of a card, drawn with plain views and text. */
 export const CardFront = memo(function CardFront({ card, width }: FaceProps & { card: Card }) {
-  const color = isRed(card.suit) ? colors.red : colors.black;
+  const color = isRed(card.suit) ? colors.suitRed : colors.suitBlack;
   const corner = Math.round(width * 0.34);
   return (
     <View style={[StyleSheet.absoluteFill, styles.front, { borderRadius: width * 0.09 }]}>

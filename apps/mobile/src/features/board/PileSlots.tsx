@@ -1,6 +1,7 @@
 import { SUITS } from "@solitaire-clash/shared";
 import { memo } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { colors } from "../../ui/theme";
 import { suitSymbol } from "./cardFace";
 import {
   type BoardLayout,
@@ -10,7 +11,6 @@ import {
   stockRect,
   wasteRect,
 } from "./layout";
-import { colors } from "./theme";
 
 /** The empty pile outlines under the cards. Purely decorative: touches go to the cards. */
 export const PileSlots = memo(function PileSlots({
