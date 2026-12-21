@@ -69,23 +69,21 @@ export function MatchView({ session }: { session: MatchSession }) {
   useEffect(() => preloadSounds(), []);
 
   const goHome = () => (router.canGoBack() ? router.back() : router.replace("/"));
-  const confirmLeave = () => {
-    if (phase === "ended") {
-      goHome();
-      return;
-    }
-    Alert.alert("Leave the match?", "Leaving a running match counts as a loss.", [
-      { text: "Stay", style: "cancel" },
-      {
-        text: "Leave",
-        style: "destructive",
-        onPress: () => {
-          session.client.leave();
-          goHome();
-        },
-      },
-    ]);
+  const leave = () => {
+    session.client.leave();
+    goHome();
   };
+  // Resigning keeps the connection, so the result screen follows.
+  const confirmResign = () =>
+    Alert.alert("Resign?", "You lose this match.", [
+      { text: "Play on", style: "cancel" },
+      { text: "Resign", style: "destructive", onPress: () => session.client.resign() },
+    ]);
+  const confirmLeave = (message: string) =>
+    Alert.alert("Leave the match?", message, [
+      { text: "Stay", style: "cancel" },
+      { text: "Leave", style: "destructive", onPress: leave },
+    ]);
 
   if (phase === "searching" || phase === "idle" || info === null || game === null) {
     if (connection === "closed" && failure !== null) {
@@ -100,15 +98,12 @@ export function MatchView({ session }: { session: MatchSession }) {
     );
   }
 
-  const playable =
-    phase === "playing" &&
-    connection === "connected" &&
-    !restoring &&
-    !finished &&
-    !isCleared(game.history.state) &&
-    now >= info.startsAt;
-  const { undo, undoPenaltyMs } = info.rules;
   const view = game.history.state;
+  /** This player's game is over, but the opponent may still be playing. */
+  const done = finished || isCleared(view);
+  const online = connection === "connected" && !restoring;
+  const playable = phase === "playing" && online && !done && now >= info.startsAt;
+  const { undo, undoPenaltyMs } = info.rules;
   const play = (move: Move, alternatives: readonly Move[]) => {
     const played = session.client.play(move, alternatives);
     // Clearing the deal is not a win yet: the result screen plays that sound.
@@ -124,9 +119,21 @@ export function MatchView({ session }: { session: MatchSession }) {
       <ReconnectBanner session={session} />
       <PlayOnBanner session={session} />
       <View style={styles.header}>
-        <Pressable onPress={confirmLeave} accessibilityRole="button" hitSlop={12}>
-          <Text style={styles.leave}>{phase === "ended" ? "Close" : "Leave"}</Text>
-        </Pressable>
+        {phase === "ended" ? (
+          <HeaderButton label="Close" onPress={goHome} />
+        ) : done ? (
+          <HeaderButton
+            label="Leave"
+            onPress={() => confirmLeave("Your game is over, so your result stands.")}
+          />
+        ) : online ? (
+          <HeaderButton label="Resign" onPress={confirmResign} />
+        ) : (
+          <HeaderButton
+            label="Leave"
+            onPress={() => confirmLeave("Leaving a running match counts as a loss.")}
+          />
+        )}
         <Text style={styles.mode}>{info.mode.toUpperCase()}</Text>
         <MatchClock session={session} />
       </View>
@@ -157,6 +164,14 @@ export function MatchView({ session }: { session: MatchSession }) {
       <RejectionNotice session={session} />
       <MatchEndOverlay session={session} onDone={goHome} />
     </View>
+  );
+}
+
+function HeaderButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" hitSlop={12}>
+      <Text style={styles.leave}>{label}</Text>
+    </Pressable>
   );
 }
 

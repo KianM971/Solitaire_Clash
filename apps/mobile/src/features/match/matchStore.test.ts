@@ -289,6 +289,22 @@ describe("match client", () => {
     expect(match.state().phase).toBe("ended");
   });
 
+  it("resigns: the server answers with the result and the connection stays", () => {
+    const match = setup();
+    expect(match.client.resign()).toBe(false);
+    match.start();
+    expect(match.client.resign()).toBe(true);
+    vi.advanceTimersByTime(ROUND_TRIP);
+    expect(match.state().outcome).toBe("loss");
+    const you = match.state().info?.you.playerId;
+    expect(match.state().result).toMatchObject({
+      reason: "forfeit",
+      forfeit: { playerId: you, kind: "quit" },
+    });
+    expect(match.state().connection).toBe("connected");
+    expect(match.client.resign()).toBe(false);
+  });
+
   it("closes the connection on leave", () => {
     const match = setup();
     match.start();

@@ -102,6 +102,8 @@ export interface MatchClient {
   play(move: Move, alternatives?: readonly Move[]): MatchPlayResult;
   /** Takes back the last move, if the match's rules allow undo. */
   undo(): MatchUndoResult;
+  /** Gives up: the server answers with `matchEnd`. False if there is nothing to give up. */
+  resign(): boolean;
   /** Server time now, from the clock estimate. */
   serverNow(): ServerTime;
   /** The player's own clock: server time plus their undo penalties. */
@@ -357,6 +359,12 @@ export function createMatchClient(
       set({ game: step.state });
       sendActions(step.send);
       return step.outcome;
+    },
+    resign() {
+      const { phase, connection } = get();
+      if (phase !== "playing" || connection !== "connected") return false;
+      transport.send("resign", {});
+      return true;
     },
     leave() {
       dispose();
