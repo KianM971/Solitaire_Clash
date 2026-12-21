@@ -2,7 +2,14 @@ import { toVisibleState } from "@solitaire-clash/shared";
 import { describe, expect, test } from "vitest";
 import { position } from "../../test/positions";
 import { computeLayout, tableauCardY } from "./layout";
-import { dropMove, dropTargetsAt, moveBetween, stockTapMove, tapMove } from "./moveIntents";
+import {
+  dropMove,
+  dropTargetsAt,
+  isDoubleTap,
+  moveBetween,
+  stockTapMove,
+  tapMove,
+} from "./moveIntents";
 
 const layout = computeLayout(390, 700);
 
@@ -89,6 +96,46 @@ describe("tapMove", () => {
   test("returns null when the card fits nowhere", () => {
     const view = toVisibleState(position({ waste: "5H", columns: ["|9S"] }));
     expect(tapMove(view, { pile: "waste" })).toBeNull();
+  });
+});
+
+describe("tapMove from a foundation", () => {
+  const tapHearts = (foundation: number, columns: string[]) =>
+    tapMove(toVisibleState(position({ foundations: { hearts: foundation }, columns })), {
+      pile: "foundation",
+      suit: "hearts",
+    });
+  const heartsTo = (to: number) => ({ type: "foundationToTableau", suit: "hearts", to });
+
+  test("takes the leftmost column if two fit", () => {
+    expect(tapHearts(6, ["|9D", "", "|7S", "", "|7C"])).toEqual(heartsTo(2));
+  });
+
+  test("does nothing if no column fits, even with an empty one", () => {
+    expect(tapHearts(6, ["|7D", "|8S", ""])).toBeNull();
+  });
+
+  test("sends a king to the leftmost empty column, or nowhere", () => {
+    expect(tapHearts(13, ["|9S", "", ""])).toEqual(heartsTo(1));
+    expect(tapHearts(13, ["|9S", "|9C", "|8S", "|8C", "|7S", "|7C", "|6S"])).toBeNull();
+  });
+
+  test("moves an ace only onto a black two, as the engine allows", () => {
+    expect(tapHearts(1, ["|3S", "", "|2D"])).toBeNull();
+    expect(tapHearts(1, ["|3S", "|2S"])).toEqual(heartsTo(1));
+  });
+
+  test("does nothing on an empty foundation", () => {
+    expect(tapHearts(0, ["|2S", ""])).toBeNull();
+  });
+});
+
+describe("isDoubleTap", () => {
+  test("a second tap counts as a double tap only shortly after a tap moved the card", () => {
+    expect(isDoubleTap(null, 1_000)).toBe(false);
+    expect(isDoubleTap(1_000, 1_150)).toBe(true);
+    expect(isDoubleTap(1_000, 1_349)).toBe(true);
+    expect(isDoubleTap(1_000, 1_350)).toBe(false);
   });
 });
 

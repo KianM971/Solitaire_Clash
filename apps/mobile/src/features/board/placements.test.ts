@@ -65,5 +65,6 @@ describe("computePlacements", () => {
     const top = computePlacements(view, layout).find((p) => p.key === "h5");
     expect(top?.source).toEqual({ pile: "foundation", suit: "hearts" });
     expect(top?.x).toBe(layout.foundationX.hearts);
+    expect(computePlacements(view, layout).find((p) => p.key === "h4")?.source).toBeNull();
   });
 });
