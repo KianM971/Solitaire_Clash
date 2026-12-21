@@ -73,11 +73,16 @@ export function MatchView({ session }: { session: MatchSession }) {
     session.client.leave();
     goHome();
   };
+  const resign = () => {
+    // The connection can drop, or the match can end, while the question is open.
+    if (session.client.resign() || session.client.store.getState().phase === "ended") return;
+    Alert.alert("Couldn't resign", "You are not connected to the match right now.");
+  };
   // Resigning keeps the connection, so the result screen follows.
   const confirmResign = () =>
     Alert.alert("Resign?", "You lose this match.", [
       { text: "Play on", style: "cancel" },
-      { text: "Resign", style: "destructive", onPress: () => session.client.resign() },
+      { text: "Resign", style: "destructive", onPress: resign },
     ]);
   const confirmLeave = (message: string) =>
     Alert.alert("Leave the match?", message, [
