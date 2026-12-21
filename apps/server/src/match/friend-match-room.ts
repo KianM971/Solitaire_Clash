@@ -4,12 +4,13 @@ import {
   createDeal,
   DEAL_TRANSFORMS,
   type DealTransform,
+  type ErrorReason,
   type PlayerInfo,
   type ServerMessages,
 } from "@solitaire-clash/shared";
 import type { MatchConfig } from "./config.ts";
-import { Match } from "./match.ts";
-import type { Deal, MatchServices, PlayerIdentity } from "./services.ts";
+import { Match, type PlayResult, type UndoResult } from "./match.ts";
+import type { Deal, MatchServices, MoveRecord, PlayerIdentity } from "./services.ts";
 
 interface Player {
   readonly sessionId: string;
@@ -17,6 +18,8 @@ interface Player {
   /** The player who created the match and shares the invite. */
   readonly isHost: boolean;
   connected: boolean;
+  /** Runs while this player has moves that the opponent has not been told about. */
+  progressTimer: NodeJS.Timeout | undefined;
 }
 
 /**
@@ -46,7 +49,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       } catch (error) {
         logger.error("Login check failed", error);
       }
-      if (identity === null) throw new ServerError(ErrorCode.AUTH_FAILED, "Not logged in");
+      if (identity === null) throw refusal(ErrorCode.AUTH_FAILED, "unauthorized");
       return identity;
     }
 
@@ -61,6 +64,15 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       this.onMessage("move", (client, payload: unknown) => {
         this.#onMove(client, payload);
       });
+      this.onMessage("undo", (client, payload: unknown) => {
+        this.#onUndo(client, payload);
+      });
+      this.onMessage("resign", (client) => {
+        const player = this.#players.get(client.sessionId);
+        if (player === undefined) return;
+        this.#match?.forfeit(player.info.playerId, "quit", Date.now());
+        this.#finishIfDecided();
+      });
       this.onMessage("clockSync", (client, payload: unknown) => {
         const clientSentAt = field(payload, "clientSentAt");
         if (typeof clientSentAt !== "number" || !Number.isFinite(clientSentAt)) return;
@@ -74,18 +86,20 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       this.onMessage("*", () => {});
 
       this.#inviteEndsAt = Date.now() + config.inviteLifetimeMs;
-      this.#setDeadline(config.inviteLifetimeMs, () => this.#close());
+      this.#setDeadline(config.inviteLifetimeMs, () =>
+        this.#fail("inviteExpired", CloseCode.CONSENTED),
+      );
     }
 
     override onJoin(client: Client): void {
       const identity = client.auth as PlayerIdentity | undefined;
-      if (identity === undefined) throw new ServerError(ErrorCode.AUTH_FAILED, "Not logged in");
+      if (identity === undefined) throw refusal(ErrorCode.AUTH_FAILED, "unauthorized");
       const players = [...this.#players.values()];
       if (this.#match !== null || players.length >= 2) {
-        throw new ServerError(ErrorCode.MATCHMAKE_INVALID_ROOM_ID, "This match is full");
+        throw refusal(ErrorCode.MATCHMAKE_INVALID_ROOM_ID, "matchFull");
       }
       if (players.some(({ info }) => info.playerId === identity.playerId)) {
-        throw new ServerError(ErrorCode.APPLICATION_ERROR, "You are already in this match");
+        throw refusal(ErrorCode.APPLICATION_ERROR, "alreadyInMatch");
       }
       this.#players.set(client.sessionId, {
         sessionId: client.sessionId,
@@ -98,7 +112,9 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
         },
         isHost: players.length === 0,
         connected: true,
+        progressTimer: undefined,
       });
+      if (players.length === 0) this.#sendInvite(client.sessionId);
       void this.#startWhenReady();
     }
 
@@ -106,12 +122,14 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
     override onDrop(client: Client): void {
       const player = this.#players.get(client.sessionId);
       if (player === undefined || this.#closing) return;
-      this.#setConnected(player, false);
       // Sharing the invite usually means leaving the app, so a waiting host gets longer.
       const holdMs =
         this.#match === null && player.isHost
           ? Math.max(this.#inviteEndsAt - Date.now(), 0)
           : config.reconnectGraceMs;
+      player.connected = false;
+      this.#match?.disconnected(player.info.playerId, Date.now() + holdMs);
+      this.#sendProgress(player);
       // Rejects if the player does not come back. Colyseus then calls onLeave by itself.
       this.allowReconnection(client, holdMs / 1000).catch(() => {});
     }
@@ -119,8 +137,11 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
     override onReconnect(client: Client): void {
       const player = this.#players.get(client.sessionId);
       if (player === undefined) return;
-      this.#setConnected(player, true);
+      player.connected = true;
+      this.#match?.reconnected(player.info.playerId);
+      this.#sendProgress(player);
       if (this.#match === null) {
+        if (player.isHost) this.#sendInvite(player.sessionId);
         void this.#startWhenReady();
       } else if (this.#match.moveCount(player.info.playerId) === 0) {
         // `matchFound` may have been lost, and without it the client cannot send `reconnect`.
@@ -133,7 +154,8 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       const player = this.#players.get(client.sessionId);
       if (player === undefined || this.#closing) return;
       if (this.#match !== null) {
-        this.#match.forfeit(player.info.playerId);
+        const kind = player.connected ? "quit" : "disconnect";
+        this.#match.forfeit(player.info.playerId, kind, Date.now());
         this.#finishIfDecided();
         return;
       }
@@ -144,11 +166,14 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
     /** The server is restarting. That is nobody's fault, so the match ends without a result. */
     override onBeforeShutdown(): void {
       this.#closing = true;
+      this.#match?.abort(Date.now());
+      this.#finishIfDecided();
       super.onBeforeShutdown();
     }
 
     override onDispose(): Promise<void> {
       clearTimeout(this.#deadline);
+      for (const player of this.#players.values()) clearTimeout(player.progressTimer);
       return this.#writes;
     }
 
@@ -159,7 +184,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
         this.#deal ??= await services.deals.take();
       } catch (error) {
         logger.error("No deal available", error);
-        this.#close(CloseCode.WITH_ERROR);
+        this.#fail("internal");
         return;
       } finally {
         this.#takingDeal = false;
@@ -196,12 +221,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       this.#match = match;
 
       clearTimeout(this.#deadline);
-      if (endsAt !== null) {
-        this.#setDeadline(endsAt - Date.now(), () => {
-          match.timeOut();
-          this.#finishIfDecided();
-        });
-      }
+      this.#scheduleDecision();
       this.#record(() =>
         services.store.matchStarted({
           matchId: match.matchId,
@@ -221,27 +241,70 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       const match = this.#match;
       if (player === undefined || match === null) return;
 
-      const { playerId } = player.info;
       const now = Date.now();
-      const played = match.play(playerId, payload, now);
-      if (played.type === "rejected") {
-        this.#send(player.sessionId, "moveRejected", played.message);
-      }
+      const played = match.play(player.info.playerId, payload, now);
       if (played.type === "accepted") {
-        const { seq, move, revealed } = played;
-        const record = { matchId: match.matchId, playerId, seq, move, playedAt: now };
+        this.#send(player.sessionId, "moveAccepted", played.message);
+      }
+      this.#afterAction(player, played, played.type === "accepted" ? played.move : null, now);
+    }
+
+    #onUndo(client: Client, payload: unknown): void {
+      const player = this.#players.get(client.sessionId);
+      const match = this.#match;
+      if (player === undefined || match === null) return;
+
+      const now = Date.now();
+      const undone = match.undo(player.info.playerId, payload, now);
+      if (undone.type === "accepted") {
+        this.#send(player.sessionId, "undoAccepted", undone.message);
+      }
+      this.#afterAction(player, undone, { type: "undo" }, now);
+    }
+
+    /** What happens after a move and after an undo. */
+    #afterAction(
+      player: Player,
+      result: PlayResult | UndoResult,
+      move: MoveRecord["move"] | null,
+      now: number,
+    ): void {
+      if (result.type === "rejected") {
+        this.#send(player.sessionId, "moveRejected", result.message);
+      }
+      if (result.type === "accepted" && move !== null && this.#match !== null) {
+        const { matchId } = this.#match;
+        const { playerId } = player.info;
+        const record = { matchId, playerId, seq: result.message.seq, move, playedAt: now };
         this.#record(() => services.store.moveAccepted(record));
-        if (revealed !== null) this.#send(player.sessionId, "cardRevealed", revealed);
-        this.#sendProgress(player);
+        // Once a player has cleared the deal, the opponent must know at once how long is left.
+        if (this.#match.progress(playerId).clearedAt === null) this.#publishSoon(player);
+        else if (this.#match.result === null && this.#match.publishBoard(playerId)) {
+          this.#sendProgress(player);
+        }
+        this.#scheduleDecision();
       }
       this.#finishIfDecided();
     }
 
-    #setConnected(player: Player, connected: boolean): void {
-      player.connected = connected;
-      if (this.#match === null) return;
-      this.#match.setConnected(player.info.playerId, connected);
-      this.#sendProgress(player);
+    /** Sets the deadline for the moment when the match is decided without another move. */
+    #scheduleDecision(): void {
+      const match = this.#match;
+      const decidesAt = match?.decidesAt() ?? null;
+      if (match === null || match.result !== null || decidesAt === null) return;
+      this.#setDeadline(Math.max(decidesAt - Date.now(), 0), () => {
+        match.settle(Date.now());
+        this.#finishIfDecided();
+        this.#scheduleDecision(); // The timer can fire a little early.
+      });
+    }
+
+    /** Collects a player's moves for a moment, so the opponent cannot tell them apart. */
+    #publishSoon(player: Player): void {
+      player.progressTimer ??= setTimeout(() => {
+        player.progressTimer = undefined;
+        if (this.#match?.publishBoard(player.info.playerId)) this.#sendProgress(player);
+      }, config.progressIntervalMs);
     }
 
     /** Ends the match once, as soon as it has a result. */
@@ -249,10 +312,20 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       const match = this.#match;
       if (match === null || match.result === null || this.#resultSent) return;
       this.#resultSent = true;
-      const { winnerId, reason } = match.result;
-      const record = { matchId: match.matchId, winnerId, reason, endedAt: Date.now() };
-      this.#record(() => services.store.matchEnded(record));
-      for (const sessionId of this.#players.keys()) this.#sendMatchEnd(sessionId);
+      const { winnerId, reason, endedAt } = match.result;
+      if (reason !== "aborted") {
+        const record = { matchId: match.matchId, winnerId, reason, endedAt };
+        this.#record(() => services.store.matchEnded(record));
+      }
+      const message = match.endMessage();
+      for (const player of this.#players.values()) {
+        clearTimeout(player.progressTimer);
+        // The match is over, so there is nothing left to hide about how far each player got.
+        if (match.publishBoard(player.info.playerId)) this.#sendProgress(player);
+      }
+      for (const sessionId of this.#players.keys()) {
+        if (message !== null) this.#send(sessionId, "matchEnd", message);
+      }
       // Stay open a little, so a player who is disconnected right now can still see the result.
       this.#setDeadline(config.reconnectGraceMs, () => this.#close());
     }
@@ -261,13 +334,10 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       const player = this.#players.get(sessionId);
       if (player === undefined || this.#match === null) return;
       this.#send(sessionId, type, this.#match.snapshot(player.info.playerId));
-      this.#sendMatchEnd(sessionId);
     }
 
-    #sendMatchEnd(sessionId: string): void {
-      if (this.#match === null || this.#match.result === null) return;
-      const { matchId, result } = this.#match;
-      this.#send(sessionId, "matchEnd", { matchId, ...result, rating: null });
+    #sendInvite(sessionId: string): void {
+      this.#send(sessionId, "inviteCreated", { code: this.roomId, expiresAt: this.#inviteEndsAt });
     }
 
     /** Tells the opponent about this player's progress. */
@@ -300,12 +370,25 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       this.#deadline = setTimeout(onDeadline, delayMs);
     }
 
+    /** Closes the room because of a problem, and tells the players which one. */
+    #fail(reason: ErrorReason, code: number = CloseCode.WITH_ERROR): void {
+      for (const sessionId of this.#players.keys()) {
+        this.#send(sessionId, "error", { reason, fatal: true });
+      }
+      this.#close(code);
+    }
+
     #close(code: number = CloseCode.CONSENTED): void {
       if (this.#closing) return;
       this.#closing = true;
       void this.disconnect(code);
     }
   };
+}
+
+/** Refuses a player who wants to join. The app gets the reason as the error's `message`. */
+function refusal(code: number, reason: ErrorReason): ServerError {
+  return new ServerError(code, reason);
 }
 
 function field(payload: unknown, name: string): unknown {

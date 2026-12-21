@@ -49,7 +49,7 @@ function setup(options: FakeConnectionOptions = {}) {
   const names: (keyof ServerMessages)[] = [
     "matchFound",
     "moveRejected",
-    "cardRevealed",
+    "moveAccepted",
     "opponentProgress",
     "clockSync",
     "powerUpUsed",
@@ -121,22 +121,21 @@ describe("fake server: match start", () => {
 });
 
 describe("fake server: moves", () => {
-  it("sends cardRevealed for a draw", () => {
+  it("answers a draw with the revealed card", () => {
     const client = setup();
     const found = client.startMatch();
     client.move(0, { type: "draw" });
-    const reveal = client.last("cardRevealed");
+    const reveal = client.last("moveAccepted");
     expect(reveal?.seq).toBe(0);
-    expect(reveal?.cards).toHaveLength(revealCount(found.state, { type: "draw" }));
+    expect(reveal?.revealed).toHaveLength(revealCount(found.state, { type: "draw" }));
   });
 
-  it("sends nothing for an accepted move that reveals nothing", () => {
+  it("also answers an accepted move that reveals nothing", () => {
     const deal = dealWithQuietMove();
     const client = setup({ server: { seed: deal.seed } });
     client.startMatch();
-    const before = client.received.length;
     client.move(0, deal.quietMove);
-    expect(client.received.slice(before).filter((entry) => entry.name !== "clockSync")).toEqual([]);
+    expect(client.last("moveAccepted")).toEqual({ seq: 0, revealed: [] });
     expect(client.server.fullStateForTests()?.moveCount).toBe(1);
   });
 
@@ -148,6 +147,8 @@ describe("fake server: moves", () => {
       seq: 0,
       reason: "stockNotEmpty",
       state: found.state,
+      undoCount: 0,
+      penaltyMs: 0,
     });
   });
 
@@ -178,9 +179,11 @@ describe("fake server: moves", () => {
       seq: 0,
       reason: "doesNotFit",
       state: found.state,
+      undoCount: 0,
+      penaltyMs: 0,
     });
     client.move(0, { type: "draw" });
-    expect(client.last("cardRevealed")?.seq).toBe(0);
+    expect(client.last("moveAccepted")?.seq).toBe(0);
   });
 
   it("answers clockSync with server time", () => {
@@ -218,13 +221,14 @@ describe("fake server: opponent", () => {
     expect(updates.length).toBeGreaterThan(3);
     for (const update of updates) {
       const progress = update.payload as ServerMessages["opponentProgress"];
-      expect(Object.keys(progress).sort()).toEqual(["board", "connected", "playerId"]);
-      expect(Object.keys(progress.board).sort()).toEqual([
-        "foundationCount",
-        "stockCount",
-        "tableau",
-        "wasteCount",
+      expect(Object.keys(progress).sort()).toEqual([
+        "board",
+        "clearedAt",
+        "connected",
+        "graceEndsAt",
+        "playerId",
       ]);
+      expect(Object.keys(progress.board).sort()).toEqual(["faceDownCounts", "foundationCount"]);
       expect(JSON.stringify(progress)).not.toMatch(/suit|rank/);
     }
   });
@@ -298,7 +302,11 @@ describe("fake server: match end", () => {
     client.startMatch();
     vi.advanceTimersByTime(10_000 + LATENCY);
     expect(client.last("matchEnd")).toMatchObject({ winnerId: null, reason: "timeout" });
-    expect(client.last("matchEnd")?.rating).toEqual({ before: 1500, after: 1500 });
+    expect(client.last("matchEnd")?.rating).toEqual({
+      before: 1500,
+      after: 1500,
+      placementMatchesLeft: 0,
+    });
   });
 
   it("forces a timeout on request, even without a time limit", () => {
@@ -363,7 +371,7 @@ describe("fake server: reconnect", () => {
     expect(client.server.resultForTests()).toBeNull();
   });
 
-  it("forfeits a player who stays away past the grace period, and repeats matchEnd on return", () => {
+  it("forfeits a player who stays away past the grace period, and tells them on return", () => {
     const client = setup();
     const found = client.startMatch();
     client.dev.dropConnection(6000);
@@ -372,7 +380,10 @@ describe("fake server: reconnect", () => {
     vi.advanceTimersByTime(1000);
     client.transport.send("reconnect", { matchId: found.matchId });
     vi.advanceTimersByTime(2 * LATENCY);
-    expect(client.last("matchEnd")).toMatchObject({ winnerId: BOT_ID, reason: "forfeit" });
+    expect(client.last("reconnect")?.result).toMatchObject({
+      winnerId: BOT_ID,
+      reason: "forfeit",
+    });
   });
 });
 
@@ -423,7 +434,7 @@ describe("fake server: hidden information", () => {
 
     expect(leaks).toEqual([]);
     expect(client.sent.length).toBeGreaterThan(100);
-    expect(client.sent.some((entry) => entry.name === "cardRevealed")).toBe(true);
+    expect(client.sent.some((entry) => entry.name === "moveAccepted")).toBe(true);
   });
 });
 

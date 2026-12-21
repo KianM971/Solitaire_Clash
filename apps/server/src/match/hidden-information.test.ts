@@ -53,7 +53,8 @@ test("in a full match nobody receives a hidden card, the seed or an opponent's c
           ? [seq]
           : [],
       );
-    const revealed = (player: TestPlayer) => player.all("cardRevealed").map(({ seq }) => seq);
+    const revealed = (player: TestPlayer) =>
+      player.all("moveAccepted").flatMap(({ seq, revealed }) => (revealed.length > 0 ? [seq] : []));
     expect([...revealed(anna), ...revealed(annaBack)]).toEqual(revealing(WINNING_MOVES.length));
     expect(revealed(ben)).toEqual(revealing(30));
     // Ben knows exactly the cards he turned over himself.
@@ -97,19 +98,35 @@ function checkMessages(player: TestPlayer, states: readonly GameState[]): void {
       case "moveRejected":
         expect(message.state).toStrictEqual(visible(message.seq));
         break;
-      case "cardRevealed": {
-        expect(message.cards).toHaveLength(1);
-        const [card] = message.cards;
+      case "inviteCreated":
+        expect(Object.keys(message).sort()).toEqual(["code", "expiresAt"]);
+        break;
+      case "moveAccepted": {
+        expect(Object.keys(message).sort()).toEqual(["revealed", "seq"]);
+        const [card, ...more] = message.revealed;
+        expect(more).toEqual([]);
+        if (card === undefined) break;
         expect(cardsIn(visible(message.seq))).not.toContainEqual(card);
         expect(cardsIn(visible(message.seq + 1))).toContainEqual(card);
         break;
       }
       case "opponentProgress":
-        expect(Object.keys(message).sort()).toEqual(["board", "connected", "playerId"]);
+        expect(Object.keys(message).sort()).toEqual([
+          "board",
+          "clearedAt",
+          "connected",
+          "graceEndsAt",
+          "playerId",
+        ]);
         expect(shapes).toContainEqual(message.board);
         break;
       case "matchEnd":
-        expect(Object.keys(message).sort()).toEqual(["matchId", "rating", "reason", "winnerId"]);
+        expect(Object.keys(message).sort()).toEqual(
+          [
+            ...["endedAt", "forfeit", "matchId", "rating", "reason", "standings", "winnerId"],
+          ].sort(),
+        );
+        expect(cardsIn(message)).toEqual([]);
         break;
       default:
         throw new Error(`Unexpected message ${type}`);

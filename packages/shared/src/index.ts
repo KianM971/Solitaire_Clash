@@ -1,6 +1,7 @@
 export * from "./cards.ts";
 export * from "./deal.ts";
 export * from "./economy.ts";
+export * from "./history.ts";
 export * from "./messages.ts";
 export * from "./random.ts";
 export * from "./result.ts";

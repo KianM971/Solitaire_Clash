@@ -217,7 +217,7 @@ export const matchPlayers = pgTable(
   ],
 ).enableRLS();
 
-/** Every accepted move. */
+/** Every accepted move and undo. */
 export const matchMoves = pgTable(
   "match_moves",
   {
@@ -225,7 +225,7 @@ export const matchMoves = pgTable(
     seat: smallint().notNull(),
     /** The state's `moveCount` before this move, so the first move is 0. */
     seq: integer().notNull(),
-    move: jsonb().$type<Move>().notNull(),
+    move: jsonb().$type<Move | { readonly type: "undo" }>().notNull(),
     /** Server time. No default: moves may be written in batches after they were played. */
     playedAt: time().notNull(),
   },

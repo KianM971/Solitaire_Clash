@@ -26,23 +26,29 @@ export const REJECTION_TEXT: Record<MoveRejectedMessage["reason"], string> = {
   stockNotEmpty: "The stock still has cards.",
   doesNotFit: "That card does not fit there.",
   matchNotRunning: "The match is not running.",
+  finished: "Your game is over. Your opponent is still playing.",
+  nothingToUndo: "There is nothing to undo.",
+  undoNotAllowed: "Undo is not allowed in this match.",
 };
 
 export const OUTCOME_TITLE: Record<MatchOutcome, string> = {
   win: "You won",
   loss: "You lost",
   draw: "Draw",
+  aborted: "Match stopped",
 };
 
 export function endReasonText(reason: MatchEndMessage["reason"], outcome: MatchOutcome): string {
   switch (reason) {
     case "cleared":
-      return outcome === "win" ? "You cleared the board first." : "Your opponent cleared first.";
+      return outcome === "win" ? "You cleared the board faster." : "Your opponent was faster.";
     case "timeout":
       return outcome === "draw"
         ? "Time ran out with neither player ahead."
         : "Time ran out. Most foundation cards wins, then whoever got there first.";
     case "forfeit":
       return outcome === "win" ? "Your opponent left the match." : "You left or lost connection.";
+    case "aborted":
+      return "The server had to stop the match. It does not count.";
   }
 }

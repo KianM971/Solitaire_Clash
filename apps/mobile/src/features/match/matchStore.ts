@@ -27,7 +27,8 @@ import {
 } from "./optimistic.ts";
 
 export type MatchPhase = "idle" | "searching" | "playing" | "ended";
-export type MatchOutcome = "win" | "loss" | "draw";
+/** "aborted": the server had to stop the match, so there is no result. */
+export type MatchOutcome = "win" | "loss" | "draw" | "aborted";
 
 export interface MatchInfo {
   readonly matchId: string;
@@ -182,13 +183,29 @@ export function createMatchClient(
       game: fromServerState(snapshot.state),
     });
     startClockSync();
+    // The match ended while we were away.
+    if (snapshot.result !== null) endMatch(snapshot.result);
+  };
+
+  const endMatch = (message: MatchEndMessage) => {
+    const { info, game } = get();
+    if (info === null || message.matchId !== info.matchId) return;
+    stopClockSync();
+    const you = info.you.playerId;
+    set({
+      phase: "ended",
+      restoring: false,
+      result: message,
+      outcome: outcomeFor(you, message),
+      game: game === null ? null : fromServerState(game.view),
+    });
   };
 
   const unsubscribers = [
     transport.onMessage("matchFound", applySnapshot),
     transport.onMessage("reconnect", applySnapshot),
 
-    transport.onMessage("cardRevealed", (message) => {
+    transport.onMessage("moveAccepted", (message) => {
       const game = get().game;
       if (game === null) return;
       const step = receiveReveal(game, message);
@@ -231,19 +248,7 @@ export function createMatchClient(
       set({ clock: { offsetMs: best.offsetMs, roundTripMs: best.roundTripMs } });
     }),
 
-    transport.onMessage("matchEnd", (message) => {
-      const { info, game } = get();
-      if (info === null || message.matchId !== info.matchId) return;
-      stopClockSync();
-      const you = info.you.playerId;
-      set({
-        phase: "ended",
-        restoring: false,
-        result: message,
-        outcome: message.winnerId === null ? "draw" : message.winnerId === you ? "win" : "loss",
-        game: game === null ? null : fromServerState(game.view),
-      });
-    }),
+    transport.onMessage("matchEnd", endMatch),
 
     // Display-only for now. Power-ups do nothing yet (§16), and balances are never computed here.
     transport.onMessage("powerUpUsed", (message) => log("powerUpUsed", message)),
@@ -298,4 +303,10 @@ export function createMatchClient(
     },
     dispose,
   };
+}
+
+function outcomeFor(you: string, { reason, winnerId }: MatchEndMessage): MatchOutcome {
+  if (reason === "aborted") return "aborted";
+  if (winnerId === null) return "draw";
+  return winnerId === you ? "win" : "loss";
 }

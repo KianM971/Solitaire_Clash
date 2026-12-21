@@ -13,13 +13,16 @@ import {
   createGame,
   DEAL_TRANSFORMS,
   type DealTransform,
+  type FinalStanding,
   foundationCount,
   type GameState,
   isCleared,
   isMove,
+  MATCH_RULES,
   type MatchEndMessage,
   type MatchMode,
   type MatchSnapshot,
+  type OpponentProgress,
   type PlayerInfo,
   type Seed,
   type ServerMessages,
@@ -88,6 +91,7 @@ interface PlayerRecord {
   readonly info: PlayerInfo;
   state: GameState;
   connected: boolean;
+  graceEndsAt: number | null;
   /** For the time-limit tie-break (CLAUDE.md §2.9). */
   standing: TimeoutStanding;
   graceTimer: ReturnType<typeof setTimeout> | null;
@@ -152,9 +156,10 @@ export class FakeMatchServer {
     if (human === null || !human.connected) return;
     human.connected = false;
     if (this.phase === "ended") return;
+    human.graceEndsAt = this.now() + this.options.reconnectGraceMs;
     human.graceTimer = this.after(this.options.reconnectGraceMs, () => {
       human.graceTimer = null;
-      this.endMatch(BOT_ID, "forfeit");
+      this.endMatch(BOT_ID, "forfeit", { playerId: HUMAN_ID, kind: "disconnect" });
     });
   }
 
@@ -162,13 +167,16 @@ export class FakeMatchServer {
     const human = this.human;
     if (human === null || human.connected) return;
     human.connected = true;
+    human.graceEndsAt = null;
     this.cancel(human.graceTimer);
     human.graceTimer = null;
   }
 
   /** Leaving on purpose. A quit counts as a loss (CLAUDE.md §2.9). */
   clientLeft(): void {
-    if (this.phase !== "ended" && this.human !== null) this.endMatch(BOT_ID, "forfeit");
+    if (this.phase !== "ended" && this.human !== null) {
+      this.endMatch(BOT_ID, "forfeit", { playerId: HUMAN_ID, kind: "quit" });
+    }
     this.dispose();
   }
 
@@ -195,15 +203,17 @@ export class FakeMatchServer {
     const bot = this.bot;
     if (bot === null || !bot.connected || this.phase === "ended") return;
     bot.connected = false;
+    bot.graceEndsAt = this.now() + this.options.reconnectGraceMs;
     this.cancel(this.botTimer);
     this.sendProgress();
     bot.graceTimer = this.after(this.options.reconnectGraceMs, () => {
       bot.graceTimer = null;
-      this.endMatch(HUMAN_ID, "forfeit");
+      this.endMatch(HUMAN_ID, "forfeit", { playerId: BOT_ID, kind: "disconnect" });
     });
     this.after(durationMs, () => {
       if (this.phase === "ended" || bot.connected) return;
       bot.connected = true;
+      bot.graceEndsAt = null;
       this.cancel(bot.graceTimer);
       bot.graceTimer = null;
       this.sendProgress();
@@ -257,6 +267,7 @@ export class FakeMatchServer {
       info,
       state: createGame(deal),
       connected: true,
+      graceEndsAt: null,
       standing: { foundationCount: 0, foundationCountSince: this.startsAt },
       graceTimer: null,
     });
@@ -313,23 +324,25 @@ export class FakeMatchServer {
       return;
     }
     this.commit(human, result.state);
-    if (result.revealed.length > 0)
-      this.sendToClient("cardRevealed", { seq, cards: result.revealed });
+    this.sendToClient("moveAccepted", { seq, revealed: result.revealed });
     if (isCleared(human.state)) this.endMatch(HUMAN_ID, "cleared");
   }
 
   private onReconnect({ matchId }: ClientMessages["reconnect"]): void {
     if (matchId !== this.matchId || this.human === null) return;
-    // The contract has no answer for a reconnect after the match ended. The fake server repeats
-    // matchEnd, which is what the real server is asked to do (see the report).
-    if (this.ending !== null) this.sendToClient("matchEnd", this.ending);
-    else this.sendToClient("reconnect", this.snapshot());
+    this.sendToClient("reconnect", this.snapshot());
   }
 
   private reject(seq: number, reason: ServerMessages["moveRejected"]["reason"]): void {
     const human = this.human;
     if (human === null) return;
-    this.sendToClient("moveRejected", { seq, reason, state: toVisibleState(human.state) });
+    this.sendToClient("moveRejected", {
+      seq,
+      reason,
+      state: toVisibleState(human.state),
+      undoCount: 0,
+      penaltyMs: 0,
+    });
   }
 
   private commit(player: PlayerRecord, state: GameState): void {
@@ -368,11 +381,7 @@ export class FakeMatchServer {
   private sendProgress(): void {
     const bot = this.bot;
     if (bot === null) return;
-    this.sendToClient("opponentProgress", {
-      playerId: bot.info.playerId,
-      board: toBoardShape(bot.state),
-      connected: bot.connected,
-    });
+    this.sendToClient("opponentProgress", progressOf(bot));
   }
 
   private resolveTimeout(): void {
@@ -383,7 +392,11 @@ export class FakeMatchServer {
     this.endMatch(order < 0 ? HUMAN_ID : order > 0 ? BOT_ID : null, "timeout");
   }
 
-  private endMatch(winnerId: string | null, reason: MatchEndMessage["reason"]): void {
+  private endMatch(
+    winnerId: string | null,
+    reason: MatchEndMessage["reason"],
+    forfeit: MatchEndMessage["forfeit"] = null,
+  ): void {
     if (this.phase === "ended" || this.matchId === null) return;
     this.phase = "ended";
     this.cancel(this.botTimer);
@@ -392,13 +405,19 @@ export class FakeMatchServer {
     }
     const before = this.human?.info.rating ?? null;
     const delta = winnerId === null ? 0 : winnerId === HUMAN_ID ? 12 : -12;
-    this.ending = {
+    const ending: MatchEndMessage = {
       matchId: this.matchId,
       winnerId,
       reason,
-      rating: before === null ? null : { before, after: before + delta },
+      forfeit,
+      endedAt: this.now(),
+      standings: [this.human, this.bot].flatMap((player) =>
+        player === null ? [] : [standingOf(player)],
+      ),
+      rating: before === null ? null : { before, after: before + delta, placementMatchesLeft: 0 },
     };
-    this.sendToClient("matchEnd", this.ending);
+    this.ending = ending;
+    this.sendToClient("matchEnd", ending);
     // Display-only. Made-up balances: the real server's ledger decides these.
     this.sendToClient("economyEvent", {
       type: "rewardGranted",
@@ -423,12 +442,15 @@ export class FakeMatchServer {
       mode: this.options.mode,
       you: human.info,
       opponents: [bot.info],
-      progress: [
-        { playerId: bot.info.playerId, board: toBoardShape(bot.state), connected: bot.connected },
-      ],
+      // The fake server cannot undo yet. The real one allows it in every mode.
+      rules: { ...MATCH_RULES[this.options.mode], undo: false },
+      progress: [progressOf(bot)],
       state: toVisibleState(human.state),
+      undoCount: 0,
+      penaltyMs: 0,
       startsAt: this.startsAt,
       endsAt: this.endsAt,
+      result: this.ending,
     };
   }
 
@@ -460,4 +482,26 @@ export class FakeMatchServer {
     }
     return seedFromBytes(bytes);
   }
+}
+
+function progressOf(player: PlayerRecord): OpponentProgress {
+  const { info, state, connected, graceEndsAt, standing } = player;
+  return {
+    playerId: info.playerId,
+    board: toBoardShape(state),
+    connected,
+    graceEndsAt,
+    clearedAt: isCleared(state) ? standing.foundationCountSince : null,
+  };
+}
+
+function standingOf({ info, state, standing }: PlayerRecord): FinalStanding {
+  const { foundationCount, foundationCountSince } = standing;
+  return {
+    playerId: info.playerId,
+    foundationCount,
+    foundationCountSince: foundationCount === 0 ? null : foundationCountSince,
+    penaltyMs: 0,
+    moveCount: state.moveCount,
+  };
 }

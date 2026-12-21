@@ -90,7 +90,7 @@ describe("match client", () => {
     expect(match.state().game?.unconfirmed).toHaveLength(1);
   });
 
-  it("fills in drawn cards when cardRevealed arrives, and replays buffered input", () => {
+  it("fills in drawn cards when moveAccepted arrives, and replays buffered input", () => {
     const match = setup();
     match.start();
     const stock = match.view().stockCount;
@@ -190,7 +190,11 @@ describe("match client", () => {
     match.dev.dropOpponent(GRACE + 1000);
     vi.advanceTimersByTime(GRACE + LATENCY);
     expect(match.state().outcome).toBe("win");
-    expect(match.state().result?.rating).toEqual({ before: 1500, after: 1512 });
+    expect(match.state().result?.rating).toEqual({
+      before: 1500,
+      after: 1512,
+      placementMatchesLeft: 0,
+    });
   });
 
   it("only logs economy events and never adds up balances", () => {

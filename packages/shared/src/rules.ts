@@ -1,10 +1,13 @@
 import { type Card, isRed, KING, type Rank, SUITS, type Suit } from "./cards.ts";
 import {
+  type ClientCard,
   type Foundations,
   type GameState,
+  isCleared,
+  isPending,
+  type PredictedState,
   TABLEAU_COLUMNS,
   type TableauColumn,
-  type VisibleColumn,
   type VisibleState,
 } from "./state.ts";
 
@@ -79,8 +82,19 @@ export function isMove(value: unknown): value is Move {
  *
  * Legality depends only on what the player can see, so client and server get the same answer and a
  * rejection never gives away a hidden card.
+ *
+ * "pending" means the client cannot tell yet, because the card to move or the card to put it on is
+ * still a `PendingCard`. Ask again once `fillRevealed` has filled it in.
  */
-export function validateMove(state: GameState | VisibleState, move: Move): MoveRejection | null {
+export function validateMove(state: GameState | VisibleState, move: Move): MoveRejection | null;
+export function validateMove(
+  state: GameState | PredictedState,
+  move: Move,
+): MoveRejection | "pending" | null;
+export function validateMove(
+  state: GameState | PredictedState,
+  move: Move,
+): MoveRejection | "pending" | null {
   if (!isMove(move)) return "malformed";
   switch (move.type) {
     case "draw":
@@ -102,7 +116,7 @@ export function validateMove(state: GameState | VisibleState, move: Move): MoveR
 }
 
 /** Every legal move. Use it for tap-to-move, hints and the solver. */
-export function legalMoves(state: GameState | VisibleState): Move[] {
+export function legalMoves(state: GameState | PredictedState): Move[] {
   const columns = Array.from({ length: TABLEAU_COLUMNS }, (_, index) => index);
   const candidates: Move[] = [
     { type: "draw" },
@@ -159,17 +173,48 @@ export function applyMove(state: GameState, move: Move): MoveResult {
   };
 }
 
+/**
+ * True once `nextAutoMove` is certain to clear the deal: nothing is face down in the tableau. With
+ * Draw-3 the order of the stock can still block it, so then the stock and waste must be empty too.
+ */
+export function canAutoComplete(view: PredictedState): boolean {
+  return (
+    !isCleared(view) &&
+    view.tableau.every((column) => column.faceDownCount === 0) &&
+    (view.settings.drawCount === 1 || view.stockCount + view.waste.length === 0)
+  );
+}
+
+/**
+ * The next move of an auto-complete: a card to a foundation if one fits, otherwise the next card
+ * from the stock. Null if there is none, or if it depends on a card that is still pending.
+ */
+export function nextAutoMove(view: PredictedState): Move | null {
+  const candidates: Move[] = [
+    ...view.tableau.map((_, from): Move => ({ type: "tableauToFoundation", from })),
+    { type: "wasteToFoundation" },
+    { type: "draw" },
+    { type: "recycle" },
+  ];
+  for (const move of candidates) {
+    const verdict = validateMove(view, move);
+    if (verdict === null) return move;
+    if (verdict === "pending") return null;
+  }
+  return null;
+}
+
 /** How many cards the server will reveal if this legal move is played. */
-export function revealCount(state: GameState | VisibleState, move: Move): number {
+export function revealCount(state: GameState | PredictedState, move: Move): number {
   if (move.type === "draw") return Math.min(state.settings.drawCount, stockSize(state));
   return flippedColumn(state, move) === null ? 0 : 1;
 }
 
 /**
- * Plays a legal move on the client's view of the game.
+ * Plays a legal move on the client's view of the game, with the `revealed` cards from the server's
+ * `moveAccepted`. Throws if the move is illegal or the number of cards is wrong.
  *
- * If `revealCount` is 0, call it at once without `revealed`. Otherwise call it with the cards from
- * the server's `cardRevealed` message. Throws if the move is illegal or the number of cards is wrong.
+ * To show a move before the server has answered, use `predictMove`.
  */
 export function applyMoveToView(
   view: VisibleState,
@@ -182,6 +227,60 @@ export function applyMoveToView(
     throw new Error(`Expected ${revealCount(view, move)} revealed cards, got ${revealed.length}`);
   }
 
+  return playOnView(view, move, revealed);
+}
+
+/**
+ * Plays a legal move on the client's view at once, without waiting for the server. Cards it turns
+ * over are `PendingCard`s until `fillRevealed` replaces them. Throws if `validateMove` does not
+ * return null.
+ */
+export function predictMove(view: PredictedState, move: Move): PredictedState {
+  const reason = validateMove(view, move);
+  if (reason !== null) throw new Error(`Illegal move: ${reason}`);
+  const pendingSeq = view.moveCount;
+  const pending = Array.from({ length: revealCount(view, move) }, (_, index) => ({
+    pendingSeq,
+    index,
+  }));
+  return playOnView<ClientCard>(view, move, pending);
+}
+
+/**
+ * Replaces the pending cards of the move `seq` with the `revealed` cards of its `moveAccepted`.
+ * Returns the same view if it has none, for example because they were recycled or undone. Views
+ * kept for undo can have pending cards too, so fill in those as well.
+ */
+export function fillRevealed(
+  view: PredictedState,
+  seq: number,
+  revealed: readonly Card[],
+): PredictedState {
+  const isMine = (card: ClientCard) => isPending(card) && card.pendingSeq === seq;
+  const fill = (cards: readonly ClientCard[]) =>
+    cards.map((card) => {
+      if (!isPending(card) || card.pendingSeq !== seq) return card;
+      const known = revealed[card.index];
+      if (known === undefined) throw new Error(`No card ${card.index} revealed by move ${seq}`);
+      return known;
+    });
+  if (!view.waste.some(isMine) && !view.tableau.some((column) => column.faceUp.some(isMine))) {
+    return view;
+  }
+  return {
+    ...view,
+    tableau: view.tableau.map((column) => ({ ...column, faceUp: fill(column.faceUp) })),
+    waste: fill(view.waste),
+  };
+}
+
+/** `VisibleState` and `PredictedState` differ only in what a face-up card can be. */
+interface View<C extends ClientCard> extends Omit<PredictedState, "tableau" | "waste"> {
+  readonly tableau: readonly { readonly faceDownCount: number; readonly faceUp: readonly C[] }[];
+  readonly waste: readonly C[];
+}
+
+function playOnView<C extends ClientCard>(view: View<C>, move: Move, revealed: readonly C[]) {
   const flipped = flippedColumn(view, move);
   const faceUp = faceUpAfter(view, move);
   let stockCount = view.stockCount;
@@ -206,13 +305,15 @@ function isColumn(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) < TABLEAU_COLUMNS;
 }
 
-function stockSize(state: GameState | VisibleState): number {
+function stockSize(state: GameState | PredictedState): number {
   return "stock" in state ? state.stock.length : state.stockCount;
 }
 
+type ClientColumn = PredictedState["tableau"][number];
+
 function columnAt(state: GameState, index: number): TableauColumn;
-function columnAt(state: GameState | VisibleState, index: number): TableauColumn | VisibleColumn;
-function columnAt(state: GameState | VisibleState, index: number): TableauColumn | VisibleColumn {
+function columnAt(state: GameState | PredictedState, index: number): TableauColumn | ClientColumn;
+function columnAt(state: GameState | PredictedState, index: number): TableauColumn | ClientColumn {
   const column = state.tableau[index];
   if (column === undefined) throw new Error(`No tableau column ${index}`);
   return column;
@@ -224,20 +325,22 @@ function foundationTop(foundations: Foundations, suit: Suit): Card | undefined {
 }
 
 function checkFoundation(
-  state: GameState | VisibleState,
-  card: Card | undefined,
-): MoveRejection | null {
+  state: GameState | PredictedState,
+  card: ClientCard | undefined,
+): MoveRejection | "pending" | null {
   if (card === undefined) return "noCard";
+  if (isPending(card)) return "pending";
   return card.rank === state.foundations[card.suit] + 1 ? null : "doesNotFit";
 }
 
 function checkTableau(
-  state: GameState | VisibleState,
-  card: Card | undefined,
+  state: GameState | PredictedState,
+  card: ClientCard | undefined,
   to: number,
-): MoveRejection | null {
+): MoveRejection | "pending" | null {
   if (card === undefined) return "noCard";
   const target = columnAt(state, to).faceUp.at(-1);
+  if (isPending(card) || (target !== undefined && isPending(target))) return "pending";
   const fits =
     target === undefined
       ? card.rank === KING
@@ -246,7 +349,7 @@ function checkTableau(
 }
 
 /** The column whose top face-down card is turned over by this move, or null. */
-function flippedColumn(state: GameState | VisibleState, move: Move): number | null {
+function flippedColumn(state: GameState | PredictedState, move: Move): number | null {
   if (move.type !== "tableauToFoundation" && move.type !== "tableauToTableau") return null;
   const column = columnAt(state, move.from);
   const count = move.type === "tableauToTableau" ? move.count : 1;
@@ -255,14 +358,19 @@ function flippedColumn(state: GameState | VisibleState, move: Move): number | nu
 }
 
 /** Every column's face-up cards after a legal move, before any face-down card is turned over. */
-function faceUpAfter(state: GameState | VisibleState, move: Move): readonly (readonly Card[])[] {
+function faceUpAfter<C extends ClientCard>(
+  state: Pick<View<C>, "foundations" | "waste"> & {
+    readonly tableau: readonly { readonly faceUp: readonly C[] }[];
+  },
+  move: Move,
+): readonly (readonly C[])[] {
   const columns = state.tableau.map((column) => column.faceUp);
   const take = (from: number, count: number) => {
     const cards = columns[from] ?? [];
     columns[from] = cards.slice(0, -count);
     return cards.slice(-count);
   };
-  const put = (to: number, cards: readonly (Card | undefined)[]) => {
+  const put = (to: number, cards: readonly (C | undefined)[]) => {
     columns[to] = [...(columns[to] ?? []), ...cards.filter((card) => card !== undefined)];
   };
   switch (move.type) {
@@ -276,28 +384,29 @@ function faceUpAfter(state: GameState | VisibleState, move: Move): readonly (rea
       put(move.to, [state.waste.at(-1)]);
       break;
     case "foundationToTableau":
-      put(move.to, [foundationTop(state.foundations, move.suit)]);
+      put(move.to, [foundationTop(state.foundations, move.suit) as C | undefined]);
       break;
   }
   return columns;
 }
 
-function foundationsAfter(state: GameState | VisibleState, move: Move): Foundations {
+function foundationsAfter(state: GameState | PredictedState, move: Move): Foundations {
   const { foundations } = state;
   if (move.type === "foundationToTableau") {
     return { ...foundations, [move.suit]: foundations[move.suit] - 1 };
   }
-  let card: Card | undefined;
+  let card: ClientCard | undefined;
   if (move.type === "wasteToFoundation") card = state.waste.at(-1);
   if (move.type === "tableauToFoundation") card = columnAt(state, move.from).faceUp.at(-1);
-  return card === undefined ? foundations : { ...foundations, [card.suit]: card.rank };
+  if (card === undefined || isPending(card)) return foundations;
+  return { ...foundations, [card.suit]: card.rank };
 }
 
-function wasteAfter(
-  state: GameState | VisibleState,
+function wasteAfter<C extends ClientCard>(
+  state: { readonly waste: readonly C[] },
   move: Move,
-  revealed: readonly Card[],
-): readonly Card[] {
+  revealed: readonly C[],
+): readonly C[] {
   switch (move.type) {
     case "draw":
       return [...state.waste, ...revealed];

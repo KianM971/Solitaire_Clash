@@ -9,7 +9,6 @@ import {
   type DealTransform,
   type GameState,
   type Move,
-  revealCount,
   type Seed,
   type ServerMessages,
   type VisibleState,
@@ -62,6 +61,7 @@ const FAST: MatchConfig = {
   ...DEFAULT_MATCH_CONFIG,
   startDelayMs: 0,
   reconnectGraceMs: 5_000,
+  progressIntervalMs: 10,
   maxMessagesPerSecond: 10_000,
 };
 
@@ -110,7 +110,12 @@ export class TestPlayer {
     };
     room.onMessage("*", (type, message) => {
       this.received.push({ type, message } as Received);
-      if (type === "matchFound" || type === "reconnect" || type === "moveRejected") {
+      if (
+        type === "matchFound" ||
+        type === "reconnect" ||
+        type === "moveRejected" ||
+        type === "undoAccepted"
+      ) {
         this.view = message.state;
       }
     });
@@ -163,11 +168,18 @@ export class TestPlayer {
   async play(move: Move): Promise<void> {
     if (this.view === null) throw new Error("The match has not started");
     const seq = this.view.moveCount;
-    const needsReveal = revealCount(this.view, move) > 0;
-    const revealsBefore = this.all("cardRevealed").length;
+    const answersBefore = this.all("moveAccepted").length;
     this.send("move", { seq, move });
-    const cards = needsReveal ? (await this.wait("cardRevealed", revealsBefore + 1)).cards : [];
-    this.view = applyMoveToView(this.view, move, cards);
+    const answer = await this.wait("moveAccepted", answersBefore + 1);
+    if (answer.seq !== seq) throw new Error("The answer is for another move");
+    this.view = applyMoveToView(this.view, move, answer.revealed);
+  }
+
+  async undo(): Promise<void> {
+    if (this.view === null) throw new Error("The match has not started");
+    const answersBefore = this.all("undoAccepted").length;
+    this.send("undo", { seq: this.view.moveCount });
+    await this.wait("undoAccepted", answersBefore + 1);
   }
 
   async playAll(moves: readonly Move[]): Promise<void> {
