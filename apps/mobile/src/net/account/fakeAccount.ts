@@ -54,8 +54,19 @@ export interface FakeAccountOptions {
   readonly now?: () => number;
 }
 
-export class FakeAccountServer implements AccountDevHooks {
-  private readonly now: () => number;
+/** More dev controls, for the daily reward. */
+export interface DailyDevHooks extends AccountDevHooks {
+  /** Moves the server's clock ahead. Two days are a missed day. */
+  skipDays(days: number): void;
+  /** Moves the server's clock to this long before the next day. */
+  skipToNextDay(msBefore: number): void;
+  /** Makes this day of the cycle the one that can be claimed. */
+  setDailyDay(day: number): void;
+}
+
+export class FakeAccountServer implements DailyDevHooks {
+  private readonly clock: () => number;
+  private clockShiftMs = 0;
   private readonly startCoins: number;
   private latencyMs: number;
   private readonly players = new Map<string, Player>();
@@ -67,7 +78,7 @@ export class FakeAccountServer implements AccountDevHooks {
   private losing = false;
 
   constructor(options: FakeAccountOptions = {}) {
-    this.now = options.now ?? Date.now;
+    this.clock = options.now ?? Date.now;
     this.startCoins = options.startCoins ?? FAKE_ACCOUNT.startCoins;
     this.latencyMs = options.latencyMs ?? FAKE_ACCOUNT.latencyMs;
   }
@@ -126,6 +137,27 @@ export class FakeAccountServer implements AccountDevHooks {
       player.balances = { ...player.balances, coins };
       this.changed(playerId);
     }
+  }
+
+  skipDays(days: number): void {
+    this.clockShiftMs += days * DAY_MS;
+    for (const client of this.clients) this.sendAccount(client);
+  }
+
+  skipToNextDay(msBefore: number): void {
+    this.clockShiftMs += (this.today() + 1) * DAY_MS - msBefore - this.now();
+    for (const client of this.clients) this.sendAccount(client);
+  }
+
+  setDailyDay(day: number): void {
+    for (const { playerId } of this.clients) {
+      this.player(playerId).claimed = day === 1 ? null : { date: this.today() - 1, day: day - 1 };
+      this.changed(playerId);
+    }
+  }
+
+  private now(): number {
+    return this.clock() + this.clockShiftMs;
   }
 
   private answer(client: Client, name: keyof AccountClientMessages, payload: unknown): void {
