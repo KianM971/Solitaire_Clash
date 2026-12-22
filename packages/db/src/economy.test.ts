@@ -93,6 +93,10 @@ describe("wallets and inventory", () => {
     );
     await t.reward(playerId, { items: [{ itemId: "diamond", quantity: 1 }] });
     await t.db.insert(equippedCosmetics).values(equip);
+    await t.reward(playerId, { items: [{ itemId: "face.ivory", quantity: 1 }] });
+    await t.db
+      .insert(equippedCosmetics)
+      .values({ playerId, slot: "cardFace", itemId: "face.ivory" });
   });
 });
 
