@@ -10,6 +10,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={styles.root}>
       <Stack screenOptions={{ headerShown: false, contentStyle: styles.content }}>
         <Stack.Screen name="look" options={sheetOptions} />
+        <Stack.Screen name="menu" options={sheetOptions} />
       </Stack>
       <StatusBar style="light" />
     </GestureHandlerRootView>
