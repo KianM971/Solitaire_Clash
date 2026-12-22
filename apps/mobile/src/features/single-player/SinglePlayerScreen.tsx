@@ -1,26 +1,21 @@
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSoloStats } from "../../lib/settingsStorage";
 import { preloadSounds } from "../../lib/sound";
 import { Button } from "../../ui/Button";
 import { colors, maxScale, radius, type } from "../../ui/theme";
-import { Board } from "../board/Board";
 import { formatClock } from "../match/format";
 import { elapsedMs, type SinglePlayerGame } from "./game";
+import { SoloTable } from "./SoloTable";
+import { useDelayed } from "./useDelayed";
 import { useSinglePlayerGame } from "./useSinglePlayerGame";
 
-/**
- * Offline single-player Klondike. Portrait and one-handed: the board fills the screen and every
- * control sits in the bottom bar within thumb reach. Undo exists here only; the board knows
- * nothing about it, so server matches can reuse the board without undo.
- */
 const CELEBRATE_AFTER_MS = 260;
 
+/** Offline single-player Klondike, without a time limit. */
 export function SinglePlayerScreen() {
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const controls = useSinglePlayerGame();
   const { game, view, won } = controls;
@@ -49,31 +44,24 @@ export function SinglePlayerScreen() {
     );
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+    <>
       {/* A swipe from the edge would leave without asking. */}
       <Stack.Screen options={{ gestureEnabled: !running }} />
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={confirmHome} hitSlop={12}>
-          <Text style={styles.headerButton} maxFontSizeMultiplier={maxScale.tight}>
-            {"\u2039"} Home
-          </Text>
-        </Pressable>
-        <View style={styles.stats}>
-          <Clock game={game} />
-          <Text style={styles.stat} maxFontSizeMultiplier={maxScale.tight}>
-            {view.moveCount} moves
-          </Text>
-        </View>
-      </View>
-
-      <View style={styles.boardArea}>
-        <Board
-          state={view}
-          dealKey={game.seed}
-          onMove={controls.play}
-          disabled={won || controls.autoCompleting}
-          celebrate={celebrate}
-        />
+      <SoloTable
+        controls={controls}
+        onHome={confirmHome}
+        locked={won}
+        celebrate={celebrate}
+        stats={
+          <>
+            <Clock game={game} />
+            <Text style={styles.stat} maxFontSizeMultiplier={maxScale.tight}>
+              {view.moveCount} moves
+            </Text>
+          </>
+        }
+        toolbarLeft={<Button label="New" inBar onPress={confirmNewGame} />}
+      >
         {won && (
           <Animated.View entering={FadeInDown.delay(900).duration(350)} style={styles.winPanel}>
             <Text style={styles.winTitle} maxFontSizeMultiplier={maxScale.large}>
@@ -90,18 +78,8 @@ export function SinglePlayerScreen() {
             <Button label="New game" kind="primary" onPress={controls.newGame} />
           </Animated.View>
         )}
-      </View>
-
-      <View style={styles.toolbar}>
-        <Button label="New" inBar onPress={confirmNewGame} />
-        <View style={styles.toolbarMiddle}>
-          {controls.canAutoComplete && (
-            <Button label="Auto-complete" inBar kind="primary" onPress={controls.autoComplete} />
-          )}
-        </View>
-        <Button label="Undo" inBar onPress={controls.undo} disabled={!controls.canUndo} />
-      </View>
-    </View>
+      </SoloTable>
+    </>
   );
 }
 
@@ -121,60 +99,11 @@ function Clock({ game }: { game: SinglePlayerGame }) {
   );
 }
 
-/** `value` once it has been true for `delayMs`: lets the last card land before the cascade. */
-function useDelayed(value: boolean, delayMs: number): boolean {
-  const [delayed, setDelayed] = useState(false);
-  useEffect(() => {
-    if (!value) {
-      setDelayed(false);
-      return;
-    }
-    const timer = setTimeout(() => setDelayed(true), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return value && delayed;
-}
-
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  header: {
-    height: 40,
-    paddingHorizontal: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  headerButton: {
-    color: colors.textDim,
-    fontSize: 16,
-  },
-  stats: {
-    flexDirection: "row",
-    gap: 14,
-  },
   stat: {
     color: colors.text,
     fontSize: 15,
     fontVariant: ["tabular-nums"],
-  },
-  boardArea: {
-    flex: 1,
-  },
-  toolbar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 10,
-    gap: 10,
-    backgroundColor: colors.surface,
-  },
-  toolbarMiddle: {
-    flex: 1,
-    alignItems: "center",
   },
   winPanel: {
     position: "absolute",

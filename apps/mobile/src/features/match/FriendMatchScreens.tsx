@@ -4,6 +4,7 @@
  * follow the same rules as any server match: the server decides the outcome. Undo costs no time
  * there, and there are no power-ups.
  */
+import type { MatchFormat } from "@solitaire-clash/shared";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
@@ -20,13 +21,17 @@ import { guestName, isGuestName, setGuestName } from "../../net/guestLogin.ts";
 import { type Invite, inviteReasonText } from "../../net/invite/inviteApi.ts";
 import { inviteMessage, readInviteCode } from "../../net/invite/inviteLink.ts";
 import { Button } from "../../ui/Button.tsx";
-import { colors, radius, type } from "../../ui/theme.ts";
+import { colors, MAX_CONTENT_WIDTH, maxScale, radius, type } from "../../ui/theme.ts";
+import { FORMAT_TEXT } from "./format.ts";
 import { MatchScreenFrame, MatchView } from "./MatchScreen.tsx";
 import { type FriendOpening, useFriendSession } from "./useFriendSession.ts";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
 
-/** Where a friend match starts: make an invite, or type or paste the code of a friend's. */
-export function FriendStartScreen() {
+/**
+ * Where a friend match starts: make an invite, or type or paste the code of a friend's. The format
+ * was chosen before and is for the invite only: whoever joins plays what the host chose.
+ */
+export function FriendStartScreen({ format }: { format: MatchFormat }) {
   const router = useRouter();
   const [hosting, setHosting] = useState(false);
   const [askName] = useState(() => usesGuestLogin());
@@ -34,7 +39,7 @@ export function FriendStartScreen() {
   const [text, setText] = useState("");
   const code = readInviteCode(text);
   const nameIsFine = !askName || isGuestName(name);
-  if (hosting) return <HostScreen />;
+  if (hosting) return <HostScreen format={format} />;
 
   const start = (go: () => void) => {
     if (askName) setGuestName(name);
@@ -47,7 +52,13 @@ export function FriendStartScreen() {
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
-        <Text style={styles.title}>Play a friend</Text>
+        <View style={styles.heading}>
+          <Text style={styles.title} accessibilityRole="header">
+            Play a friend
+          </Text>
+          <Text style={styles.format}>{FORMAT_TEXT[format].name}</Text>
+          <Text style={styles.detail}>{FORMAT_TEXT[format].detail}</Text>
+        </View>
         {askName && (
           <View style={styles.section}>
             <Text style={styles.label}>Your name</Text>
@@ -74,6 +85,7 @@ export function FriendStartScreen() {
         </View>
         <View style={styles.section}>
           <Text style={styles.label}>Got a code?</Text>
+          <Text style={styles.detail}>You play what your friend chose.</Text>
           <TextInput
             {...PLAIN_INPUT}
             style={styles.input}
@@ -109,13 +121,15 @@ const PLAIN_INPUT = {
   keyboardAppearance: "dark",
 } as const;
 
-function HostScreen() {
+function HostScreen({ format }: { format: MatchFormat }) {
   const [api] = useState(() => createInviteApi());
   const state = useFriendSession(async (): Promise<FriendOpening> => {
-    const { invite, connection } = await api.createInvite();
+    const { invite, connection } = await api.createInvite({ format });
     return { invite, connection };
   });
-  return <FriendMatch state={state} waitingText="Waiting for your friend to join…" />;
+  return (
+    <FriendMatch state={state} chosen={format} waitingText="Waiting for your friend to join…" />
+  );
 }
 
 export function FriendJoinScreen({ code }: { code: string }) {
@@ -128,9 +142,12 @@ export function FriendJoinScreen({ code }: { code: string }) {
 
 function FriendMatch({
   state,
+  chosen = null,
   waitingText,
 }: {
   state: ReturnType<typeof useFriendSession>;
+  /** The host's choice. The friend sees it once the match is found. */
+  chosen?: MatchFormat | null;
   waitingText: string;
 }) {
   return (
@@ -138,7 +155,7 @@ function FriendMatch({
       {state.status === "opening" && <Waiting text="Setting up the match…" invite={null} />}
       {state.status === "failed" && <Problem message={state.message} />}
       {state.status === "ready" && (
-        <ReadyFriendMatch session={state.session} invite={state.invite} waitingText={waitingText} />
+        <ReadyFriendMatch {...state} chosen={chosen} waitingText={waitingText} />
       )}
     </MatchScreenFrame>
   );
@@ -147,25 +164,39 @@ function FriendMatch({
 function ReadyFriendMatch({
   session,
   invite,
+  format,
+  chosen,
   waitingText,
 }: {
   session: MatchSession;
   invite: Invite | null;
+  format: MatchFormat | null;
+  chosen: MatchFormat | null;
   waitingText: string;
 }) {
   const phase = useMatchState(session, (state) => state.phase);
   const connection = useMatchState(session, (state) => state.connection);
   const serverError = useMatchState(session, (state) => state.serverError);
-  if (phase === "playing" || phase === "ended") return <MatchView session={session} />;
+  if (phase === "playing" || phase === "ended") {
+    return <MatchView session={session} format={format} />;
+  }
   if (connection === "closed") {
     const lost = "The connection to the game server was lost. Please try again.";
     return <Problem message={serverError === null ? lost : inviteReasonText(serverError)} />;
   }
   const text = connection === "reconnecting" ? "Connection lost. Reconnecting…" : waitingText;
-  return <Waiting text={text} invite={invite} />;
+  return <Waiting text={text} invite={invite} format={chosen} />;
 }
 
-function Waiting({ text, invite }: { text: string; invite: Invite | null }) {
+function Waiting({
+  text,
+  invite,
+  format = null,
+}: {
+  text: string;
+  invite: Invite | null;
+  format?: MatchFormat | null;
+}) {
   const router = useRouter();
   const [shareFailed, setShareFailed] = useState(false);
   const share = async () => {
@@ -178,13 +209,16 @@ function Waiting({ text, invite }: { text: string; invite: Invite | null }) {
     }
   };
   return (
-    <View style={styles.center}>
+    // Scrolls only if it does not fit, for example with very large text.
+    <ScrollView contentContainerStyle={styles.center} alwaysBounceVertical={false}>
       {invite !== null && (
         <View style={styles.inviteCard}>
+          {format !== null && <Text style={styles.format}>{FORMAT_TEXT[format].name}</Text>}
           <Text style={styles.label}>Invite code</Text>
           <Text
             style={[styles.code, invite.code.length > 8 && styles.longCode]}
             selectable
+            maxFontSizeMultiplier={maxScale.tight}
             accessibilityLabel={`Invite code ${invite.code}`}
           >
             {invite.code}
@@ -201,7 +235,7 @@ function Waiting({ text, invite }: { text: string; invite: Invite | null }) {
       <ActivityIndicator color={colors.textDim} />
       <Text style={styles.text}>{text}</Text>
       <Button label="Cancel" kind="plain" onPress={() => goHome(router)} />
-    </View>
+    </ScrollView>
   );
 }
 
@@ -221,7 +255,7 @@ function goHome(router: ReturnType<typeof useRouter>) {
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14, padding: 24 },
+  center: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 14, padding: 24 },
   inviteCard: {
     backgroundColor: colors.surface,
     borderRadius: radius.large,
@@ -232,8 +266,18 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 360,
   },
-  start: { flexGrow: 1, padding: 24, gap: 28 },
+  start: {
+    flexGrow: 1,
+    width: "100%",
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: "center",
+    padding: 24,
+    gap: 28,
+  },
+  heading: { gap: 4 },
   title: { ...type.title, color: colors.text },
+  format: { ...type.heading, color: colors.text },
+  detail: { ...type.body, color: colors.textDim },
   section: { gap: 10 },
   input: {
     minHeight: 48,

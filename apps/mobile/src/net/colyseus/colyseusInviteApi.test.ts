@@ -9,9 +9,9 @@ const ENDPOINT = { hostname: "192.168.1.20", secure: false, port: 2567, pathname
 const CODE = "hT3_kQ9xLw2ZbN0aRfGm-A";
 
 function setup(enter: () => Promise<RoomLike>) {
-  const calls: { method: string; name: string; token: string | undefined }[] = [];
-  const record = (method: string) => (name: string) => {
-    calls.push({ method, name, token: client.auth.token });
+  const calls: { method: string; name: string; token: string | undefined; options: unknown }[] = [];
+  const record = (method: string) => (name: string, options?: unknown) => {
+    calls.push({ method, name, token: client.auth.token, options });
     return enter();
   };
   const client: ClientLike = {
@@ -44,16 +44,35 @@ describe("friend invites on the real server", () => {
     await vi.waitFor(() => expect(room.listenedTypes()).toContain("inviteCreated"));
     room.receive("inviteCreated", { code: CODE, expiresAt: 1 });
     const { invite, connection } = await created;
-    expect(calls).toEqual([{ method: "create", name: "friendMatch", token: "guest:Kim" }]);
+    expect(calls).toEqual([
+      {
+        method: "create",
+        name: "friendMatch",
+        token: "guest:Kim",
+        options: { format: "single" },
+      },
+    ]);
     expect(invite).toEqual({ code: CODE, link: `solitaireclash://invite/${CODE}` });
     expect(connection.transport.status).toBe("connected");
     expect(room.sent).toEqual([]); // No joinQueue.
   });
 
+  it("tells the server which format the host chose", async () => {
+    const room = new MockRoom();
+    const { api, calls } = setup(async () => room);
+    const created = api.createInvite({ format: "timeLimit" });
+    await vi.waitFor(() => expect(room.listenedTypes()).toContain("inviteCreated"));
+    room.receive("inviteCreated", { code: CODE, expiresAt: 1 });
+    await created;
+    expect(calls[0]?.options).toEqual({ format: "timeLimit" });
+  });
+
   it("joins the room by its code", async () => {
     const { api, calls } = setup(async () => new MockRoom());
     const { transport } = await api.joinInvite(CODE);
-    expect(calls).toEqual([{ method: "joinById", name: CODE, token: "guest:Kim" }]);
+    expect(calls).toEqual([
+      { method: "joinById", name: CODE, token: "guest:Kim", options: undefined },
+    ]);
     expect(transport.status).toBe("connected");
   });
 
