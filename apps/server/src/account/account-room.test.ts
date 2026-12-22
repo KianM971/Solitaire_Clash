@@ -32,6 +32,8 @@ const economy: Economy = {
     };
   },
 };
+/** What each cosmetic costs. */
+const PRICE = realEconomy.shop[0]?.price.amount ?? 0;
 const services = { ...createDevServices(), economy };
 const server = createGameServer(services, DEFAULT_MATCH_CONFIG);
 let port: number;
@@ -97,7 +99,7 @@ test("sends the account after joining and when asked", async () => {
     shop: COSMETICS.filter(({ isDefault }) => !isDefault).map(({ itemId }) => ({
       productId: itemId,
       itemId,
-      price: { currency: "coins", amount: 500 },
+      price: { currency: "coins", amount: PRICE },
     })),
   });
   const { serverTime = 0, daily } = account ?? {};
@@ -425,7 +427,7 @@ describe("buying and equipping cosmetics", () => {
   const typesOf = (list: Received[]) => list.map(({ type }) => type).sort();
 
   test("a purchase sends the event and the new account, once each", async () => {
-    const anna = await openWith("buyer", 700);
+    const anna = await openWith("buyer", PRICE + 200);
     anna.room.send("buyProduct", felt);
     expect(typesOf(await answers(anna, 2))).toEqual(["account", "economyEvent"]);
     expect(anna.accounts()[1]).toMatchObject({
@@ -438,10 +440,10 @@ describe("buying and equipping cosmetics", () => {
   });
 
   test("too few coins", async () => {
-    const anna = await openWith("short", 499);
+    const anna = await openWith("short", PRICE - 1);
     anna.room.send("buyProduct", felt);
     expect(await answers(anna, 1)).toEqual([refusal("buyProduct", "insufficientFunds")]);
-    expect(anna.accounts().at(-1)).toMatchObject({ balances: { coins: 499 }, items: [] });
+    expect(anna.accounts().at(-1)).toMatchObject({ balances: { coins: PRICE - 1 }, items: [] });
     expect(log).not.toHaveBeenCalled();
   });
 
@@ -457,7 +459,7 @@ describe("buying and equipping cosmetics", () => {
       anna.received.find(({ type }) => type === "economyEvent"),
     );
     expect(again.accounts()[1]).toMatchObject({
-      balances: { coins: 1_500 },
+      balances: { coins: 2_000 - PRICE },
       items: [{ itemId: "back.felt", count: 1 }],
     });
   });
@@ -471,7 +473,7 @@ describe("buying and equipping cosmetics", () => {
     expect(
       new Set(answer.flatMap((item) => (item.type === "economyEvent" ? item.message.id : []))).size,
     ).toBe(1);
-    expect(anna.accounts().at(-1)?.balances.coins).toBe(1_500);
+    expect(anna.accounts().at(-1)?.balances.coins).toBe(2_000 - PRICE);
   });
 
   test("buying an owned item with a new purchase id is refused", async () => {
@@ -480,7 +482,7 @@ describe("buying and equipping cosmetics", () => {
     await anna.waitForAccount(2);
     anna.room.send("buyProduct", { ...felt, purchaseId: "p2" });
     expect(await answers(anna, 3)).toContainEqual(refusal("buyProduct", "alreadyOwned"));
-    expect(anna.accounts().at(-1)?.balances.coins).toBe(1_500);
+    expect(anna.accounts().at(-1)?.balances.coins).toBe(2_000 - PRICE);
     expect(log).not.toHaveBeenCalled();
   });
 
@@ -493,7 +495,7 @@ describe("buying and equipping cosmetics", () => {
     for (const device of devices) {
       received.push(...(await answers(device, 2)));
       expect(device.accounts()[1]).toMatchObject({
-        balances: { coins: 1_500 },
+        balances: { coins: 2_000 - PRICE },
         items: [{ itemId: "back.felt", count: 1 }],
       });
     }
@@ -508,14 +510,14 @@ describe("buying and equipping cosmetics", () => {
     anna.room.send("buyProduct", { ...felt, productId: "table.felt" });
     expect(await answers(anna, 3)).toContainEqual(refusal("buyProduct", "notFound"));
     expect(anna.accounts().at(-1)).toMatchObject({
-      balances: { coins: 1_500 },
+      balances: { coins: 2_000 - PRICE },
       items: [{ itemId: "back.felt", count: 1 }],
     });
     expect(log).not.toHaveBeenCalled();
   });
 
   test("equipping is seen on every device, and the default can be equipped again", async () => {
-    const [phone, tablet] = [await openWith("dresser", 500), await open("dresser")];
+    const [phone, tablet] = [await openWith("dresser", PRICE), await open("dresser")];
     phone.room.send("equip", { slot: "cardBack", itemId: "back.felt" });
     await vi.waitFor(() => expect(phone.received.at(-1)).toEqual(refusal("equip", "notOwned")));
     phone.room.send("buyProduct", felt);
