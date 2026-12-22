@@ -1,17 +1,21 @@
+import { ErrorCode, logger, ServerError } from "@colyseus/core";
 import type {
   DealTransform,
+  ErrorReason,
   MatchEndMessage,
   MatchMode,
   Move,
   Seed,
   ServerTime,
 } from "@solitaire-clash/shared";
+import type { Economy } from "../economy/index.ts";
 
-/** Everything a match needs from outside. Each part has a real version and a dev-only one. */
+/** Everything the rooms need from outside. Each part has a real version and a dev-only one. */
 export interface MatchServices {
   readonly deals: DealSource;
   readonly authenticate: Authenticate;
   readonly store: MatchStore;
+  readonly economy: Economy;
 }
 
 export interface Deal {
@@ -37,6 +41,23 @@ export interface PlayerIdentity {
 
 /** Checks the login token a client sent. Null means the token is not valid. */
 export type Authenticate = (token: string) => Promise<PlayerIdentity | null>;
+
+/** The login check of a room, for its `onAuth`. Refuses the client unless the token is valid. */
+export async function checkLogin(
+  authenticate: Authenticate,
+  token: string | undefined,
+): Promise<PlayerIdentity> {
+  let identity: PlayerIdentity | null = null;
+  try {
+    if (token !== undefined) identity = await authenticate(token);
+  } catch (error) {
+    logger.error("Login check failed", error);
+  }
+  if (identity === null) {
+    throw new ServerError(ErrorCode.AUTH_FAILED, "unauthorized" satisfies ErrorReason);
+  }
+  return identity;
+}
 
 export interface MatchStartRecord {
   readonly matchId: string;
@@ -96,12 +117,17 @@ export class MemoryMatchStore implements MatchStore {
 
 /** Throws unless every service is there, so the server never runs with a part missing. */
 export function requireServices(services: Partial<MatchServices>): MatchServices {
-  const { deals, authenticate, store } = services;
-  if (deals === undefined || authenticate === undefined || store === undefined) {
-    const missing = Object.entries({ deals, authenticate, store })
+  const { deals, authenticate, store, economy } = services;
+  if (
+    deals === undefined ||
+    authenticate === undefined ||
+    store === undefined ||
+    economy === undefined
+  ) {
+    const missing = Object.entries({ deals, authenticate, store, economy })
       .filter(([, service]) => service === undefined)
       .map(([name]) => name);
     throw new Error(`Refusing to start, not connected yet: ${missing.join(", ")}`);
   }
-  return { deals, authenticate, store };
+  return { deals, authenticate, store, economy };
 }

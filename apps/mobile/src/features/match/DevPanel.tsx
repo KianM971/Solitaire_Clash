@@ -15,6 +15,11 @@ export function DevPanel({ dev }: { dev: MatchDevHooks | null }) {
     ["Opponent drops 3 s", () => dev.dropOpponent(3000)],
     ["Opponent clears, 20 s left", () => dev.clearOpponent(20_000)],
     ["Force timeout", () => dev.forceTimeout()],
+    ["Opponent forfeits", () => dev.dropOpponent(dev.reconnectGraceMs + 2000)],
+    ["Placement", () => dev.setRating("placement")],
+    ["Last placement", () => dev.setRating("lastPlacement")],
+    ["Win promotes", () => dev.setRating("beforePromotion")],
+    ["Loss demotes", () => dev.setRating("beforeDemotion")],
   ];
   return (
     <View style={styles.panel}>
@@ -36,7 +41,7 @@ export function DevPanel({ dev }: { dev: MatchDevHooks | null }) {
 
 const styles = StyleSheet.create({
   panel: { paddingHorizontal: 8, paddingVertical: 4, gap: 6 },
-  toggle: { color: colors.warning, fontSize: 12, fontWeight: "600" },
+  toggle: { color: colors.warning, fontSize: 12, fontWeight: "500" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   action: {
     backgroundColor: colors.surfaceRaised,

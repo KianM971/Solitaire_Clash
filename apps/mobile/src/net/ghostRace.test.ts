@@ -33,7 +33,8 @@ describe("the first race against a ghost", () => {
         expect(isCleared(state)).toBe(true);
       }
     }
-  });
+    // 64 whole games: too much for the usual 5 seconds on a slow PC.
+  }, 60_000);
 
   it("picks one of them for any random number", () => {
     for (const random of [0, 0.5, 0.999]) {

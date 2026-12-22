@@ -4,7 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { databaseOptions } from "./client.ts";
-import { deals, ledger, matches, matchPlayers, profiles } from "./schema.ts";
+import { deals, ledger, matches, matchPlayers, profiles, series } from "./schema.ts";
 
 /** The parts of a Supabase project that the migrations and the security tests rely on. */
 const SUPABASE_SETUP = `
@@ -18,12 +18,18 @@ const SUPABASE_SETUP = `
   alter default privileges in schema public grant all on tables to anon, authenticated;
 `;
 
-/** A real Postgres running in this process, with every migration applied. */
-export async function createTestDatabase() {
+export const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
+
+/** A real Postgres running in this process, before any migration. */
+export async function createEmptyDatabase() {
   const client = new PGlite();
   await client.exec(SUPABASE_SETUP);
-  const db = drizzle(client, databaseOptions);
-  const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
+  return { client, db: drizzle(client, databaseOptions) };
+}
+
+/** The same with every migration applied. */
+export async function createTestDatabase() {
+  const { client, db } = await createEmptyDatabase();
   await migrate(db, { migrationsFolder });
 
   async function addPlayer(): Promise<string> {
@@ -44,10 +50,31 @@ export async function createTestDatabase() {
 
   /** A running match with these players in seats 0, 1, ... */
   async function addMatch(...playerIds: string[]): Promise<string> {
+    return insertMatch({ mode: "arcade", format: "single" }, playerIds);
+  }
+
+  /** The same for a game of a Best of 3 between friends. */
+  async function addGame(
+    seriesId: string,
+    gameNumber: number,
+    ...playerIds: string[]
+  ): Promise<string> {
+    return insertMatch({ mode: "friend", format: "bestOf3", seriesId, gameNumber }, playerIds);
+  }
+
+  async function addSeries(): Promise<string> {
+    const [row] = await db.insert(series).values({}).returning();
+    return (row as { id: string }).id;
+  }
+
+  async function insertMatch(
+    kind: Pick<typeof matches.$inferInsert, "mode" | "format" | "seriesId" | "gameNumber">,
+    playerIds: string[],
+  ): Promise<string> {
     const [match] = await db
       .insert(matches)
       .values({
-        mode: "arcade",
+        ...kind,
         dealId: await addDeal(),
         swapRedSuits: true,
         swapBlackSuits: false,
@@ -78,7 +105,7 @@ export async function createTestDatabase() {
     });
   }
 
-  return { client, db, addPlayer, addDeal, addMatch, reward };
+  return { client, db, addPlayer, addDeal, addMatch, addSeries, addGame, reward };
 }
 
 /** Runs a query that must fail and returns the Postgres error code and constraint. */

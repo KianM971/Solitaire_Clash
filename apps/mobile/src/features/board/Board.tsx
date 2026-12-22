@@ -10,6 +10,7 @@ import { type DropTarget, dropMoves, dropTargetsAt, stockTapMoves, tapMoves } fr
 import { PileSlots } from "./PileSlots";
 import { type DragValues, PlayingCard } from "./PlayingCard";
 import { type CardSource, computePlacements, type Placement } from "./placements";
+import { TableBackground } from "./TableBackground";
 import { celebrationOrder, computeEntrances, computeExits, type Entrance } from "./transitions";
 
 export interface BoardProps {
@@ -51,6 +52,7 @@ export function Board(props: BoardProps) {
 
   return (
     <View style={styles.board} onLayout={onLayout}>
+      <TableBackground />
       {layout !== null && <BoardLayer key={props.dealKey} layout={layout} {...props} />}
     </View>
   );

@@ -352,6 +352,20 @@ test("late messages for an old game do not affect the next one", async () => {
   });
 });
 
+test("late messages that name the old game do not affect the next one", async () => {
+  const [anna, ben] = await startSeries();
+  const { matchId } = await anna.wait("matchFound");
+  ben.send("resign", { matchId });
+  const { state } = await anna.wait("matchFound", 2);
+  anna.send("move", { seq: 0, move: { type: "draw" }, matchId });
+  anna.send("undo", { seq: 0, matchId });
+  anna.send("resign", { matchId });
+  await anna.sync();
+  expect(anna.view).toEqual(state);
+  expect(anna.all("matchEnd")).toHaveLength(1);
+  expect(anna.all("moveRejected")).toEqual([]);
+});
+
 test("without an unused deal the series ends without a result, and never repeats a deal", async () => {
   vi.spyOn(console, "error").mockImplementationOnce(() => {});
   const oneDeal = await startTestServer();

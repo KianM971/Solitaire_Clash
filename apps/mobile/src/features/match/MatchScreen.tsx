@@ -8,7 +8,7 @@ import { haptic } from "../../lib/haptics.ts";
 import { preloadSounds } from "../../lib/sound.ts";
 import { type ConnectOptions, connectToMatch, hasPublicQueue } from "../../net/connect.ts";
 import { Button } from "../../ui/Button.tsx";
-import { colors } from "../../ui/theme.ts";
+import { colors, maxScale, type } from "../../ui/theme.ts";
 import { Board } from "../board/Board.tsx";
 import { feedbackForMove } from "../board/feedback.ts";
 import { CountdownOverlay } from "./CountdownOverlay.tsx";
@@ -177,7 +177,9 @@ export function MatchView({
             onPress={() => confirmLeave("Leaving a running match counts as a loss.")}
           />
         )}
-        <Text style={styles.mode}>{info.mode.toUpperCase()}</Text>
+        <Text style={styles.mode} maxFontSizeMultiplier={maxScale.tight}>
+          {info.mode.toUpperCase()}
+        </Text>
         <MatchClock session={session} />
       </View>
       <View style={styles.opponent}>
@@ -200,6 +202,7 @@ export function MatchView({
         {autoComplete.available && !autoComplete.running && (
           <Button
             label="Auto-complete"
+            inBar
             kind="primary"
             disabled={!playable}
             onPress={autoComplete.start}
@@ -208,6 +211,7 @@ export function MatchView({
         {/* With both, there is no room for the countdown once the opponent has cleared. */}
         {undo && !(autoComplete.available && opponentCleared) && (
           <Button
+            inBar
             label={undoPenaltyMs === 0 ? "Undo" : `Undo (+${undoPenaltyMs / 1000} s)`}
             disabled={!playable || autoComplete.running || undosLeft(game) === 0}
             onPress={undoLastMove}
@@ -225,7 +229,9 @@ export function MatchView({
 function HeaderButton({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" hitSlop={12}>
-      <Text style={styles.leave}>{label}</Text>
+      <Text style={styles.leave} maxFontSizeMultiplier={maxScale.tight}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -233,7 +239,7 @@ function HeaderButton({ label, onPress }: { label: string; onPress: () => void }
 function Searching({ onCancel, onInvite }: { onCancel?: () => void; onInvite?: () => void }) {
   return (
     <View style={styles.searching}>
-      <ActivityIndicator color={colors.accent} />
+      <ActivityIndicator color={colors.textDim} />
       <Text style={styles.searchingText}>Finding a match…</Text>
       {onInvite !== undefined && <Button label="Invite a friend instead" onPress={onInvite} />}
       {onCancel !== undefined && <Button label="Cancel" kind="plain" onPress={onCancel} />}
@@ -261,8 +267,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  leave: { color: colors.text, fontSize: 15, fontWeight: "600" },
-  mode: { color: colors.textDim, fontSize: 12, fontWeight: "700", letterSpacing: 1 },
+  leave: { ...type.heading, color: colors.text },
+  mode: { ...type.small, color: colors.textDim, letterSpacing: 1 },
   opponent: { paddingHorizontal: 8 },
   boardArea: { flex: 1, paddingTop: 12 },
   /** On the right, within reach of the thumb. */

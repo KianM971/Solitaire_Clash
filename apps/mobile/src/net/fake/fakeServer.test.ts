@@ -12,7 +12,9 @@ import {
   type VisibleState,
 } from "@solitaire-clash/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ratingChange } from "../../features/rating/ratingChange.ts";
 import { clearingGame, dealWithQuietMove, seedNumber } from "../../testing/deals.ts";
+import type { DevRating } from "../transport.ts";
 import { chooseBotMove } from "./bot.ts";
 import { BOT_ID, HUMAN_ID } from "./fakeServer.ts";
 import { createFakeConnection, type FakeConnectionOptions } from "./fakeTransport.ts";
@@ -394,6 +396,27 @@ describe("fake server: match end", () => {
     client.dev.forceTimeout();
     client.move(0, { type: "draw" });
     expect(client.last("moveRejected")?.reason).toBe("matchNotRunning");
+  });
+
+  it("can play placement matches, a promotion and a demotion", () => {
+    const lose = (rating: DevRating) => {
+      const client = setup();
+      client.startMatch();
+      client.dev.setRating(rating);
+      client.transport.send("resign", {});
+      vi.advanceTimersByTime(2 * LATENCY);
+      return client.last("matchEnd")?.rating;
+    };
+    expect(lose("placement")).toEqual({ before: null, after: null, placementMatchesLeft: 3 });
+    expect(lose("lastPlacement")).toEqual({ before: null, after: 1488, placementMatchesLeft: 0 });
+    expect(ratingChange(lose("beforeDemotion") ?? null)?.kind).toBe("down");
+
+    const client = setup();
+    client.startMatch();
+    client.dev.setRating("beforePromotion");
+    client.dev.dropOpponent(60_000);
+    vi.advanceTimersByTime(5000 + LATENCY);
+    expect(ratingChange(client.last("matchEnd")?.rating ?? null)?.kind).toBe("up");
   });
 
   it("gives no rating in an unrated mode", () => {

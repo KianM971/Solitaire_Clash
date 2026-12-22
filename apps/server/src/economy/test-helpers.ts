@@ -9,6 +9,7 @@ import {
   type EntryDraft,
   FRIEND_INVITE_REWARD,
   type Ledger,
+  LOGIN_REWARD_IDS,
   parseEconomyConfig,
 } from "./index.ts";
 
@@ -17,7 +18,10 @@ export const FAKE_CONFIG: EconomyConfigInput = {
   rewards: {
     matchPlayed: { fakeWin: { coins: 11, xp: 7 }, fakeLoss: { xp: 3 } },
     quest: { fakeQuest: { coins: 13, items: { fakeFreeze: 2 } } },
-    streak: { fakeStreak: { coins: 17 } },
+    streak: {
+      fakeStreak: { coins: 17 },
+      ...Object.fromEntries(LOGIN_REWARD_IDS.map((id, index) => [id, { coins: 53 + index }])),
+    },
     levelUp: { fakeLevel: { gems: 19 } },
     rankUp: { fakeRank: { coins: 23, gems: 29 } },
     season: { fakeSeason: { items: { fakeCardBack: 1 } } },
@@ -101,6 +105,9 @@ function pausing(tx: EconomyTransaction): EconomyTransaction {
     findEntry: (key) => pause().then(() => tx.findEntry(key)),
     listEntries: (playerId) => pause().then(() => tx.listEntries(playerId)),
     appendEntry: (entry) => pause().then(() => tx.appendEntry(entry)),
+    getEquipped: (playerId) => pause().then(() => tx.getEquipped(playerId)),
+    setEquipped: (playerId, slot, itemId) =>
+      pause().then(() => tx.setEquipped(playerId, slot, itemId)),
     findTableMatch: (matchId) => pause().then(() => tx.findTableMatch(matchId)),
     saveTableMatch: (match) => pause().then(() => tx.saveTableMatch(match)),
   };

@@ -1,0 +1,1 @@
+ALTER TABLE "matches" ALTER COLUMN "format" DROP DEFAULT;

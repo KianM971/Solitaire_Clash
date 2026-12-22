@@ -18,7 +18,7 @@ import { createSolver } from "@solitaire-clash/solver";
 import { vi } from "vitest";
 import { createGameServer } from "../index.ts";
 import { DEFAULT_MATCH_CONFIG, type MatchConfig } from "./config.ts";
-import { createDevDeals, createDevGuestLogin } from "./dev-services.ts";
+import { createDevDeals, createDevEconomy, createDevGuestLogin } from "./dev-services.ts";
 import { createFriendMatchRoom } from "./friend-match-room.ts";
 import { MemoryMatchStore } from "./services.ts";
 
@@ -99,6 +99,7 @@ export async function startTestServer(
     deals: createDevDeals(seeds),
     authenticate: createDevGuestLogin(),
     store,
+    economy: createDevEconomy(),
   };
   const server = createGameServer(services, FAST);
   for (const [name, config] of Object.entries(rooms)) {
