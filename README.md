@@ -24,7 +24,7 @@ On Windows, run `corepack enable pnpm` once in a terminal opened as administrato
 | `pnpm typecheck` | Type-check every package |
 | `pnpm test` | Run every package's tests (Vitest) |
 | `pnpm server:wifi` | Start a test server for phones on the same Wi-Fi. It prints the address. Testing only: guest login, no database |
-| `pnpm server:check http://<address>:2567` | Play a whole match against that server, from another terminal on the same computer |
+| `pnpm server:check http://<address>:2567 [format]` | Play a whole match against that server, from another terminal on the same computer. The format is `single` (default) or `timeLimit` |
 
 CI runs lint, typecheck and tests on every pull request.
 

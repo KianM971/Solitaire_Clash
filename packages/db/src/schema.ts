@@ -1,11 +1,14 @@
 import type {
+  CosmeticSlot,
   EconomyEvent,
   GameSettings,
   ItemChange,
   MatchEndMessage,
+  MatchFormat,
   MatchMode,
   Move,
   RewardReason,
+  SeriesState,
 } from "@solitaire-clash/shared";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -34,8 +37,9 @@ import { authUsers } from "drizzle-orm/supabase";
  * Every table ends in `.enableRLS()` and has no policies. That closes it to Supabase's public API;
  * the game server connects as the table owner and is not affected.
  *
- * Triggers and other things Drizzle cannot express are in migrations/0001_guards.sql. The README
- * explains them, and what happens to each table when an account is deleted.
+ * Triggers and other things Drizzle cannot express are in migrations/0001_guards.sql and
+ * migrations/0004_series_seats.sql. The README explains them, and what happens to each table when
+ * an account is deleted.
  */
 
 export const matchMode = pgEnum("match_mode", [
@@ -45,6 +49,11 @@ export const matchMode = pgEnum("match_mode", [
   "arcade",
   "friend",
 ] satisfies [MatchMode, ...MatchMode[]]);
+
+export const matchFormat = pgEnum("match_format", ["single", "bestOf3", "timeLimit"] satisfies [
+  MatchFormat,
+  ...MatchFormat[],
+]);
 
 /** The modes that have a rating. */
 export const ratedMode = pgEnum("rated_mode", ["ranked", "bestOf3"] satisfies [
@@ -57,6 +66,14 @@ export const matchEndReason = pgEnum("match_end_reason", [
   "timeout",
   "forfeit",
 ] satisfies [MatchEndMessage["reason"], ...MatchEndMessage["reason"][]]);
+
+type SeriesEndReason = NonNullable<SeriesState["result"]>["reason"];
+
+export const seriesEndReason = pgEnum("series_end_reason", [
+  "wins",
+  "gamesPlayed",
+  "forfeit",
+] satisfies [SeriesEndReason, ...SeriesEndReason[]]);
 
 export const matchResult = pgEnum("match_result", ["win", "loss", "draw"]);
 
@@ -79,7 +96,10 @@ export const rewardReason = pgEnum("reward_reason", [
   "friendInvite",
 ] satisfies [RewardReason, ...RewardReason[]]);
 
-export const cosmeticSlot = pgEnum("cosmetic_slot", ["cardBack", "table"]);
+export const cosmeticSlot = pgEnum("cosmetic_slot", ["cardBack", "table", "cardFace"] satisfies [
+  CosmeticSlot,
+  ...CosmeticSlot[],
+]);
 
 /** Milliseconds, like every time in the contract. */
 const time = () => timestamp({ withTimezone: true, precision: 3 });
@@ -155,12 +175,46 @@ export const deals = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * Several games between the same two players. Each game is a row in `matches`. An aborted series is
+ * stored without an end, like an aborted match.
+ */
+export const series = pgTable(
+  "series",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    /** Null while the series is running. */
+    endedAt: time(),
+    endReason: seriesEndReason(),
+    /**
+     * The winner's seat, which is the same in every game. Null while the series is running, and
+     * after a draw. Not the player id, so the result survives when the account is deleted.
+     */
+    winnerSeat: smallint(),
+  },
+  (t) => [
+    check("series_ended_with_reason", sql`(${t.endedAt} is null) = (${t.endReason} is null)`),
+    check("series_winner_seat_valid", sql`${t.winnerSeat} in (0, 1)`),
+    check("series_winner_with_reason", sql`${t.winnerSeat} is null or ${t.endReason} is not null`),
+    // Only a series that went through all its games can be a draw.
+    check(
+      "series_draw_only_after_all_games",
+      sql`${t.endReason} = 'gamesPlayed' or ${t.endReason} is null or ${t.winnerSeat} is not null`,
+    ),
+  ],
+).enableRLS();
+
 /** One game on one deal. The deal and transform are stored here, so they are equal for everyone. */
 export const matches = pgTable(
   "matches",
   {
     id: uuid().primaryKey().defaultRandom(),
     mode: matchMode().notNull(),
+    format: matchFormat().notNull(),
+    /** Null unless the format has more than one game. The same goes for `gameNumber`. */
+    seriesId: uuid().references(() => series.id),
+    /** Starts at 1. */
+    gameNumber: smallint(),
     dealId: uuid()
       .notNull()
       .references(() => deals.id),
@@ -179,6 +233,16 @@ export const matches = pgTable(
     endReason: matchEndReason(),
   },
   (t) => [
+    unique("matches_game_once_per_series").on(t.seriesId, t.gameNumber),
+    check(
+      "matches_series_for_format",
+      sql`(${t.format} = 'bestOf3') = (${t.seriesId} is not null)`,
+    ),
+    check(
+      "matches_series_with_game_number",
+      sql`(${t.seriesId} is null) = (${t.gameNumber} is null)`,
+    ),
+    check("matches_game_number_valid", sql`${t.gameNumber} between 1 and 3`),
     check("matches_table_only_in_arcade", sql`${t.tableId} is null or ${t.mode} = 'arcade'`),
     check("matches_ended_with_reason", sql`(${t.endedAt} is null) = (${t.endReason} is null)`),
   ],
@@ -194,7 +258,7 @@ export const matchPlayers = pgTable(
     matchId: uuid()
       .notNull()
       .references(() => matches.id, { onDelete: "cascade" }),
-    /** 0 for the first player, 1 for the second. */
+    /** 0 for the first player, 1 for the second. In a series, players keep their seats. */
     seat: smallint().notNull(),
     /** Null once the account is deleted. Show "Deleted player". */
     playerId: uuid().references(() => profiles.id, { onDelete: "set null" }),
@@ -350,7 +414,12 @@ export const inventory = pgTable(
   ],
 ).enableRLS();
 
-/** The cosmetics in use. The server checks that the item fits the slot. */
+/**
+ * The cosmetics in use. The server checks that the item fits the slot.
+ *
+ * No row means the default from `DEFAULT_COSMETICS`. Defaults are never in `inventory`, so they
+ * cannot be stored here: to equip one, delete the slot's row.
+ */
 export const equippedCosmetics = pgTable(
   "equipped_cosmetics",
   {

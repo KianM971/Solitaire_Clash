@@ -1,6 +1,9 @@
 /**
  * DEVELOPMENT ONLY: plays a whole friend match against a running game server, as two players over
- * the network, and checks every answer. Usage: node src/dev-check.ts http://192.168.1.20:2567
+ * the network, and checks every answer.
+ * Usage: node src/dev-check.ts http://192.168.1.20:2567 [single|timeLimit]
+ *
+ * One player clears the deal long before the time is up, so a time-out is not checked here.
  *
  * This is a second opinion on the server. It is written from the contract in /packages/shared and
  * must not use any of the server's own code. It never prints a seed, a deal or a transform.
@@ -21,13 +24,16 @@ import {
   DECK_SIZE,
   type DealTransform,
   FRIEND_MATCH_ROOM,
+  type FriendMatchOptions,
   fillRevealed,
   foundationCount,
   type GameHistory,
   type GameState,
   isCleared,
+  MATCH_FORMATS,
   MATCH_RULES,
   type MatchEndMessage,
+  type MatchFormat,
   type MatchSnapshot,
   type Move,
   type MoveAcceptedMessage,
@@ -50,6 +56,10 @@ import { findMessageProblem, type ReceivedMessage } from "./dev-check-messages.t
 const POOL_FILE = new URL("../../../packages/solver/pools/dev-draw-1.jsonl", import.meta.url);
 const TOTAL_LIMIT_MS = 60_000;
 const ANSWER_LIMIT_MS = 10_000;
+/** The formats that this check can play. */
+const FORMATS: readonly MatchFormat[] = ["single", "timeLimit"];
+/** The limit for formats without one of their own (CLAUDE.md §16). */
+const NORMAL_LIMIT_SECONDS = 600;
 /** Moves go out in groups, so that several are on their way before the first answer. */
 const MOVES_PER_GROUP = 5;
 /** Makes at most 50 messages per second. The server allows 100. */
@@ -403,23 +413,36 @@ async function join(who: string, joining: Promise<Room>): Promise<Room> {
 }
 
 /** Both join with an invite. Returns the two views of the same new match. */
-async function startMatch(host: Player, friend: Player): Promise<[MatchSnapshot, MatchSnapshot]> {
-  host.enter(await join(host.name, host.client.create(FRIEND_MATCH_ROOM)));
+async function startMatch(
+  host: Player,
+  friend: Player,
+  format: MatchFormat,
+): Promise<[MatchSnapshot, MatchSnapshot]> {
+  const options: FriendMatchOptions = { format };
+  host.enter(await join(host.name, host.client.create(FRIEND_MATCH_ROOM, options)));
   const { code, expiresAt } = await host.next("inviteCreated");
   check(typeof code === "string" && code !== "", "inviteCreated has no code");
   check(Number.isFinite(expiresAt), "inviteCreated has no expiresAt");
   ok("the host created a match and got an invite");
 
-  friend.enter(await join(friend.name, friend.client.joinById(code)));
+  // The friend asks for another format, which must not change anything.
+  const other: FriendMatchOptions = { format: format === "single" ? "timeLimit" : "single" };
+  friend.enter(await join(friend.name, friend.client.joinById(code, other)));
   const forHost = await host.next("matchFound");
   const forFriend = await friend.next("matchFound");
-  for (const field of ["matchId", "mode", "rules", "state", "startsAt", "endsAt"] as const) {
+  const same = ["matchId", "mode", "format", "series", "rules", "state", "startsAt", "endsAt"];
+  for (const field of same as (keyof MatchSnapshot)[]) {
     check(
       isDeepStrictEqual(forHost[field], forFriend[field]),
       `the players got a different ${field} in matchFound`,
     );
   }
   check(forHost.mode === "friend", "the match is not a friend match");
+  check(
+    forHost.format === format,
+    `the match has the format "${forHost.format}" instead of "${format}"`,
+  );
+  check(forHost.series === null, "a match with only one game has a series");
   check(
     isDeepStrictEqual(forHost.rules, MATCH_RULES.friend),
     "the rules are not those of a friend match",
@@ -443,7 +466,22 @@ async function startMatch(host: Player, friend: Player): Promise<[MatchSnapshot,
   host.start(forHost.state);
   friend.start(forFriend.state);
   ok("the friend joined with the code, and both got the same start, rules and times");
+  checkTimeLimit(forHost);
   return [forHost, forFriend];
+}
+
+function checkTimeLimit({ format, startsAt, endsAt }: MatchSnapshot): void {
+  const ownLimitMs = MATCH_FORMATS[format].timeLimitMs;
+  const setting = process.env.MATCH_TIME_LIMIT_SECONDS || NORMAL_LIMIT_SECONDS;
+  const expectedMs = ownLimitMs ?? Math.round(Number(setting) * 1000);
+  const actual = endsAt === null ? "no limit" : `${(endsAt - startsAt) / 1000} seconds`;
+  const hint = "If the server has another MATCH_TIME_LIMIT_SECONDS, set the same for this check";
+  check(
+    endsAt !== null && endsAt - startsAt === expectedMs,
+    `the match has ${actual} instead of ${expectedMs / 1000} seconds` +
+      (ownLimitMs === null ? `. ${hint}` : ""),
+  );
+  ok(`both got the format "${format}" with a time limit of ${actual}`);
 }
 
 /** Nobody may play during the countdown. */
@@ -575,18 +613,21 @@ async function checkEnd(host: Player, friend: Player, found: MatchSnapshot): Pro
   ok("both got the same result: the host won by clearing the deal");
 }
 
-async function run(address: string, host: Player, friend: Player): Promise<void> {
+async function run(
+  address: string,
+  format: MatchFormat,
+  host: Player,
+  friend: Player,
+): Promise<void> {
   const pool = readPool();
   await checkHealth(address);
   await checkLoginRequired(address);
-  const [found] = await startMatch(host, friend);
+  const [found] = await startMatch(host, friend, format);
   const { matchId, startsAt } = found;
 
   const { offsetMs, roundTripMs } = await host.syncClock();
   await friend.syncClock();
   ok(`clockSync is answered (${roundTripMs} ms there and back)`);
-  const limit = found.endsAt === null ? "no" : `a ${(found.endsAt - startsAt) / 60_000}-minute`;
-  console.log(`     the match has ${limit} time limit`);
 
   await checkEarlyMove(host, startsAt - (Date.now() + offsetMs));
 
@@ -657,19 +698,29 @@ async function run(address: string, host: Player, friend: Player): Promise<void>
 }
 
 function readAddress(text: string | undefined): string {
-  const usage = "Usage: pnpm server:check http://<address of the server>:2567";
+  const usage = "Usage: pnpm server:check http://<address of the server>:2567 [format]";
   check(text !== undefined && /^https?:\/\//.test(text) && URL.canParse(text), usage);
   return text.replace(/\/+$/, "");
 }
 
+function readFormat(text = "single"): MatchFormat {
+  const format = FORMATS.find((known) => known === text);
+  check(
+    format !== undefined,
+    `this check cannot play the format "${text}". Use one of these: ${FORMATS.join(", ")}`,
+  );
+  return format;
+}
+
 async function main(): Promise<void> {
   const address = readAddress(process.argv[2]);
+  const format = readFormat(process.argv[3]);
   const host = new Player("host", address);
   const friend = new Player("friend", address);
   const limit = new AbortController();
   try {
     await Promise.race([
-      run(address, host, friend),
+      run(address, format, host, friend),
       sleep(TOTAL_LIMIT_MS, undefined, { signal: limit.signal }).then(() => {
         timeIsUp = true;
         throw new Error(`the check took longer than ${TOTAL_LIMIT_MS / 1000} seconds`);

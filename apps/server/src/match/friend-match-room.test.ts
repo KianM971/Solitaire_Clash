@@ -1,5 +1,6 @@
-import { type GameState, MATCH_RULES, toBoardShape } from "@solitaire-clash/shared";
+import { type GameState, MATCH_FORMATS, MATCH_RULES, toBoardShape } from "@solitaire-clash/shared";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { readMatchConfig } from "./config.ts";
 import {
   createClient,
   startMatch,
@@ -20,6 +21,8 @@ beforeAll(async () => {
     shortInvite: { inviteLifetimeMs: 200 },
     slowStart: { startDelayMs: 400 },
     timed: { timeLimitMs: 900 },
+    fromEnv: { timeLimitMs: readMatchConfig({ MATCH_TIME_LIMIT_SECONDS: "300" }).timeLimitMs },
+    noLimit: { timeLimitMs: null },
     slowProgress: { progressIntervalMs: 60_000 },
     normalRate: { maxMessagesPerSecond: 100, reconnectGraceMs: 200 },
   });
@@ -222,6 +225,113 @@ test("time-out: without any foundation cards it is a draw", async () => {
   expect((await history(ben)).ends).toMatchObject([end]);
 });
 
+/** The format and the time limit that a new match has. Both players must be told the same. */
+async function formatAndLimit(host: TestPlayer, friend: TestPlayer) {
+  const read = async (player: TestPlayer) => {
+    const { format, startsAt, endsAt } = await player.wait("matchFound");
+    return { format, limitMs: endsAt === null ? null : endsAt - startsAt };
+  };
+  const forHost = await read(host);
+  expect(await read(friend)).toEqual(forHost);
+  return forHost;
+}
+
+test("a 2-minute match lasts 2 minutes, whatever the setting for other matches says", async () => {
+  for (const [room, singleMs] of [
+    ["friendMatch", 600_000],
+    ["fromEnv", 300_000],
+    ["noLimit", null],
+  ] as const) {
+    const timed = await startMatch(server.port, room, { format: "timeLimit" });
+    expect(await formatAndLimit(...timed)).toEqual({ format: "timeLimit", limitMs: 120_000 });
+    const single = await startMatch(server.port, room, { format: "single" });
+    expect(await formatAndLimit(...single)).toEqual({ format: "single", limitMs: singleMs });
+  }
+});
+
+test("a 2-minute match can be cleared before time, and undo is free", async () => {
+  const [anna, ben] = await startMatch(server.port, undefined, { format: "timeLimit" });
+  const { mode, matchId } = await anna.wait("matchFound");
+  expect(mode).toBe("friend");
+  await anna.play(firstMove);
+  await anna.undo();
+  expect(await anna.wait("undoAccepted")).toMatchObject({ penaltyMs: 0 });
+  await anna.playAll(WINNING_MOVES);
+  expect(await ben.wait("matchEnd")).toMatchObject({ winnerId: "guest-anna", reason: "cleared" });
+  ben.send("reconnect", { matchId });
+  expect(await ben.wait("reconnect")).toMatchObject({ format: "timeLimit", series: null });
+});
+
+test("a 2-minute match ends by itself: on foundation cards, or in a draw without any", async () => {
+  // Shortened, because 2 minutes are too long to wait. match.test.ts uses the real length.
+  const limit = vi.spyOn(MATCH_FORMATS.timeLimit, "timeLimitMs", "get");
+  limit.mockReturnValue(900);
+  try {
+    // The 28th move puts the first card on a foundation.
+    for (const [moves, winnerId] of [
+      [28, "guest-ben"],
+      [10, null],
+    ] as const) {
+      const [anna, ben] = await startMatch(server.port, undefined, { format: "timeLimit" });
+      await ben.playAll(WINNING_MOVES.slice(0, moves));
+      const end = { winnerId, reason: "timeout" };
+      expect(await anna.wait("matchEnd")).toMatchObject(end);
+      expect(await ben.wait("matchEnd")).toMatchObject(end);
+    }
+  } finally {
+    limit.mockRestore();
+  }
+});
+
+test("the friend cannot change the format", async () => {
+  for (const [chosen, wanted] of [
+    ["single", "timeLimit"],
+    ["timeLimit", "single"],
+  ] as const) {
+    const host = await TestPlayer.create(server.port, "anna", undefined, { format: chosen });
+    const options = { format: wanted };
+    const friend = await TestPlayer.join(server.port, "ben", host.room.roomId, options);
+    expect((await formatAndLimit(host, friend)).format).toBe(chosen);
+  }
+});
+
+test("a missing or unknown format is played as a single game", async () => {
+  const badFormats = [
+    ...["constructor", "__proto__", "toString", "", "TIMELIMIT", " timeLimit", "arena"],
+    ...[null, 0, 1, true, {}, [], ["timeLimit"], { format: "timeLimit" }],
+    "bestOf3", // Until a best of 3 can be played.
+  ];
+  const badOptions = [
+    ...[undefined, {}, [], ["timeLimit"], { Format: "timeLimit" }],
+    { timeLimitMs: 1, mode: "ranked", maxClients: 9 },
+    ...badFormats.map((format) => ({ format })),
+  ];
+  for (const options of badOptions) {
+    const host = await TestPlayer.create(server.port, "anna", undefined, options);
+    const friend = await TestPlayer.join(server.port, "ben", host.room.roomId);
+    expect(await formatAndLimit(host, friend), JSON.stringify(options)).toEqual({
+      format: "single",
+      limitMs: 600_000,
+    });
+    expect((await host.wait("matchFound")).mode).toBe("friend");
+  }
+});
+
+test("options that only a handcrafted client can send are played as a single game", async () => {
+  // The JSON is sent as it is, because the SDK cannot send these.
+  for (const body of ["null", "7", '"timeLimit"', '{"__proto__":{"format":"timeLimit"}}']) {
+    const url = `http://127.0.0.1:${server.port}/matchmake/create/friendMatch`;
+    const headers = { "Content-Type": "application/json", Authorization: "Bearer guest:anna" };
+    const response = await fetch(url, { method: "POST", headers, body });
+    const client = createClient(server.port, "anna");
+    const host = await client.consumeSeatReservation((await response.json()) as never);
+    const found = new Promise((resolve) => host.onMessage("matchFound", resolve));
+    host.onMessage("*", () => {});
+    await TestPlayer.join(server.port, "ben", host.roomId);
+    expect(await found, body).toMatchObject({ format: "single" });
+  }
+});
+
 test("moves before the start are refused", async () => {
   const [anna] = await startMatch(server.port, "slowStart");
   const { startsAt, state } = await anna.wait("matchFound");
@@ -372,6 +482,30 @@ test("undo works over the network, is stored, and the card can be drawn again", 
     [10, "draw"],
   ]);
   expect(ben.all("undoAccepted")).toEqual([]);
+});
+
+test("a move, an undo or a resignation for another match is ignored", async () => {
+  const [anna, ben] = await startMatch(server.port);
+  const { matchId } = await anna.wait("matchFound");
+  await anna.play(firstMove);
+  for (const other of ["other", "", null, 1, {}]) {
+    const late = { matchId: other as string };
+    anna.send("move", { seq: 1, move: { type: "draw" }, ...late });
+    anna.send("undo", { seq: 1, ...late });
+    anna.send("resign", late);
+  }
+  await anna.sync();
+  expect(anna.all("moveAccepted")).toHaveLength(1);
+  expect(anna.all("moveRejected")).toEqual([]);
+  expect(anna.all("undoAccepted")).toEqual([]);
+  expect(anna.all("matchEnd")).toEqual([]);
+
+  anna.send("undo", { seq: 1, matchId });
+  await anna.wait("undoAccepted");
+  anna.send("move", { seq: 2, move: firstMove, matchId });
+  await anna.wait("moveAccepted", 2);
+  anna.send("resign", { matchId });
+  expect(await ben.wait("matchEnd")).toMatchObject({ winnerId: "guest-ben", reason: "forfeit" });
 });
 
 test("resigning loses at once, and the player still gets the result", async () => {

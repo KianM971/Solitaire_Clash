@@ -1,4 +1,10 @@
-import { type Card, type GameState, toBoardShape, toVisibleState } from "@solitaire-clash/shared";
+import {
+  type Card,
+  type GameState,
+  type MatchFormat,
+  toBoardShape,
+  toVisibleState,
+} from "@solitaire-clash/shared";
 import { expect, test, vi } from "vitest";
 import {
   startMatch,
@@ -12,7 +18,12 @@ import {
 /** The Colyseus code for a normal message. Synchronized state would use other codes. */
 const ROOM_DATA = 13;
 
-test("in a full match nobody receives a hidden card, the seed or an opponent's card", async () => {
+test.each<MatchFormat>(["single", "timeLimit"])(
+  "in a full match (%s) nobody receives a hidden card, the seed or an opponent's card",
+  checkFullMatch,
+);
+
+async function checkFullMatch(format: MatchFormat): Promise<void> {
   const output: string[] = [];
   for (const method of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, method).mockImplementation((...args) => {
@@ -21,7 +32,8 @@ test("in a full match nobody receives a hidden card, the seed or an opponent's c
   }
   const server = await startTestServer();
   try {
-    const [anna, ben] = await startMatch(server.port);
+    const [anna, ben] = await startMatch(server.port, undefined, { format });
+    expect(await anna.wait("matchFound")).toMatchObject({ format, series: null });
     // Anna plays the whole game and loses her connection once.
     const annaPlays = async () => {
       await anna.playAll(WINNING_MOVES.slice(0, 100));
@@ -78,7 +90,7 @@ test("in a full match nobody receives a hidden card, the seed or an opponent's c
   } finally {
     await server.stop();
   }
-});
+}
 
 /** Compares every message with what the real game allows this player to know at that moment. */
 function checkMessages(player: TestPlayer, states: readonly GameState[]): void {

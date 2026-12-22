@@ -1,5 +1,5 @@
-import type { MatchMode } from "@solitaire-clash/shared";
-import type { EconomyConfig } from "./config.ts";
+import { findCosmetic, type MatchMode } from "@solitaire-clash/shared";
+import type { Product } from "./config.ts";
 import { EconomyError } from "./errors.ts";
 import { earlierResult, keyFrom, type Ledger, type LedgerResult } from "./ledger.ts";
 
@@ -11,11 +11,12 @@ export interface PurchaseRequest {
 }
 
 /**
- * Buys a product with coins or gems. A repeated request returns the original purchase, even if the
- * price has changed since.
+ * Buys one of these products with coins or gems. A repeated request returns the original purchase,
+ * even if the price has changed or the product was removed since. Throws `alreadyOwned` for a
+ * cosmetic the player has. Everything else can be bought again and again.
  */
 export async function buyProduct(
-  config: EconomyConfig,
+  products: ReadonlyMap<string, Product>,
   ledger: Ledger,
   { playerId, purchaseId, productId }: PurchaseRequest,
 ): Promise<LedgerResult> {
@@ -30,8 +31,17 @@ export async function buyProduct(
       return earlierResult(earlier);
     }
 
-    const product = config.products.get(productId);
+    const product = products.get(productId);
     if (product === undefined) throw new EconomyError("notFound", `No product ${productId}`);
+    const cosmetics = product.items.filter(({ itemId }) => findCosmetic(itemId) !== null);
+    if (cosmetics.length > 0) {
+      // In this transaction, so that of two purchases at once the second one sees the first.
+      const { items } = await tx.getAccount(playerId);
+      const owned = cosmetics.find(({ itemId }) => items.some((item) => item.itemId === itemId));
+      if (owned !== undefined) {
+        throw new EconomyError("alreadyOwned", `Already owns ${owned.itemId}`, playerId);
+      }
+    }
     const { currency, amount } = product.price;
     return ledger.applyIn(tx, {
       playerId,

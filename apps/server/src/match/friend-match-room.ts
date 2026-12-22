@@ -5,12 +5,16 @@ import {
   DEAL_TRANSFORMS,
   type DealTransform,
   type ErrorReason,
+  type MatchFormat,
   type PlayerInfo,
   type ServerMessages,
 } from "@solitaire-clash/shared";
-import type { MatchConfig } from "./config.ts";
+import { type MatchConfig, timeLimitFor } from "./config.ts";
 import { Match, type PlayResult, type UndoResult } from "./match.ts";
 import type { Deal, MatchServices, MoveRecord, PlayerIdentity } from "./services.ts";
+
+/** What a host can choose. A best of 3 cannot be played yet, so it counts as unknown. */
+const PLAYABLE_FORMATS: readonly MatchFormat[] = ["single", "timeLimit"];
 
 interface Player {
   readonly sessionId: string;
@@ -32,6 +36,7 @@ interface Player {
 export function createFriendMatchRoom(services: MatchServices, config: MatchConfig) {
   return class FriendMatchRoom extends Room {
     readonly #players = new Map<string, Player>();
+    #format: MatchFormat = "single";
     #match: Match | null = null;
     #resultSent = false;
     #deal: Deal | null = null;
@@ -53,8 +58,12 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       return identity;
     }
 
-    /** The client's options are never read: nothing about a match is up to the client. */
-    override onCreate(): void {
+    /**
+     * `options` come from the host and are untrusted: they can be anything. Only the format is
+     * read, and nothing else about a match is up to a client. The friend's options are never read.
+     */
+    override onCreate(options: unknown): void {
+      this.#format = readFormat(options);
       this.roomId = randomBytes(16).toString("base64url");
       this.maxClients = 2;
       this.maxMessagesPerSecond = config.maxMessagesPerSecond;
@@ -62,14 +71,14 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       void this.setPrivate();
 
       this.onMessage("move", (client, payload: unknown) => {
-        this.#onMove(client, payload);
+        if (this.#isForThisMatch(payload)) this.#onMove(client, payload);
       });
       this.onMessage("undo", (client, payload: unknown) => {
-        this.#onUndo(client, payload);
+        if (this.#isForThisMatch(payload)) this.#onUndo(client, payload);
       });
-      this.onMessage("resign", (client) => {
+      this.onMessage("resign", (client, payload: unknown) => {
         const player = this.#players.get(client.sessionId);
-        if (player === undefined) return;
+        if (player === undefined || !this.#isForThisMatch(payload)) return;
         this.#match?.forfeit(player.info.playerId, "quit", Date.now());
         this.#finishIfDecided();
       });
@@ -209,10 +218,12 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       const transform = DEAL_TRANSFORMS[randomInt(DEAL_TRANSFORMS.length)] as DealTransform;
       const [host, friend] = [...this.#players.values()] as [Player, Player];
       const startsAt = Date.now() + config.startDelayMs;
-      const endsAt = config.timeLimitMs === null ? null : startsAt + config.timeLimitMs;
+      const timeLimitMs = timeLimitFor(this.#format, config);
+      const endsAt = timeLimitMs === null ? null : startsAt + timeLimitMs;
       const match = new Match({
         matchId: randomUUID(),
         mode: "friend",
+        format: this.#format,
         players: [host.info, friend.info],
         deck: createDeal(seed, transform),
         startsAt,
@@ -234,6 +245,12 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
         }),
       );
       for (const sessionId of this.#players.keys()) this.#sendSnapshot(sessionId, "matchFound");
+    }
+
+    /** False for a late message from an earlier game. Older apps do not name the match. */
+    #isForThisMatch(payload: unknown): boolean {
+      const matchId = field(payload, "matchId");
+      return matchId === undefined || matchId === this.#match?.matchId;
     }
 
     #onMove(client: Client, payload: unknown): void {
@@ -389,6 +406,12 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
 /** Refuses a player who wants to join. The app gets the reason as the error's `message`. */
 function refusal(code: number, reason: ErrorReason): ServerError {
   return new ServerError(code, reason);
+}
+
+/** Returns one of the known names or "single", never the value that the client sent. */
+function readFormat(options: unknown): MatchFormat {
+  const format = field(options, "format");
+  return PLAYABLE_FORMATS.find((playable) => playable === format) ?? "single";
 }
 
 function field(payload: unknown, name: string): unknown {
