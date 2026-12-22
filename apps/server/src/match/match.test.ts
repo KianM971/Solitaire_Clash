@@ -138,7 +138,7 @@ test("a snapshot shows the own game and only the shape of the opponent's", () =>
   expect(Object.keys(snapshot).sort()).toEqual(
     [
       ...["endsAt", "matchId", "mode", "opponents", "progress", "result", "rules", "startsAt"],
-      ...["penaltyMs", "state", "undoCount", "you"],
+      ...["format", "penaltyMs", "series", "state", "undoCount", "you"],
     ].sort(),
   );
   expect(snapshot.you.playerId).toBe("anna");
@@ -203,6 +203,7 @@ test("undoing a foundation card counts for the time-out", () => {
     reason: "timeout",
     forfeit: null,
     endedAt: END,
+    series: null,
     standings: [
       {
         playerId: "anna",

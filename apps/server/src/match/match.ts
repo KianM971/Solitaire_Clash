@@ -193,6 +193,8 @@ export class Match {
     return {
       matchId: this.matchId,
       mode: this.mode,
+      format: "single",
+      series: null,
       rules: this.rules,
       you: side.info,
       opponents: [this.#opponent(playerId).info],
@@ -210,6 +212,7 @@ export class Match {
     return {
       matchId: this.matchId,
       ...this.#result,
+      series: null,
       standings: this.#sides.map(finalStanding),
       rating: null, // Only unrated friend matches exist so far.
     };

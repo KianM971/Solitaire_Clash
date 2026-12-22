@@ -35,6 +35,8 @@ const fieldsOf = <T>(fields: Readonly<Record<keyof T, true>>) => Object.keys(fie
 const SNAPSHOT_FIELDS = fieldsOf<MatchSnapshot>({
   matchId: true,
   mode: true,
+  format: true,
+  series: true,
   rules: true,
   you: true,
   opponents: true,
@@ -80,6 +82,7 @@ const MESSAGE_FIELDS: { readonly [T in keyof ServerMessages]?: readonly string[]
     reason: true,
     forfeit: true,
     endedAt: true,
+    series: true,
     standings: true,
     rating: true,
   }),

@@ -49,6 +49,8 @@ function snapshot(matchId = "match-1"): MatchSnapshot {
   return {
     matchId,
     mode: "friend",
+    format: "single",
+    series: null,
     you: player("me"),
     opponents: [player("friend")],
     rules: MATCH_RULES.friend,

@@ -16,6 +16,7 @@ const standing = (playerId: string, more: Partial<FinalStanding> = {}): FinalSta
 
 const end = (more: Partial<MatchEndMessage>): MatchEndMessage => ({
   matchId: "m",
+  series: null,
   winnerId: YOU,
   reason: "timeout",
   forfeit: null,
