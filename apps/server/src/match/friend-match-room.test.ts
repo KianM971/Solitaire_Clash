@@ -484,6 +484,30 @@ test("undo works over the network, is stored, and the card can be drawn again", 
   expect(ben.all("undoAccepted")).toEqual([]);
 });
 
+test("a move, an undo or a resignation for another match is ignored", async () => {
+  const [anna, ben] = await startMatch(server.port);
+  const { matchId } = await anna.wait("matchFound");
+  await anna.play(firstMove);
+  for (const other of ["other", "", null, 1, {}]) {
+    const late = { matchId: other as string };
+    anna.send("move", { seq: 1, move: { type: "draw" }, ...late });
+    anna.send("undo", { seq: 1, ...late });
+    anna.send("resign", late);
+  }
+  await anna.sync();
+  expect(anna.all("moveAccepted")).toHaveLength(1);
+  expect(anna.all("moveRejected")).toEqual([]);
+  expect(anna.all("undoAccepted")).toEqual([]);
+  expect(anna.all("matchEnd")).toEqual([]);
+
+  anna.send("undo", { seq: 1, matchId });
+  await anna.wait("undoAccepted");
+  anna.send("move", { seq: 2, move: firstMove, matchId });
+  await anna.wait("moveAccepted", 2);
+  anna.send("resign", { matchId });
+  expect(await ben.wait("matchEnd")).toMatchObject({ winnerId: "guest-ben", reason: "forfeit" });
+});
+
 test("resigning loses at once, and the player still gets the result", async () => {
   const [anna, ben] = await startMatch(server.port);
   anna.send("resign", {});

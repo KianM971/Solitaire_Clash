@@ -71,14 +71,14 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       void this.setPrivate();
 
       this.onMessage("move", (client, payload: unknown) => {
-        this.#onMove(client, payload);
+        if (this.#isForThisMatch(payload)) this.#onMove(client, payload);
       });
       this.onMessage("undo", (client, payload: unknown) => {
-        this.#onUndo(client, payload);
+        if (this.#isForThisMatch(payload)) this.#onUndo(client, payload);
       });
-      this.onMessage("resign", (client) => {
+      this.onMessage("resign", (client, payload: unknown) => {
         const player = this.#players.get(client.sessionId);
-        if (player === undefined) return;
+        if (player === undefined || !this.#isForThisMatch(payload)) return;
         this.#match?.forfeit(player.info.playerId, "quit", Date.now());
         this.#finishIfDecided();
       });
@@ -245,6 +245,12 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
         }),
       );
       for (const sessionId of this.#players.keys()) this.#sendSnapshot(sessionId, "matchFound");
+    }
+
+    /** False for a late message from an earlier game. Older apps do not name the match. */
+    #isForThisMatch(payload: unknown): boolean {
+      const matchId = field(payload, "matchId");
+      return matchId === undefined || matchId === this.#match?.matchId;
     }
 
     #onMove(client: Client, payload: unknown): void {

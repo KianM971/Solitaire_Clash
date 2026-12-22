@@ -103,3 +103,11 @@ test("the package exports the functions both halves need", () => {
     compareAtTimeout: expect.any(Function),
   });
 });
+
+test("everything that changes a running game can say which match it is for", () => {
+  expectTypeOf<ClientMessages["move" | "undo" | "resign"]["matchId"]>().toEqualTypeOf<
+    string | undefined
+  >();
+  // Apps from before `matchId` existed.
+  expectTypeOf<Record<string, never>>().toExtend<ClientMessages["resign"]>();
+});

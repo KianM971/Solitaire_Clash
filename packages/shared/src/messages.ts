@@ -157,12 +157,19 @@ export interface MoveMessage {
    */
   readonly seq: number;
   readonly move: Move;
+  /**
+   * The match this belongs to. The server ignores a message for any other match, so one that arrives
+   * late cannot count in the next game of a series. Optional only for apps from before it existed.
+   */
+  readonly matchId?: string;
 }
 
 /** Takes back the last move that is not undone yet. It can be repeated back to the deal. */
 export interface UndoMessage {
   /** Like in `MoveMessage`. An undo uses up a number too, so `moveCount` goes up by one. */
   readonly seq: number;
+  /** Like in `MoveMessage`. */
+  readonly matchId?: string;
 }
 
 /** The answer to an accepted `move`. Every accepted move gets one, in order. */
@@ -269,9 +276,9 @@ export interface ClientMessages {
   readonly undo: UndoMessage;
   /**
    * Loses the match at once. The player stays connected and gets `matchEnd`. In a series this gives
-   * up only the running game; leaving the room loses the series.
+   * up only the running game; leaving the room loses the series. `matchId` is like in `MoveMessage`.
    */
-  readonly resign: Record<string, never>;
+  readonly resign: { readonly matchId?: string };
   /** Arcade only. */
   readonly powerUpUsed: { readonly powerUpId: string };
   readonly clockSync: { readonly clientSentAt: number };
