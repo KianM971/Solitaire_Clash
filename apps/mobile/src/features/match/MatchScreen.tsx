@@ -1,4 +1,4 @@
-import { isCleared, type Move, revealCount } from "@solitaire-clash/shared";
+import { isCleared, type MatchFormat, type Move, revealCount } from "@solitaire-clash/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
@@ -13,6 +13,7 @@ import { Board } from "../board/Board.tsx";
 import { feedbackForMove } from "../board/feedback.ts";
 import { CountdownOverlay } from "./CountdownOverlay.tsx";
 import { DevPanel } from "./DevPanel.tsx";
+import { FORMAT_TEXT } from "./format.ts";
 import { MatchClock } from "./MatchClock.tsx";
 import { MatchEndOverlay } from "./MatchEndOverlay.tsx";
 import { PlayOnBanner, ReconnectBanner, RejectionNotice } from "./MatchNotices.tsx";
@@ -76,9 +77,12 @@ export function MatchScreenFrame({ children }: { children: ReactNode }) {
 /** The match itself, for any session: the queue's (above), a friend match's or the first race's. */
 export function MatchView({
   session,
+  format = null,
   hint = null,
 }: {
   session: MatchSession;
+  /** For friend matches, where the host chose it. */
+  format?: MatchFormat | null;
   /** Shown in the bottom bar, next to Undo. */
   hint?: ReactNode;
 }) {
@@ -178,7 +182,7 @@ export function MatchView({
           />
         )}
         <Text style={styles.mode} maxFontSizeMultiplier={maxScale.tight}>
-          {info.mode.toUpperCase()}
+          {(format === "timeLimit" ? FORMAT_TEXT[format].name : info.mode).toUpperCase()}
         </Text>
         <MatchClock session={session} />
       </View>
@@ -220,7 +224,10 @@ export function MatchView({
       </View>
       <DevPanel dev={session.dev} />
       <RejectionNotice session={session} />
-      <CountdownOverlay session={session} />
+      <CountdownOverlay
+        session={session}
+        caption={format === null ? undefined : FORMAT_TEXT[format].name}
+      />
       <MatchEndOverlay session={session} onDone={goHome} />
     </View>
   );
