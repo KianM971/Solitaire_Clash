@@ -1,22 +1,41 @@
 import { type Card, isRed } from "@solitaire-clash/shared";
 import { memo } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { colors } from "../../ui/theme";
+import { Image, StyleSheet, Text, View } from "react-native";
+import { useEquipped } from "../../lib/cosmeticsStorage";
 import { rankLabel, suitSymbol } from "./cardFace";
+import { cardRadius } from "./layout";
+import { backLook, faceLook } from "./looks";
 
 interface FaceProps {
   readonly width: number;
   readonly height: number;
+  /** Shows this cosmetic instead of the equipped one, for previews. */
+  readonly itemId?: string;
 }
 
 /** The face of a card, drawn with plain views and text. */
-export const CardFront = memo(function CardFront({ card, width }: FaceProps & { card: Card }) {
-  const color = isRed(card.suit) ? colors.suitRed : colors.suitBlack;
+export const CardFront = memo(function CardFront({
+  card,
+  width,
+  itemId,
+}: FaceProps & { card: Card }) {
+  const equipped = useEquipped("cardFace");
+  const look = faceLook(itemId ?? equipped);
+  const color = isRed(card.suit) ? look.red : look.black;
   const corner = Math.round(width * 0.34);
   return (
-    <View style={[StyleSheet.absoluteFill, styles.front, { borderRadius: width * 0.09 }]}>
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        styles.front,
+        { borderRadius: cardRadius(width), backgroundColor: look.paper, borderColor: look.edge },
+      ]}
+    >
       <View style={[styles.corner, { left: width * 0.07, top: width * 0.03 }]}>
-        <Text allowFontScaling={false} style={[styles.rank, { color, fontSize: corner }]}>
+        <Text
+          allowFontScaling={false}
+          style={[styles.rank, { color, fontSize: corner, fontFamily: look.rankFont }]}
+        >
           {rankLabel(card.rank)}
         </Text>
         <Text
@@ -39,23 +58,28 @@ export const CardFront = memo(function CardFront({ card, width }: FaceProps & { 
   );
 });
 
-/** The back of a card. Every face-down card looks the same, so it gives nothing away. */
-export const CardBack = memo(function CardBack({ width }: FaceProps) {
-  const inset = Math.max(2, Math.round(width * 0.07));
+/**
+ * The back of a card. Every face-down card looks the same, so it gives nothing away: it must never
+ * depend on the card, its place or the time.
+ */
+export const CardBack = memo(function CardBack({ width, height, itemId }: FaceProps) {
+  const equipped = useEquipped("cardBack");
+  const look = backLook(itemId ?? equipped);
   return (
-    <View style={[StyleSheet.absoluteFill, styles.back, { borderRadius: width * 0.09 }]}>
-      <View
-        style={[styles.backInner, { margin: inset, borderRadius: width * 0.06, borderWidth: 1 }]}
-      />
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        { borderRadius: cardRadius(width), backgroundColor: look.fill },
+      ]}
+    >
+      <Image source={look.image} resizeMode="stretch" fadeDuration={0} style={{ width, height }} />
     </View>
   );
 });
 
 const styles = StyleSheet.create({
   front: {
-    backgroundColor: colors.cardFace,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.cardEdge,
     overflow: "hidden",
   },
   corner: {
@@ -72,15 +96,5 @@ const styles = StyleSheet.create({
   },
   center: {
     position: "absolute",
-  },
-  back: {
-    backgroundColor: colors.cardBack,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.cardEdge,
-  },
-  backInner: {
-    flex: 1,
-    borderColor: colors.cardBackLine,
-    backgroundColor: colors.cardBackInner,
   },
 });
