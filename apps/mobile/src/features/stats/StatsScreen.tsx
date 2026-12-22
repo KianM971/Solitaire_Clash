@@ -4,8 +4,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useSoloStats } from "../../lib/settingsStorage";
 import { winRate } from "../../lib/soloStats";
 import { Button } from "../../ui/Button";
-import { colors, maxScale, radius, type } from "../../ui/theme";
+import { colors, MAX_CONTENT_WIDTH, maxScale, radius, type } from "../../ui/theme";
 import { formatClock } from "../match/format";
+import { RankGuide } from "../rating/RankGuide";
 
 const NOTHING = "\u2013";
 
@@ -17,7 +18,7 @@ export function StatsScreen() {
   const fastest = stats.fastestWinMs === null ? NOTHING : formatClock(stats.fastestWinMs, false);
   return (
     <SafeAreaView style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.column, styles.content]}>
         <View style={styles.heading}>
           <Text style={styles.title} accessibilityRole="header">
             Your stats
@@ -34,11 +35,14 @@ export function StatsScreen() {
           <Tile label="Games won" value={String(stats.won)} />
           <Tile label="Games played" value={String(stats.played)} />
         </View>
+        <RankGuide />
       </ScrollView>
-      <Button
-        label="Done"
-        onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-      />
+      <View style={styles.column}>
+        <Button
+          label="Done"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+        />
+      </View>
     </SafeAreaView>
   );
 }
@@ -65,6 +69,7 @@ function Tile({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, padding: 24 },
+  column: { width: "100%", maxWidth: MAX_CONTENT_WIDTH, alignSelf: "center" },
   content: { gap: 24, paddingBottom: 24 },
   heading: { gap: 8 },
   title: { ...type.title, color: colors.text },
