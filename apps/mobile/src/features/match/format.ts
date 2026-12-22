@@ -64,20 +64,6 @@ export function endReasonText(result: MatchEndMessage, you: string, opponentName
   }
 }
 
-/** The player's rating after the match. Null in unrated matches. */
-export function ratingText(rating: MatchEndMessage["rating"]): string | null {
-  if (rating === null) return null;
-  const { before, after, placementMatchesLeft } = rating;
-  if (after === null) {
-    return placementMatchesLeft === 1
-      ? "1 placement match left until you get a rating"
-      : `${placementMatchesLeft} placement matches left until you get a rating`;
-  }
-  if (before === null) return `Placement done. Your rating: ${after}`;
-  const change = after - before;
-  return `Rating ${before} \u2192 ${after} (${change >= 0 ? "+" : "\u2212"}${Math.abs(change)})`;
-}
-
 export interface StandingRow {
   readonly label: string;
   readonly you: string;

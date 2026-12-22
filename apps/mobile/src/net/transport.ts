@@ -39,6 +39,13 @@ export interface MatchTransport {
   leave(): void;
 }
 
+/**
+ * A place in the ranks to try out, for the running match:
+ * - `placement`: the second of the placement matches. `lastPlacement`: the one that gives a rating.
+ * - `beforePromotion`: a win goes up a tier. `beforeDemotion`: a loss goes down one.
+ */
+export type DevRating = "placement" | "lastPlacement" | "beforePromotion" | "beforeDemotion";
+
 /** Test and dev controls that only the fake server offers. Null for a real server. */
 export interface MatchDevHooks {
   /** The server rejects the next move or undo it would have accepted. */
@@ -51,6 +58,8 @@ export interface MatchDevHooks {
   clearOpponent(leadMs: number): void;
   /** Ends the match now as if the time limit had run out. */
   forceTimeout(): void;
+  /** Changes the player's own rating in the running match. Does nothing in unrated matches. */
+  setRating(rating: DevRating): void;
   /** How long the server waits for a lost player before they forfeit. */
   readonly reconnectGraceMs: number;
 }

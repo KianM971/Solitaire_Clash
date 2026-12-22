@@ -15,6 +15,11 @@ export function DevPanel({ dev }: { dev: MatchDevHooks | null }) {
     ["Opponent drops 3 s", () => dev.dropOpponent(3000)],
     ["Opponent clears, 20 s left", () => dev.clearOpponent(20_000)],
     ["Force timeout", () => dev.forceTimeout()],
+    ["Opponent forfeits", () => dev.dropOpponent(dev.reconnectGraceMs + 2000)],
+    ["Placement", () => dev.setRating("placement")],
+    ["Last placement", () => dev.setRating("lastPlacement")],
+    ["Win promotes", () => dev.setRating("beforePromotion")],
+    ["Loss demotes", () => dev.setRating("beforeDemotion")],
   ];
   return (
     <View style={styles.panel}>

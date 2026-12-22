@@ -1,6 +1,6 @@
 import type { FinalStanding, MatchEndMessage } from "@solitaire-clash/shared";
 import { describe, expect, it } from "vitest";
-import { endReasonText, formatRaceTime, ratingText, standingRows } from "./format.ts";
+import { endReasonText, formatRaceTime, standingRows } from "./format.ts";
 
 const YOU = "you";
 const THEM = "them";
@@ -56,25 +56,6 @@ describe("endReasonText", () => {
     expect(text({ reason: "cleared" })).toBe("You cleared the deal first.");
     expect(text({ reason: "cleared", winnerId: THEM })).toBe("Kim cleared the deal first.");
     expect(text({ reason: "aborted", winnerId: null })).toMatch(/does not count/);
-  });
-});
-
-describe("ratingText", () => {
-  it("handles placement matches, the first rating and later changes", () => {
-    expect(ratingText(null)).toBeNull();
-    expect(ratingText({ before: null, after: null, placementMatchesLeft: 4 })).toMatch(
-      /^4 placement matches left/,
-    );
-    expect(ratingText({ before: null, after: null, placementMatchesLeft: 1 })).toMatch(
-      /^1 placement match left/,
-    );
-    expect(ratingText({ before: null, after: 1480, placementMatchesLeft: 0 })).toBe(
-      "Placement done. Your rating: 1480",
-    );
-    expect(ratingText({ before: 1500, after: 1512, placementMatchesLeft: 0 })).toContain("(+12)");
-    expect(ratingText({ before: 1500, after: 1488, placementMatchesLeft: 0 })).toContain(
-      "(\u221212)",
-    );
   });
 });
 
