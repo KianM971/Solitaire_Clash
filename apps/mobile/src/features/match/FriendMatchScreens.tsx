@@ -20,7 +20,7 @@ import { guestName, isGuestName, setGuestName } from "../../net/guestLogin.ts";
 import { type Invite, inviteReasonText } from "../../net/invite/inviteApi.ts";
 import { inviteMessage, readInviteCode } from "../../net/invite/inviteLink.ts";
 import { Button } from "../../ui/Button.tsx";
-import { colors, radius } from "../../ui/theme.ts";
+import { colors, radius, type } from "../../ui/theme.ts";
 import { MatchScreenFrame, MatchView } from "./MatchScreen.tsx";
 import { type FriendOpening, useFriendSession } from "./useFriendSession.ts";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
@@ -198,7 +198,7 @@ function Waiting({ text, invite }: { text: string; invite: Invite | null }) {
           )}
         </View>
       )}
-      <ActivityIndicator color={colors.accent} />
+      <ActivityIndicator color={colors.textDim} />
       <Text style={styles.text}>{text}</Text>
       <Button label="Cancel" kind="plain" onPress={() => goHome(router)} />
     </View>
@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
     maxWidth: 360,
   },
   start: { flexGrow: 1, padding: 24, gap: 28 },
-  title: { color: colors.text, fontSize: 32, fontWeight: "800" },
+  title: { ...type.title, color: colors.text },
   section: { gap: 10 },
   input: {
     minHeight: 48,
@@ -250,8 +250,8 @@ const styles = StyleSheet.create({
   /** The server's codes are 22 characters long. */
   longCode: { fontSize: 20, letterSpacing: 0.5 },
   note: { color: colors.textDim, fontSize: 14, textAlign: "center" },
-  label: { color: colors.textDim, fontSize: 12, fontWeight: "700", letterSpacing: 1 },
-  code: { color: colors.text, fontSize: 32, fontWeight: "800", letterSpacing: 4 },
+  label: { ...type.small, color: colors.textDim },
+  code: { color: colors.text, fontSize: 32, fontWeight: "500", letterSpacing: 4 },
   text: { color: colors.text, fontSize: 16, textAlign: "center" },
   hint: { color: colors.warning, fontSize: 13, textAlign: "center" },
 });

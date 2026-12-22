@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSoloStats } from "../../lib/settingsStorage";
 import { preloadSounds } from "../../lib/sound";
 import { Button } from "../../ui/Button";
-import { colors, radius } from "../../ui/theme";
+import { colors, maxScale, radius, type } from "../../ui/theme";
 import { Board } from "../board/Board";
 import { formatClock } from "../match/format";
 import { elapsedMs, type SinglePlayerGame } from "./game";
@@ -54,11 +54,15 @@ export function SinglePlayerScreen() {
       <Stack.Screen options={{ gestureEnabled: !running }} />
       <View style={styles.header}>
         <Pressable accessibilityRole="button" onPress={confirmHome} hitSlop={12}>
-          <Text style={styles.headerButton}>{"\u2039"} Home</Text>
+          <Text style={styles.headerButton} maxFontSizeMultiplier={maxScale.tight}>
+            {"\u2039"} Home
+          </Text>
         </Pressable>
         <View style={styles.stats}>
           <Clock game={game} />
-          <Text style={styles.stat}>{view.moveCount} moves</Text>
+          <Text style={styles.stat} maxFontSizeMultiplier={maxScale.tight}>
+            {view.moveCount} moves
+          </Text>
         </View>
       </View>
 
@@ -72,24 +76,30 @@ export function SinglePlayerScreen() {
         />
         {won && (
           <Animated.View entering={FadeInDown.delay(900).duration(350)} style={styles.winPanel}>
-            <Text style={styles.winTitle}>Cleared!</Text>
-            <Text style={styles.winDetail}>
+            <Text style={styles.winTitle} maxFontSizeMultiplier={maxScale.large}>
+              Cleared!
+            </Text>
+            <Text style={styles.winDetail} maxFontSizeMultiplier={maxScale.large}>
               {formatClock(elapsedMs(game, Date.now()), false)} · {view.moveCount} moves
             </Text>
-            {beatRecord && <Text style={styles.record}>Your fastest win!</Text>}
+            {beatRecord && (
+              <Text style={styles.record} maxFontSizeMultiplier={maxScale.large}>
+                Your fastest win!
+              </Text>
+            )}
             <Button label="New game" kind="primary" onPress={controls.newGame} />
           </Animated.View>
         )}
       </View>
 
       <View style={styles.toolbar}>
-        <Button label="New" onPress={confirmNewGame} />
+        <Button label="New" inBar onPress={confirmNewGame} />
         <View style={styles.toolbarMiddle}>
           {controls.canAutoComplete && (
-            <Button label="Auto-complete" kind="primary" onPress={controls.autoComplete} />
+            <Button label="Auto-complete" inBar kind="primary" onPress={controls.autoComplete} />
           )}
         </View>
-        <Button label="Undo" onPress={controls.undo} disabled={!controls.canUndo} />
+        <Button label="Undo" inBar onPress={controls.undo} disabled={!controls.canUndo} />
       </View>
     </View>
   );
@@ -105,7 +115,7 @@ function Clock({ game }: { game: SinglePlayerGame }) {
     return () => clearInterval(timer);
   }, [running]);
   return (
-    <Text style={styles.stat}>
+    <Text style={styles.stat} maxFontSizeMultiplier={maxScale.tight}>
       {formatClock(elapsedMs(game, running ? now : Date.now()), false)}
     </Text>
   );
@@ -175,17 +185,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.large,
     alignItems: "center",
     gap: 8,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.sheet,
     borderWidth: 1,
     borderColor: colors.line,
     zIndex: 5000,
   },
   winTitle: {
+    ...type.display,
     color: colors.positive,
-    fontSize: 28,
-    fontWeight: "800",
   },
-  record: { color: colors.accent, fontSize: 16, fontWeight: "700" },
+  record: { ...type.heading, color: colors.warning },
   winDetail: {
     color: colors.text,
     fontSize: 16,

@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { hasPublicQueue } from "../../net/connect";
 import { Button } from "../../ui/Button";
-import { colors } from "../../ui/theme";
+import { colors, maxScale, type } from "../../ui/theme";
 import { ModeButton } from "./ModeButton";
 import { TwinHands } from "./TwinHands";
 
@@ -20,7 +20,11 @@ export function HomeScreen() {
         <View style={styles.hero}>
           <TwinHands />
           <View style={styles.heading}>
-            <Text style={styles.title} accessibilityRole="header">
+            <Text
+              style={styles.title}
+              maxFontSizeMultiplier={maxScale.large}
+              accessibilityRole="header"
+            >
               Solitaire Clash
             </Text>
             <Text style={styles.tagline}>Same deal. First to clear it wins.</Text>
@@ -60,10 +64,10 @@ const styles = StyleSheet.create({
   hero: { flexGrow: 1, justifyContent: "center", gap: 36, paddingBottom: 28 },
   heading: { alignItems: "center", gap: 8 },
   title: {
+    ...type.display,
     color: colors.text,
+    // A little smaller than the style, so the name fits on one line.
     fontSize: 40,
-    fontWeight: "800",
-    letterSpacing: -1,
     textAlign: "center",
   },
   tagline: { color: colors.textDim, fontSize: 17, textAlign: "center" },
