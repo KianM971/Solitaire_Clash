@@ -1,6 +1,8 @@
 /** DEVELOPMENT ONLY. Everything here refuses to run in production. */
 import { randomInt } from "node:crypto";
 import type { Seed } from "@solitaire-clash/shared";
+import { loadDevEconomyConfig } from "../economy/dev-config.ts";
+import { createEconomy, createLedger, createMemoryStore, type Economy } from "../economy/index.ts";
 import {
   type Authenticate,
   type DealSource,
@@ -21,7 +23,13 @@ export function createDevServices(): MatchServices {
     deals: createDevDeals(),
     authenticate: createDevGuestLogin(),
     store: new MemoryMatchStore(),
+    economy: createDevEconomy(),
   };
+}
+
+/** Placeholder prices and rewards. All balances are lost when the server stops. */
+export function createDevEconomy(): Economy {
+  return createEconomy(loadDevEconomyConfig(), createLedger({ store: createMemoryStore() }));
 }
 
 export function createDevDeals(seeds: readonly Seed[] = DEV_ONLY_SEEDS): DealSource {
