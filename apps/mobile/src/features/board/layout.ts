@@ -35,6 +35,7 @@ export interface Rect {
 
 const MARGIN = 4;
 const GAP = 3;
+/** Height of a card for a width of 1. The pictures in assets/cosmetics have the same shape. */
 const CARD_RATIO = 1.42;
 
 export function computeLayout(width: number, height: number): BoardLayout {
@@ -104,6 +105,11 @@ export function tableauCardY(
   const down = Math.min(position, faceDownCount);
   const up = Math.max(position - faceDownCount, 0);
   return layout.tableauY + down * spacing.faceDown + up * spacing.faceUp;
+}
+
+/** How round the corners of a card and of an empty pile are. */
+export function cardRadius(width: number): number {
+  return width * 0.09;
 }
 
 export function foundationRect(layout: BoardLayout, suit: Suit): Rect {
