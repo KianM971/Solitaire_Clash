@@ -62,7 +62,9 @@ function Tile({ label, value }: { label: string; value: string }) {
       >
         {value}
       </Text>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.label} maxFontSizeMultiplier={maxScale.label}>
+        {label}
+      </Text>
     </View>
   );
 }
