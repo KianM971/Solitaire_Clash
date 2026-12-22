@@ -123,7 +123,8 @@ function checkMessages(player: TestPlayer, states: readonly GameState[]): void {
       case "matchEnd":
         expect(Object.keys(message).sort()).toEqual(
           [
-            ...["endedAt", "forfeit", "matchId", "rating", "reason", "standings", "winnerId"],
+            ...["endedAt", "forfeit", "matchId", "rating", "reason", "series", "standings"],
+            "winnerId",
           ].sort(),
         );
         expect(cardsIn(message)).toEqual([]);

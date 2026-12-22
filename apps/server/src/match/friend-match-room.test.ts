@@ -63,6 +63,7 @@ test("a whole match: both play, the first to clear the deal wins", async () => {
     reason: "cleared",
     forfeit: null,
     endedAt: expect.any(Number),
+    series: null,
     standings: [
       expect.objectContaining({ playerId: "guest-anna", foundationCount: 52 }),
       expect.objectContaining({ playerId: "guest-ben", moveCount: 60 }),

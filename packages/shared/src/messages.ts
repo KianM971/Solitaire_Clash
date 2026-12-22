@@ -29,8 +29,36 @@ export const MATCH_RULES: Readonly<Record<MatchMode, MatchRules>> = {
 };
 
 /**
- * The Colyseus room for a friend match. The host calls `client.create(FRIEND_MATCH_ROOM)` and gets
- * `inviteCreated`; the friend calls `client.joinById(code)`. The match starts once both are in.
+ * How a match is played. Separate from the mode: a friend match in the format "bestOf3" is still in
+ * the mode "friend", so it is unrated and undo is free. Only the mode "bestOf3" is rated.
+ */
+export type MatchFormat = "single" | "bestOf3" | "timeLimit";
+
+export interface FormatRules {
+  /** Wins that decide the series early. */
+  readonly winsNeeded: 1 | 2;
+  readonly maxGames: 1 | 3;
+  /** For each game. Null: the server's normal limit for this kind of match. */
+  readonly timeLimitMs: number | null;
+}
+
+export const MATCH_FORMATS: Readonly<Record<MatchFormat, FormatRules>> = {
+  single: { winsNeeded: 1, maxGames: 1, timeLimitMs: null },
+  bestOf3: { winsNeeded: 2, maxGames: 3, timeLimitMs: null },
+  timeLimit: { winsNeeded: 1, maxGames: 1, timeLimitMs: 120_000 },
+};
+
+/**
+ * What the host chooses: `client.create(FRIEND_MATCH_ROOM, options)`. The server does not trust it
+ * and plays "single" if it is missing or unknown. The friend cannot change it.
+ */
+export interface FriendMatchOptions {
+  readonly format: MatchFormat;
+}
+
+/**
+ * The Colyseus room for a friend match. The host calls
+ * `client.create(FRIEND_MATCH_ROOM, options)` (see `FriendMatchOptions`) and gets `inviteCreated`; the friend calls `client.joinById(code)`. The match starts once both are in.
  */
 export const FRIEND_MATCH_ROOM = "friendMatch";
 
@@ -66,10 +94,37 @@ export interface OpponentProgress {
   readonly clearedAt: ServerTime | null;
 }
 
+/** Several games between the same players. Each game is a match with its own `matchId` and deal. */
+export interface SeriesState {
+  readonly seriesId: string;
+  /** The running game, or the last one between games. Starts at 1. */
+  readonly gameNumber: number;
+  /** One for each player. A drawn game counts for nobody. */
+  readonly wins: readonly { readonly playerId: string; readonly wins: number }[];
+  /**
+   * When `matchFound` for the next game is due. It can come later if someone is disconnected. Null
+   * while a game runs and once the series is over.
+   */
+  readonly nextGameAt: ServerTime | null;
+  /** Null while the series is not over. */
+  readonly result: {
+    /** Null means a draw, or no result if the reason is "aborted". */
+    readonly winnerId: string | null;
+    /**
+     * "wins": reached the wins needed. "gamesPlayed": all games are played, and more wins decide.
+     * "forfeit": someone left or did not come back. Resigning gives up only the running game.
+     */
+    readonly reason: "wins" | "gamesPlayed" | "forfeit" | "aborted";
+  } | null;
+}
+
 /** Everything the client needs to show a match, at the start or after a reconnect. */
 export interface MatchSnapshot {
   readonly matchId: string;
   readonly mode: MatchMode;
+  readonly format: MatchFormat;
+  /** Null unless the format has more than one game. */
+  readonly series: SeriesState | null;
   readonly rules: MatchRules;
   readonly you: PlayerInfo;
   readonly opponents: readonly PlayerInfo[];
@@ -171,6 +226,8 @@ export interface MatchEndMessage {
     readonly kind: "quit" | "disconnect";
   } | null;
   readonly endedAt: ServerTime;
+  /** The series including this game. Null unless the format has more than one game. */
+  readonly series: SeriesState | null;
   /** One for each player. */
   readonly standings: readonly FinalStanding[];
   /** The player's own rating. Null in unrated matches. */
@@ -210,12 +267,18 @@ export interface ClientMessages {
   readonly leaveQueue: Record<string, never>;
   readonly move: MoveMessage;
   readonly undo: UndoMessage;
-  /** Loses the match at once. The player stays connected and gets `matchEnd`. */
+  /**
+   * Loses the match at once. The player stays connected and gets `matchEnd`. In a series this gives
+   * up only the running game; leaving the room loses the series.
+   */
   readonly resign: Record<string, never>;
   /** Arcade only. */
   readonly powerUpUsed: { readonly powerUpId: string };
   readonly clockSync: { readonly clientSentAt: number };
-  /** Asks for a fresh snapshot after the connection was lost. */
+  /**
+   * Asks for a fresh snapshot after the connection was lost. In a series, the id of any of its
+   * games works, and the answer is always the current game.
+   */
   readonly reconnect: { readonly matchId: string };
 }
 
@@ -238,6 +301,11 @@ export interface ServerMessages {
     readonly usedAt: ServerTime;
   };
   readonly matchEnd: MatchEndMessage;
+  /**
+   * The series changed between two games: someone left, so it is over, or the next game has to
+   * wait for a disconnected player. All other changes come with `matchFound` and `matchEnd`.
+   */
+  readonly seriesUpdate: SeriesState;
   readonly reconnect: MatchSnapshot;
   readonly economyEvent: EconomyEvent;
   /**
