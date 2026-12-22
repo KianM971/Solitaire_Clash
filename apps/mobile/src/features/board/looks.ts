@@ -5,8 +5,11 @@
 import { DEFAULT_COSMETICS } from "@solitaire-clash/shared";
 // Made by scripts/make-placeholder-art.mjs.
 import brassBack from "../../../assets/cosmetics/back.brass.png";
+import lockedBurgundyBack from "../../../assets/cosmetics/back.burgundy.locked.png";
 import burgundyBack from "../../../assets/cosmetics/back.burgundy.png";
+import lockedFeltBack from "../../../assets/cosmetics/back.felt.locked.png";
 import feltBack from "../../../assets/cosmetics/back.felt.png";
+import lockedIvoryBack from "../../../assets/cosmetics/back.ivory.locked.png";
 import ivoryBack from "../../../assets/cosmetics/back.ivory.png";
 import { colors } from "../../ui/theme.ts";
 
@@ -36,6 +39,8 @@ export interface FaceLook {
 
 export interface BackLook {
   readonly image: number;
+  /** The same in grey, for the shop. Missing for the default, which everyone has. */
+  readonly lockedImage?: number;
   /** Shown until the picture is there, so a card is never see-through. */
   readonly fill: string;
 }
@@ -67,9 +72,9 @@ export const FACE_LOOKS: Readonly<Record<string, FaceLook>> = {
 
 export const BACK_LOOKS: Readonly<Record<string, BackLook>> = {
   "back.brass": { image: brassBack, fill: art.lacquer },
-  "back.burgundy": { image: burgundyBack, fill: art.burgundy },
-  "back.felt": { image: feltBack, fill: art.deepFelt },
-  "back.ivory": { image: ivoryBack, fill: art.ivory },
+  "back.burgundy": { image: burgundyBack, lockedImage: lockedBurgundyBack, fill: art.burgundy },
+  "back.felt": { image: feltBack, lockedImage: lockedFeltBack, fill: art.deepFelt },
+  "back.ivory": { image: ivoryBack, lockedImage: lockedIvoryBack, fill: art.ivory },
 };
 
 export const TABLE_LOOKS: Readonly<Record<string, TableLook>> = {
@@ -101,3 +106,24 @@ export function backLook(itemId: string): BackLook {
 export function tableLook(itemId: string): TableLook {
   return TABLE_LOOKS[itemId] ?? (TABLE_LOOKS[DEFAULT_COSMETICS.table] as TableLook);
 }
+
+/** In grey, for something the player does not have yet. */
+export function lockedFace(look: FaceLook): FaceLook {
+  return {
+    ...look,
+    paper: colors.lockedArt,
+    edge: colors.lockedGlyph,
+    red: colors.lockedGlyph,
+    black: colors.lockedGlyph,
+  };
+}
+
+export function lockedBack(look: BackLook): BackLook {
+  return { image: look.lockedImage ?? look.image, fill: colors.lockedArt };
+}
+
+export const LOCKED_TABLE: TableLook = {
+  color: colors.lockedArt,
+  shade: shade(colors.lockedArt, colors.surface),
+  slot: colors.lockedGlyph,
+};
