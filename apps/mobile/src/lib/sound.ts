@@ -7,6 +7,7 @@ import pickup from "../../assets/sounds/pickup.wav";
 import win from "../../assets/sounds/win.wav";
 import type { SoundName } from "./feedbackNames";
 import { settingsStore } from "./settingsStorage";
+import { createVoicePool, type VoicePool } from "./voicePool";
 
 export type { SoundName } from "./feedbackNames";
 
@@ -21,7 +22,20 @@ const VOLUME: Record<SoundName, number> = {
   win: 0.8,
 };
 
-let players: Partial<Record<SoundName, AudioPlayer>> | null = null;
+/**
+ * Copies of each sound that can play at the same time. Foundation needs the most: in auto-complete
+ * it starts every 95 ms and lasts 0.55 s.
+ */
+const VOICES: Record<SoundName, number> = {
+  pickup: 2,
+  drop: 3,
+  flip: 3,
+  invalid: 2,
+  foundation: 7,
+  win: 1,
+};
+
+let pools: Partial<Record<SoundName, VoicePool>> | null = null;
 
 /**
  * Loads every sound once so playback starts at once. Call early, outside any gesture.
@@ -30,31 +44,32 @@ let players: Partial<Record<SoundName, AudioPlayer>> | null = null;
  * not media, so a muted phone stays quiet. They mix with the player's own music.
  */
 export function preloadSounds(): void {
-  if (players !== null) return;
-  players = {};
+  if (pools !== null) return;
+  pools = {};
   setAudioModeAsync({ playsInSilentMode: false, interruptionMode: "mixWithOthers" }).catch(
     () => {},
   );
   for (const name of Object.keys(SOURCES) as SoundName[]) {
-    try {
-      const player = createAudioPlayer(SOURCES[name]);
-      player.volume = VOLUME[name];
-      players[name] = player;
-    } catch {
-      // A sound that fails to load is skipped; the game plays on silently.
+    const players: AudioPlayer[] = [];
+    for (let count = 0; count < VOICES[name]; count++) {
+      try {
+        players.push(createAudioPlayer(SOURCES[name]));
+      } catch {
+        // A copy that fails to load is skipped; the game plays on with fewer, or silently.
+      }
     }
+    const pool = createVoicePool(players, () => Date.now());
+    players.forEach((player, index) => {
+      player.addListener("playbackStatusUpdate", (status) => {
+        if (status.didJustFinish) pool.finished(index);
+      });
+    });
+    pools[name] = pool;
   }
 }
 
 /** Plays a sound from the start without waiting for it, unless sound is off. Never throws. */
 export function playSound(name: SoundName): void {
   if (!settingsStore.getState().sound) return;
-  const player = players?.[name];
-  if (player === undefined) return;
-  try {
-    player.seekTo(0).catch(() => {});
-    player.play();
-  } catch {
-    // Audio is a nice-to-have: ignore playback errors.
-  }
+  pools?.[name]?.play(VOLUME[name]);
 }
