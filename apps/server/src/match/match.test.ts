@@ -1,4 +1,10 @@
-import { createDeal, type MatchMode, type PlayerInfo } from "@solitaire-clash/shared";
+import {
+  createDeal,
+  MATCH_FORMATS,
+  type MatchFormat,
+  type MatchMode,
+  type PlayerInfo,
+} from "@solitaire-clash/shared";
 import { expect, test } from "vitest";
 import { Match } from "./match.ts";
 import { TEST_SEED, WINNING_MOVES } from "./test-helpers.ts";
@@ -10,10 +16,15 @@ function player(playerId: string): PlayerInfo {
   return { playerId, displayName: playerId, rating: null, title: null, isGhost: false };
 }
 
-function createMatch(endsAt: number | null = END, mode: MatchMode = "friend"): Match {
+function createMatch(
+  endsAt: number | null = END,
+  mode: MatchMode = "friend",
+  format: MatchFormat = "single",
+): Match {
   return new Match({
     matchId: "match",
     mode,
+    format,
     players: [player("anna"), player("ben")],
     deck: createDeal(TEST_SEED),
     startsAt: START,
@@ -240,6 +251,62 @@ test("an aborted match has no winner", () => {
   playUntil(match, "ben", movesFor(3), START);
   match.abort(START + 9);
   expect(match.snapshot("anna").result).toMatchObject({ winnerId: null, reason: "aborted" });
+});
+
+const TWO_MINUTES_END = START + 120_000;
+
+function createTwoMinuteMatch(): Match {
+  expect(MATCH_FORMATS.timeLimit.timeLimitMs).toBe(120_000);
+  return createMatch(TWO_MINUTES_END, "friend", "timeLimit");
+}
+
+test("a snapshot has the format of the match", () => {
+  expect(createMatch().snapshot("anna")).toMatchObject({ format: "single", series: null });
+  expect(createTwoMinuteMatch().snapshot("anna")).toMatchObject({
+    format: "timeLimit",
+    series: null,
+    rules: { rated: false, undo: true, undoPenaltyMs: 0, powerUps: false },
+  });
+});
+
+test("a 2-minute match: at time-out the most foundation cards win", () => {
+  const match = createTwoMinuteMatch();
+  playUntil(match, "anna", movesFor(4), START + 10);
+  playUntil(match, "ben", movesFor(5), TWO_MINUTES_END - 1);
+  match.settle(TWO_MINUTES_END - 1);
+  expect(match.result).toBeNull();
+  expect(match.decidesAt()).toBe(TWO_MINUTES_END);
+  // Too late, even though the timer has not fired yet.
+  const late = { seq: movesFor(4), move: WINNING_MOVES[movesFor(4)] };
+  expect(match.play("anna", late, TWO_MINUTES_END)).toMatchObject({
+    type: "rejected",
+    message: { reason: "matchNotRunning" },
+  });
+  expect(match.endMessage()).toMatchObject({
+    winnerId: "ben",
+    reason: "timeout",
+    endedAt: TWO_MINUTES_END,
+    series: null,
+    standings: [{ foundationCount: 4 }, { foundationCount: 5 }],
+  });
+});
+
+test("a 2-minute match without any foundation cards, or with an exact tie, is a draw", () => {
+  for (const moves of [0, movesFor(3)]) {
+    const match = createTwoMinuteMatch();
+    playUntil(match, "anna", moves, START + 20);
+    playUntil(match, "ben", moves, START + 20);
+    match.settle(TWO_MINUTES_END);
+    expect(match.result).toMatchObject({ winnerId: null, reason: "timeout" });
+  }
+});
+
+test("a 2-minute match ends at once when a player clears the deal, and undo is free", () => {
+  const match = createTwoMinuteMatch();
+  wasteUndos(match, "anna", 3, START);
+  clear(match, "anna", 60_000);
+  expect(match.result).toMatchObject({ winnerId: "anna", reason: "cleared", endedAt: 60_000 });
+  expect(match.snapshot("anna").penaltyMs).toBe(0);
 });
 
 /** Undoes the last move and plays it again, `times` times. */

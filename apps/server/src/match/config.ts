@@ -1,5 +1,7 @@
+import { MATCH_FORMATS, type MatchFormat } from "@solitaire-clash/shared";
+
 export interface MatchConfig {
-  /** Null means no time limit. */
+  /** For formats without a limit of their own (see `timeLimitFor`). Null means no time limit. */
   readonly timeLimitMs: number | null;
   /** How long a disconnected player may take to come back before they forfeit. */
   readonly reconnectGraceMs: number;
@@ -22,6 +24,11 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   progressIntervalMs: 1_000,
   maxMessagesPerSecond: 100,
 };
+
+/** The time limit of one game. Null means no time limit. */
+export function timeLimitFor(format: MatchFormat, config: MatchConfig): number | null {
+  return MATCH_FORMATS[format].timeLimitMs ?? config.timeLimitMs;
+}
 
 const ONE_DAY_IN_SECONDS = 24 * 60 * 60;
 

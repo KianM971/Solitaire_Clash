@@ -3,13 +3,17 @@ export type EconomyErrorCode =
   | "insufficientFunds"
   /** An item count would drop below zero. */
   | "insufficientItems"
+  /** The player has this cosmetic already. Having it twice would be worth nothing. */
+  | "alreadyOwned"
+  /** The player wants to use a cosmetic they do not have. */
+  | "notOwned"
   /** A balance or item count would become too large to store exactly. */
   | "overflow"
   /** The same key, match or purchase was used before with different content. */
   | "conflict"
   /** Malformed input: a bug in the calling code, or an unchecked client message. */
   | "invalid"
-  /** No such reward, product, table or table match. */
+  /** No such reward, product, cosmetic, table or table match. */
   | "notFound";
 
 /** Nothing was changed when this is thrown. */
