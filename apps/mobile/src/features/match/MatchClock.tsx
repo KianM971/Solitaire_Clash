@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from "react-native";
-import { colors } from "../../ui/theme.ts";
+import { colors, maxScale } from "../../ui/theme.ts";
 import { formatClock } from "./format.ts";
 import { shownPenaltyMs } from "./optimistic.ts";
 import { type MatchSession, useMatchState, useOwnNow, useServerNow } from "./useMatch.ts";
@@ -21,8 +21,12 @@ export function MatchClock({ session }: { session: MatchSession }) {
   if (now < info.startsAt && phase === "playing") {
     return (
       <View style={styles.box}>
-        <Text style={styles.label}>Starts in</Text>
-        <Text style={styles.time}>{Math.ceil((info.startsAt - now) / 1000)}</Text>
+        <Text style={styles.label} maxFontSizeMultiplier={maxScale.tight}>
+          Starts in
+        </Text>
+        <Text style={styles.time} maxFontSizeMultiplier={maxScale.tight}>
+          {Math.ceil((info.startsAt - now) / 1000)}
+        </Text>
       </View>
     );
   }
@@ -31,8 +35,12 @@ export function MatchClock({ session }: { session: MatchSession }) {
   if (info.endsAt === null) {
     return (
       <View style={styles.box}>
-        <Text style={styles.label}>Time</Text>
-        <Text style={styles.time}>{ended ? "–" : formatClock(ownNow - info.startsAt, false)}</Text>
+        <Text style={styles.label} maxFontSizeMultiplier={maxScale.tight}>
+          Time
+        </Text>
+        <Text style={styles.time} maxFontSizeMultiplier={maxScale.tight}>
+          {ended ? "–" : formatClock(ownNow - info.startsAt, false)}
+        </Text>
         <Penalty ms={penaltyMs} />
       </View>
     );
@@ -40,8 +48,13 @@ export function MatchClock({ session }: { session: MatchSession }) {
   const left = info.endsAt - ownNow;
   return (
     <View style={styles.box}>
-      <Text style={styles.label}>Time left</Text>
-      <Text style={[styles.time, left < 30_000 && !ended && styles.urgent]}>
+      <Text style={styles.label} maxFontSizeMultiplier={maxScale.tight}>
+        Time left
+      </Text>
+      <Text
+        style={[styles.time, left < 30_000 && !ended && styles.urgent]}
+        maxFontSizeMultiplier={maxScale.tight}
+      >
         {formatClock(ended ? 0 : left, true)}
       </Text>
       <Penalty ms={penaltyMs} />
@@ -54,7 +67,11 @@ function Penalty({ ms }: { ms: number }) {
   if (ms === 0) return null;
   const seconds = ms / 1000;
   return (
-    <Text style={styles.penalty} accessibilityLabel={`${seconds} seconds of undo penalty`}>
+    <Text
+      style={styles.penalty}
+      maxFontSizeMultiplier={maxScale.tight}
+      accessibilityLabel={`${seconds} seconds of undo penalty`}
+    >
       +{seconds} s undo
     </Text>
   );
@@ -63,7 +80,7 @@ function Penalty({ ms }: { ms: number }) {
 const styles = StyleSheet.create({
   box: { alignItems: "center", minWidth: 72 },
   label: { fontSize: 11, color: colors.textDim, textTransform: "uppercase" },
-  time: { fontSize: 22, fontWeight: "700", color: colors.text, fontVariant: ["tabular-nums"] },
-  penalty: { fontSize: 11, fontWeight: "600", color: colors.warning },
+  time: { fontSize: 22, fontWeight: "500", color: colors.text, fontVariant: ["tabular-nums"] },
+  penalty: { fontSize: 11, fontWeight: "500", color: colors.warning },
   urgent: { color: colors.negative },
 });

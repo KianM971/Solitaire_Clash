@@ -1,8 +1,8 @@
 import { useEffect } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { giveFeedback } from "../../lib/feedback.ts";
 import { Button } from "../../ui/Button.tsx";
-import { colors, radius } from "../../ui/theme.ts";
+import { colors, maxScale, radius, type } from "../../ui/theme.ts";
 import { endReasonText, OUTCOME_TITLE, ratingText, standingRows } from "./format.ts";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
 
@@ -27,16 +27,29 @@ export function MatchEndOverlay({
   const rating = ratingText(result.rating);
   const rows = standingRows(result, you, info.startsAt);
   return (
-    <View style={styles.backdrop}>
+    // Scrolls only if it does not fit, for example with very large text.
+    <ScrollView
+      style={styles.backdrop}
+      contentContainerStyle={styles.center}
+      alwaysBounceVertical={false}
+    >
       <View style={styles.card} accessibilityViewIsModal>
-        <Text style={[styles.title, styles[outcome]]}>{OUTCOME_TITLE[outcome]}</Text>
+        <Text style={[styles.title, styles[outcome]]} maxFontSizeMultiplier={maxScale.large}>
+          {OUTCOME_TITLE[outcome]}
+        </Text>
         <Text style={styles.reason}>{endReasonText(result, you, opponentName)}</Text>
         {rows.length > 0 && (
           <View style={styles.table}>
             <View style={styles.row}>
               <Text style={styles.label} />
-              <Text style={[styles.value, styles.you]}>You</Text>
-              <Text style={[styles.value, styles.opponent]} numberOfLines={1}>
+              <Text style={[styles.value, styles.you]} maxFontSizeMultiplier={maxScale.tight}>
+                You
+              </Text>
+              <Text
+                style={[styles.value, styles.opponent]}
+                maxFontSizeMultiplier={maxScale.tight}
+                numberOfLines={1}
+              >
                 {opponentName}
               </Text>
             </View>
@@ -47,9 +60,15 @@ export function MatchEndOverlay({
                 accessible
                 accessibilityLabel={`${row.label}: you ${row.you}, ${opponentName} ${row.opponent}`}
               >
-                <Text style={styles.label}>{row.label}</Text>
-                <Text style={styles.value}>{row.you}</Text>
-                <Text style={styles.value}>{row.opponent}</Text>
+                <Text style={styles.label} maxFontSizeMultiplier={maxScale.tight}>
+                  {row.label}
+                </Text>
+                <Text style={styles.value} maxFontSizeMultiplier={maxScale.tight}>
+                  {row.you}
+                </Text>
+                <Text style={styles.value} maxFontSizeMultiplier={maxScale.tight}>
+                  {row.opponent}
+                </Text>
               </View>
             ))}
           </View>
@@ -57,7 +76,7 @@ export function MatchEndOverlay({
         {rating !== null && <Text style={styles.rating}>{rating}</Text>}
         <Button label="Done" kind="primary" onPress={onDone} />
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -65,14 +84,12 @@ const styles = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFill,
     backgroundColor: colors.scrim,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 24,
     // Above the board, whose cards raise themselves while they move.
     zIndex: 5000,
   },
+  center: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.sheet,
     borderColor: colors.line,
     borderWidth: 1,
     borderRadius: radius.large,
@@ -82,7 +99,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 380,
   },
-  title: { fontSize: 32, fontWeight: "800" },
+  title: { ...type.display, textAlign: "center" },
   win: { color: colors.positive },
   loss: { color: colors.negative },
   draw: { color: colors.text },
@@ -94,12 +111,12 @@ const styles = StyleSheet.create({
   value: {
     flex: 1,
     fontSize: 15,
-    fontWeight: "600",
+    fontWeight: "500",
     color: colors.text,
     textAlign: "right",
     fontVariant: ["tabular-nums"],
   },
   you: { color: colors.accent },
   opponent: { color: colors.opponent },
-  rating: { fontSize: 15, fontWeight: "600", color: colors.text, textAlign: "center" },
+  rating: { fontSize: 15, fontWeight: "500", color: colors.text, textAlign: "center" },
 });

@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, Text } from "react-native";
-import { colors, radius } from "./theme";
+import { StyleSheet, Text } from "react-native";
+import { PressableScale } from "./PressableScale";
+import { colors, maxScale, type } from "./theme";
 
 export interface ButtonProps {
   readonly label: string;
@@ -7,25 +8,32 @@ export interface ButtonProps {
   /** `primary` for the one main action on a screen, `plain` for text only (Cancel, Close). */
   readonly kind?: "primary" | "secondary" | "plain";
   readonly disabled?: boolean;
+  /** In the bar below the board, where up to three buttons share the width. */
+  readonly inBar?: boolean;
 }
 
 /** The app's button. At least 48 points high, so it is easy to hit with a thumb. */
-export function Button({ label, onPress, kind = "secondary", disabled = false }: ButtonProps) {
+export function Button({
+  label,
+  onPress,
+  kind = "secondary",
+  disabled = false,
+  inBar = false,
+}: ButtonProps) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
+    <PressableScale
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        kind !== "plain" && styles[kind],
-        pressed && styles.pressed,
-        disabled && styles.disabled,
-      ]}
+      withHaptic={false}
+      style={[styles.button, kind !== "plain" && styles[kind], disabled && styles.disabled]}
     >
-      <Text style={[styles.label, kind === "primary" && styles.primaryLabel]}>{label}</Text>
-    </Pressable>
+      <Text
+        style={[styles.label, kind === "primary" && styles.primaryLabel]}
+        maxFontSizeMultiplier={inBar ? maxScale.bar : maxScale.label}
+      >
+        {label}
+      </Text>
+    </PressableScale>
   );
 }
 
@@ -34,14 +42,15 @@ const styles = StyleSheet.create({
     minHeight: 48,
     minWidth: 76,
     paddingHorizontal: 18,
-    borderRadius: radius.medium,
+    paddingVertical: 10,
+    borderRadius: 24,
+    borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
   },
-  primary: { backgroundColor: colors.accent },
+  primary: { backgroundColor: colors.primary },
   secondary: { backgroundColor: colors.surfaceRaised },
-  pressed: { opacity: 0.7 },
-  disabled: { opacity: 0.35 },
-  label: { color: colors.text, fontSize: 16, fontWeight: "600" },
-  primaryLabel: { color: colors.onBright, fontWeight: "700" },
+  disabled: { opacity: 0.45 },
+  label: { ...type.heading, color: colors.text, textAlign: "center" },
+  primaryLabel: { color: colors.onBright },
 });

@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, Text } from "react-native";
-import { colors, radius } from "../../ui/theme";
+import { StyleSheet, Text } from "react-native";
+import { PressableScale } from "../../ui/PressableScale";
+import { colors, radius, type } from "../../ui/theme";
 
 interface ModeButtonProps {
   readonly title: string;
@@ -19,22 +20,15 @@ export function ModeButton({
   disabled = false,
 }: ModeButtonProps) {
   return (
-    <Pressable
-      accessibilityRole="button"
+    <PressableScale
       accessibilityLabel={`${title}. ${detail}`}
-      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        primary && styles.primary,
-        pressed && styles.pressed,
-        disabled && styles.disabled,
-      ]}
+      style={[styles.button, primary && styles.primary, disabled && styles.disabled]}
     >
       <Text style={[styles.title, primary && styles.onPrimary]}>{title}</Text>
       <Text style={[styles.detail, primary && styles.onPrimary]}>{detail}</Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -46,12 +40,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderRadius: radius.large,
+    borderCurve: "continuous",
     backgroundColor: colors.surfaceRaised,
   },
-  primary: { backgroundColor: colors.accent },
-  pressed: { opacity: 0.7 },
+  primary: { backgroundColor: colors.primary },
   disabled: { opacity: 0.45 },
-  title: { color: colors.text, fontSize: 18, fontWeight: "700" },
-  detail: { color: colors.textDim, fontSize: 14 },
+  title: { ...type.heading, color: colors.text },
+  detail: { ...type.body, color: colors.textDim },
   onPrimary: { color: colors.onBright },
 });
