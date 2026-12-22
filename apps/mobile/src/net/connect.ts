@@ -1,14 +1,22 @@
 /**
- * The one place that decides which server a match talks to: the real Colyseus server when
+ * The one place that decides which server the app talks to: the real Colyseus server when
  * EXPO_PUBLIC_SERVER_URL is set, the in-process fake server otherwise.
  *
- * This is the only file outside src/net/fake/ that may import from it.
+ * This is the only file that may import the fake servers: src/net/fake/ and account/fakeAccount.ts.
  */
+import type {
+  AccountConnection,
+  AccountDevHooks,
+  AccountListener,
+} from "./account/accountConnection.ts";
+import { openColyseusAccount } from "./account/colyseusAccount.ts";
+import { FakeAccountServer } from "./account/fakeAccount.ts";
 import { ColyseusInviteApi } from "./colyseus/colyseusInviteApi.ts";
 import { type ColyseusDeps, connectColyseus } from "./colyseus/connectColyseus.ts";
 import { FakeInviteApi, type FakeInviteOptions } from "./fake/fakeInviteApi.ts";
 import { createFakeConnection, type FakeConnectionOptions } from "./fake/fakeTransport.ts";
 import { ghostRaceOptions } from "./ghostRace.ts";
+import { guestName } from "./guestLogin.ts";
 import type { InviteApi } from "./invite/inviteApi.ts";
 import {
   parseServerUrl,
@@ -94,4 +102,31 @@ export function hasPublicQueue(target: ServerTarget = resolveServerTarget()): bo
 /** Whether players log in with a guest name they can choose. The fake server has no login. */
 export function usesGuestLogin(target: ServerTarget = resolveServerTarget()): boolean {
   return target.kind === "colyseus";
+}
+
+/** One for the whole app, so that a new connection finds the same coins and items. */
+const fakeAccounts = new FakeAccountServer();
+
+export interface AccountOptions {
+  readonly target?: ServerTarget;
+  /** Used only by the real server. For tests. */
+  readonly colyseus?: ColyseusDeps;
+}
+
+/** Joins the account room as the current guest. */
+export function openAccount(
+  listener: AccountListener,
+  options: AccountOptions = {},
+): AccountConnection {
+  const target = options.target ?? resolveServerTarget();
+  return target.kind === "colyseus"
+    ? openColyseusAccount(target.endpoint, SERVER_PLACEHOLDERS, listener, options.colyseus)
+    : fakeAccounts.open(guestName(), listener);
+}
+
+/** Null for a real server. */
+export function accountDevHooks(
+  target: ServerTarget = resolveServerTarget(),
+): AccountDevHooks | null {
+  return target.kind === "fake" ? fakeAccounts : null;
 }

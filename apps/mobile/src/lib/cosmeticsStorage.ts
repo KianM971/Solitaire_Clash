@@ -1,17 +1,7 @@
 import type { CosmeticSlot } from "@solitaire-clash/shared";
-import { Platform, Settings } from "react-native";
 import { useStore } from "zustand";
 import { createCosmeticsStore, type Equipped } from "./cosmetics";
-import type { SettingsStorage } from "./settings";
-
-/** The same storage as in settingsStorage.ts, which keeps its own to itself. */
-const phoneStorage: SettingsStorage =
-  Platform.OS === "ios"
-    ? {
-        read: (key) => Settings.get(key),
-        write: (key, value) => Settings.set({ [key]: value }),
-      }
-    : { read: () => undefined, write: () => {} };
+import { phoneStorage } from "./settingsStorage";
 
 const cosmeticsStore = createCosmeticsStore(phoneStorage);
 
