@@ -1,4 +1,3 @@
-import type { MatchFormat, MatchSnapshot } from "@solitaire-clash/shared";
 import { useEffect, useState } from "react";
 import { type Invite, inviteErrorText } from "../../net/invite/inviteApi.ts";
 import type { MatchConnection } from "../../net/transport.ts";
@@ -17,8 +16,6 @@ export type FriendSessionState =
       readonly status: "ready";
       readonly session: MatchSession;
       readonly invite: Invite | null;
-      /** What the host chose, as the server says. Null until the match is found. */
-      readonly format: MatchFormat | null;
     };
 
 /**
@@ -39,13 +36,9 @@ export function useFriendSession(open: () => Promise<FriendOpening>): FriendSess
           connection.transport.leave();
           return;
         }
-        const showFormat = ({ format }: MatchSnapshot) =>
-          setState((now) => (now.status === "ready" ? { ...now, format } : now));
-        connection.transport.onMessage("matchFound", showFormat);
-        connection.transport.onMessage("reconnect", showFormat);
         opened = openMatchSession(connection);
         opened.client.waitForMatch();
-        setState({ status: "ready", session: opened, invite, format: null });
+        setState({ status: "ready", session: opened, invite });
       },
       (error: unknown) => {
         if (!cancelled) setState({ status: "failed", message: inviteErrorText(error) });
