@@ -41,6 +41,9 @@ export function SettingsScreen() {
             }}
           />
         </View>
+        {__DEV__ && (
+          <Button label="Dev: show the welcome screen" onPress={() => router.push("/welcome")} />
+        )}
       </ScrollView>
       <Button
         label="Done"
