@@ -2,6 +2,7 @@ import { Platform, Settings } from "react-native";
 import { useStore } from "zustand";
 import { createFirstRun } from "./firstRun";
 import { createSettingsStore, type SettingsState, type SettingsStorage } from "./settings";
+import { createSoloStats, type SoloStats } from "./soloStats";
 
 /**
  * React Native's own key-value storage (NSUserDefaults). It is iOS only, like v1 of the app. On
@@ -18,6 +19,12 @@ const phoneStorage: SettingsStorage =
 export const settingsStore = createSettingsStore(phoneStorage);
 
 export const firstRun = createFirstRun(phoneStorage);
+
+export const soloStats = createSoloStats(phoneStorage);
+
+export function useSoloStats(): SoloStats {
+  return useStore(soloStats);
+}
 
 export function useSettings(): SettingsState {
   return useStore(settingsStore);
