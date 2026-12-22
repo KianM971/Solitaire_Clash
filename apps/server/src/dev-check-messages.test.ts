@@ -90,6 +90,8 @@ test("finds fields that are not in the contract, in every part of a message", ()
   const snapshot: MatchSnapshot = {
     matchId: "match",
     mode: "friend",
+    format: "single",
+    series: null,
     rules: MATCH_RULES.friend,
     you: player("host"),
     opponents: [player("friend")],
@@ -127,6 +129,7 @@ test("finds fields that are not in the contract, in every part of a message", ()
     reason: "timeout",
     forfeit: null,
     endedAt: 1,
+    series: null,
     standings: [{ ...standing, ...field }],
     rating: null,
   });

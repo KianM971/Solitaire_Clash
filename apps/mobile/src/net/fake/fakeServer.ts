@@ -515,6 +515,7 @@ export class FakeMatchServer {
     const delta = winnerId === null ? 0 : winnerId === HUMAN_ID ? 12 : -12;
     const ending: MatchEndMessage = {
       matchId: this.matchId,
+      series: null,
       winnerId,
       reason,
       forfeit,
@@ -548,6 +549,8 @@ export class FakeMatchServer {
     return {
       matchId: this.matchId,
       mode: this.options.mode,
+      format: "single",
+      series: null,
       you: human.info,
       opponents: [bot.info],
       rules: MATCH_RULES[this.options.mode],

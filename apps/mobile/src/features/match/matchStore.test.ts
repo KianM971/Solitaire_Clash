@@ -336,6 +336,8 @@ describe("match client", () => {
     const snapshot: MatchSnapshot = {
       matchId: "m",
       mode: "friend",
+      format: "single",
+      series: null,
       rules: MATCH_RULES.friend,
       you: { ...player, playerId: "a" },
       opponents: [{ ...player, playerId: "b" }],

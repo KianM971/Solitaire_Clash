@@ -84,7 +84,7 @@ describe.each([1, 3] as const)("solver (draw %i)", (drawCount) => {
     }
     expect(agreed.solvable).toBeGreaterThan(10);
     expect(agreed.unsolvable).toBeGreaterThan(0);
-  }, 20_000);
+  });
 
   test("leaving out useless moves never changes the answer", () => {
     const search = new Search(5_000);
@@ -101,7 +101,7 @@ describe.each([1, 3] as const)("solver (draw %i)", (drawCount) => {
       agreed[all]++;
     }
     expect(Math.min(agreed.solved, agreed.unsolvable)).toBeGreaterThan(10);
-  }, 20_000);
+  });
 });
 
 test.each([
