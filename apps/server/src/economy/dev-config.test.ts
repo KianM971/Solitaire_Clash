@@ -18,7 +18,7 @@ test("every cosmetic except the defaults is for sale under its own id", () => {
   expect([...products.keys()]).toEqual(sold);
   for (const itemId of sold) {
     expect(products.get(itemId)).toEqual({
-      price: { currency: "coins", amount: 500 },
+      price: { currency: "coins", amount: 20 },
       items: [{ itemId, quantity: 1 }],
     });
   }
