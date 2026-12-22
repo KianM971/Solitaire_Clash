@@ -42,6 +42,29 @@ that was already applied somewhere.
 - **Friend invite reward** at most once per account.
 - **Matches:** one deal and transform per match, at most one winner, one move per match, seat and
   `seq`, one rating per player and mode.
+- **Series:** a match belongs to a series exactly when its format is `bestOf3`. Its game number is 1
+  to 3 and used once per series. Players keep their seats in all games.
+- **Series results:** a series that ended has a reason, and only `gamesPlayed` can be a draw.
+
+## Formats and series
+
+`matches.format` says how a match was played, `matches.mode` which kind of match it was: a Best of 3
+against a friend has the mode `friend` and the format `bestOf3`. Every new match must name its
+format. Matches from before the column existed are `single`.
+
+The server creates the `series` row first, then one match per game with `series_id` and
+`game_number`. When the series is over, it sets `ended_at`, `end_reason` and `winner_seat` (null for
+a draw). The winner is a seat and not a player id, so the result outlives the account. Who sat there
+is in `match_players`.
+
+An aborted match or series keeps `ended_at` and `end_reason` null. "aborted" is not a stored reason,
+because it counts for nobody.
+
+## Equipped cosmetics
+
+**No row in `equipped_cosmetics` means the default** (`DEFAULT_COSMETICS` in the contract). Everyone
+has the defaults, so they are never in `inventory`, and `equipped_cosmetics` only accepts items from
+there. To equip a default, delete the row of that slot.
 
 ## Closed to the public API
 
@@ -69,8 +92,8 @@ the rest in the same transaction:
 | Their seat in matches   | `match_players.player_id`                   | Anonymized: set to null, result and moves stay so the opponent's history survives |
 | Ledger rows             | `ledger.player_id`                          | Anonymized: set to null, the booking stays                                        |
 
-`matches`, `match_moves`, `deals` and `seasons` hold no account data. A match that has ledger rows
-cannot be deleted, and neither can a deal that was played.
+`matches`, `match_moves`, `series`, `deals` and `seasons` hold no account data. A match that has
+ledger rows cannot be deleted, and neither can a deal that was played or a series that has matches.
 
 The server must do two things first: end or forfeit a running match, and revoke the Sign in with
 Apple token, which Apple requires.
