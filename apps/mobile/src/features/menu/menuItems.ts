@@ -11,7 +11,7 @@ export interface MenuItem {
 }
 
 export const MENU_ITEMS: readonly MenuItem[] = [
-  { icon: "rewards", label: "Rewards", href: null },
+  { icon: "rewards", label: "Rewards", href: "/rewards" },
   { icon: "faces", label: "Faces", href: "/customise/faces" },
   { icon: "backs", label: "Backs", href: "/customise/backs" },
   { icon: "tables", label: "Tables", href: "/customise/tables" },
