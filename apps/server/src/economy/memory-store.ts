@@ -1,5 +1,11 @@
 import type { Balances } from "@solitaire-clash/shared";
-import type { EconomyStore, EconomyTransaction, LedgerEntry, TableMatch } from "./store.ts";
+import type {
+  EconomyStore,
+  EconomyTransaction,
+  EquippedCosmetics,
+  LedgerEntry,
+  TableMatch,
+} from "./store.ts";
 
 const NO_BALANCES: Balances = { coins: 0, gems: 0, xp: 0 };
 
@@ -8,6 +14,7 @@ export function createMemoryStore(): EconomyStore {
   const balances = new Map<string, Balances>();
   const items = new Map<string, Map<string, number>>();
   const entries = new Map<string, LedgerEntry>();
+  const equipped = new Map<string, EquippedCosmetics>();
   const tableMatches = new Map<string, TableMatch>();
   let lastTransaction: Promise<unknown> = Promise.resolve();
 
@@ -50,6 +57,12 @@ export function createMemoryStore(): EconomyStore {
           set(entries, copy.idempotencyKey, copy);
           set(balances, copy.playerId, copy.event.balances);
           for (const { itemId, count } of copy.itemCounts) set(owned, itemId, count);
+        }),
+      getEquipped: (playerId) => access(() => equipped.get(playerId) ?? {}),
+      setEquipped: (playerId, slot, itemId) =>
+        access(() => {
+          const { [slot]: _replaced, ...others } = equipped.get(playerId) ?? {};
+          set(equipped, playerId, itemId === null ? others : { ...others, [slot]: itemId });
         }),
       findTableMatch: (matchId) => access(() => tableMatches.get(matchId) ?? null),
       saveTableMatch: (match) =>

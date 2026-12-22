@@ -21,6 +21,10 @@ function entry(key: string, playerId: string, coins: number, freezes: number): L
   };
 }
 
+function withItems(item: LedgerEntry, ...itemIds: string[]): LedgerEntry {
+  return { ...item, itemCounts: itemIds.map((itemId) => ({ itemId, count: 1 })) };
+}
+
 const match: TableMatch = {
   matchId: "m",
   tableId: "t",
@@ -42,7 +46,61 @@ describe.each<[string, () => EconomyStore]>([["memory store", createMemoryStore]
         });
         expect(await tx.findEntry("a")).toBeNull();
         expect(await tx.listEntries("anna")).toEqual([]);
+        expect(await tx.getEquipped("anna")).toEqual({});
         expect(await tx.findTableMatch("m")).toBeNull();
+      });
+    });
+
+    test("keeps what is equipped apart from balances, items and entries", async () => {
+      const store = createStore();
+      await store.transaction(async (tx) => {
+        // The items first, because a database can insist on them.
+        await tx.appendEntry(withItems(entry("a", "anna", 3, 1), "back.felt", "table.felt"));
+        await tx.appendEntry(withItems(entry("b", "ben", 3, 1), "back.felt"));
+      });
+      const read = () =>
+        store.transaction(async (tx) => [
+          await tx.getAccount("anna"),
+          await tx.listEntries("anna"),
+        ]);
+      const before = await read();
+      await store.transaction(async (tx) => {
+        await tx.setEquipped("anna", "cardBack", "back.felt");
+        await tx.setEquipped("anna", "table", "table.felt");
+        await tx.setEquipped("ben", "cardBack", "back.felt");
+        expect(await tx.getEquipped("anna")).toEqual({
+          cardBack: "back.felt",
+          table: "table.felt",
+        });
+      });
+      await store.transaction(async (tx) => {
+        await tx.setEquipped("anna", "cardBack", null);
+        await tx.setEquipped("anna", "cardFace", null);
+      });
+      await store.transaction(async (tx) => {
+        expect(await tx.getEquipped("anna")).toEqual({ table: "table.felt" });
+        expect(await tx.getEquipped("ben")).toEqual({ cardBack: "back.felt" });
+      });
+      expect(await read()).toEqual(before);
+    });
+
+    test("undoes what was equipped when a transaction fails", async () => {
+      const store = createStore();
+      await store.transaction(async (tx) => {
+        await tx.appendEntry(withItems(entry("a", "anna", 3, 1), "back.felt", "back.ivory"));
+        await tx.appendEntry(withItems(entry("b", "ben", 3, 1), "back.felt"));
+        await tx.setEquipped("anna", "cardBack", "back.felt");
+      });
+      const failing = store.transaction(async (tx) => {
+        await tx.setEquipped("anna", "cardBack", null);
+        await tx.setEquipped("anna", "cardBack", "back.ivory");
+        await tx.setEquipped("ben", "cardBack", "back.felt");
+        throw new Error("failed on purpose");
+      });
+      await expect(failing).rejects.toThrow("failed on purpose");
+      await store.transaction(async (tx) => {
+        expect(await tx.getEquipped("anna")).toEqual({ cardBack: "back.felt" });
+        expect(await tx.getEquipped("ben")).toEqual({});
       });
     });
 

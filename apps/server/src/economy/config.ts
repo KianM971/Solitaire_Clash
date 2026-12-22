@@ -60,6 +60,11 @@ export interface ProductInput {
 /** For `friendInvite`: the one value that is already decided (CLAUDE.md section 10). */
 export const FRIEND_INVITE_REWARD: RewardInput = { gems: 100 };
 
+/** The rewards for `streak` that make up the 7 days of the daily login reward. */
+export const LOGIN_REWARD_IDS: readonly string[] = [1, 2, 3, 4, 5, 6, 7].map(
+  (day) => `login.day${day}`,
+);
+
 const CURRENCIES: readonly Currency[] = ["coins", "gems", "xp"];
 
 const REWARD_REASONS: readonly ConfiguredRewardReason[] = [
@@ -185,6 +190,10 @@ export function parseEconomyConfig(input: unknown): EconomyConfig {
     products: byId(root.get("products"), "config.products", parseProduct),
     tables: byId(root.get("tables"), "config.tables", parseTable),
   };
+
+  for (const id of LOGIN_REWARD_IDS) {
+    if (!config.rewards.streak.has(id)) problems.push(`config.rewards.streak.${id} is missing`);
+  }
 
   // Season rewards can only be earned, never bought (CLAUDE.md section 8).
   const seasonItems = new Set(
