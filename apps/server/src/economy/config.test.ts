@@ -44,6 +44,11 @@ describe("parseEconomyConfig", () => {
       configWith({ rewards: { ...FAKE_CONFIG.rewards, birthday: {} } }),
       "rewards.birthday is not a known setting",
     ],
+    [
+      "a missing day of the login reward",
+      configWith({ rewards: { ...FAKE_CONFIG.rewards, streak: { "login.day1": { coins: 1 } } } }),
+      "rewards.streak.login.day2 is missing",
+    ],
     ["an empty reward", configWithQuest({}), "quest.q gives nothing"],
     ["a missing reward", configWithQuest(undefined), "quest.q is missing"],
     ["a misspelled currency", configWithQuest({ coin: 5 }), "quest.q.coin is not a known setting"],

@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type {
-  EconomyEvent,
-  MatchEndMessage,
-  MatchMode,
-  RewardReason,
+import {
+  type CosmeticSlot,
+  type EconomyEvent,
+  MATCH_FORMATS,
+  type MatchEndMessage,
+  type MatchFormat,
+  type MatchMode,
+  type RewardReason,
+  type SeriesState,
 } from "@solitaire-clash/shared";
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, expectTypeOf, test } from "vitest";
 import { createDatabase } from "./client.ts";
 import * as schema from "./schema.ts";
@@ -25,6 +29,7 @@ const {
   profiles,
   ratings,
   seasons,
+  series,
 } = schema;
 
 let t: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -45,6 +50,12 @@ test("the migrations match the schema", async () => {
 test("the enums match the contract", () => {
   type Values<T extends { enumValues: readonly unknown[] }> = T["enumValues"][number];
   expectTypeOf<Values<typeof schema.matchMode>>().toEqualTypeOf<MatchMode>();
+  expectTypeOf<Values<typeof schema.matchFormat>>().toEqualTypeOf<MatchFormat>();
+  expectTypeOf<Values<typeof schema.cosmeticSlot>>().toEqualTypeOf<CosmeticSlot>();
+  expectTypeOf<Values<typeof schema.seriesEndReason>>().toEqualTypeOf<
+    // An aborted series is stored without an end, like an aborted match.
+    Exclude<NonNullable<SeriesState["result"]>["reason"], "aborted">
+  >();
   expectTypeOf<Values<typeof schema.matchEndReason>>().toEqualTypeOf<
     // An aborted match is stored without an end.
     Exclude<MatchEndMessage["reason"], "aborted">
@@ -66,7 +77,7 @@ describe("Supabase's public API", () => {
        from pg_class where relnamespace = 'public'::regnamespace
        and relkind in ('r', 'p', 'v', 'm', 'f')`,
     );
-    expect(tables.rows.length).toBeGreaterThanOrEqual(13);
+    expect(tables.rows.length).toBeGreaterThanOrEqual(14);
     // Views and foreign tables would bypass row level security, so only plain tables are allowed.
     expect(tables.rows.filter((table) => table.kind !== "r" || !table.rls)).toEqual([]);
     expect((await t.client.query("select * from pg_policies")).rows).toEqual([]);
@@ -223,6 +234,106 @@ describe("matches", () => {
   });
 });
 
+describe("formats and series", () => {
+  test("the checks on matches fit the formats in the contract", () => {
+    const withSeries = Object.entries(MATCH_FORMATS).filter(([, rules]) => rules.maxGames > 1);
+    // If this fails, the checks on `matches` that name "bestOf3" and 3 games must change too.
+    expect(withSeries).toEqual([["bestOf3", expect.objectContaining({ maxGames: 3 })]]);
+  });
+
+  test("every match needs a format", async () => {
+    const { format: _, ...match } = {
+      mode: "friend" as const,
+      format: "single" as const,
+      dealId: await t.addDeal(),
+      swapRedSuits: false,
+      swapBlackSuits: false,
+      swapColors: false,
+      startsAt: new Date(),
+    };
+    const withoutFormat = t.db.insert(matches).values(match as typeof matches.$inferInsert);
+    expect(await failure(withoutFormat)).toBe("23502");
+    await t.db.insert(matches).values({ ...match, format: "timeLimit" });
+  });
+
+  test("a series has games 1 to 3, each once", async () => {
+    const seriesId = await t.addSeries();
+    for (const gameNumber of [1, 2, 3]) await t.addGame(seriesId, gameNumber);
+    expect(await failure(t.addGame(seriesId, 2))).toBe("matches_game_once_per_series");
+    expect(await failure(t.addGame(seriesId, 0))).toBe("matches_game_number_valid");
+    expect(await failure(t.addGame(seriesId, 4))).toBe("matches_game_number_valid");
+    await t.addGame(await t.addSeries(), 2);
+  });
+
+  test("a match has a series and game number exactly when its format has several games", async () => {
+    const seriesId = await t.addSeries();
+    const matchId = await t.addMatch();
+    const change = (values: Partial<typeof matches.$inferInsert>) =>
+      t.db.update(matches).set(values).where(eq(matches.id, matchId));
+    for (const format of ["single", "timeLimit"] as const) {
+      expect(await failure(change({ format, seriesId, gameNumber: 1 }))).toBe(
+        "matches_series_for_format",
+      );
+    }
+    expect(await failure(change({ format: "bestOf3" }))).toBe("matches_series_for_format");
+    expect(await failure(change({ gameNumber: 1 }))).toBe("matches_series_with_game_number");
+    expect(await failure(change({ format: "bestOf3", seriesId }))).toBe(
+      "matches_series_with_game_number",
+    );
+    expect(await failure(t.addGame(randomUUID(), 1))).toBe("matches_series_id_series_id_fk");
+    await change({ format: "bestOf3", seriesId, gameNumber: 1 });
+    const remove = t.db.delete(series).where(eq(series.id, seriesId));
+    expect(await failure(remove)).toBe("matches_series_id_series_id_fk");
+  });
+
+  const endedAt = new Date();
+  test.each([
+    { endedAt, endReason: "wins", winnerSeat: 0 },
+    { endedAt, endReason: "forfeit", winnerSeat: 1 },
+    { endedAt, endReason: "gamesPlayed", winnerSeat: 1 },
+    { endedAt, endReason: "gamesPlayed", winnerSeat: null },
+  ] as const)("stores the result %o", async (result) => {
+    const id = await t.addSeries();
+    await t.db.update(series).set(result).where(eq(series.id, id));
+    expect(await t.db.select().from(series).where(eq(series.id, id))).toEqual([{ id, ...result }]);
+  });
+
+  test.each([
+    ["series_ended_with_reason", { endedAt }],
+    ["series_ended_with_reason", { endReason: "gamesPlayed" }],
+    ["series_winner_with_reason", { winnerSeat: 0 }],
+    ["series_winner_seat_valid", { endedAt, endReason: "wins", winnerSeat: 2 }],
+    ["series_winner_seat_valid", { endedAt, endReason: "wins", winnerSeat: -1 }],
+    ["series_draw_only_after_all_games", { endedAt, endReason: "wins" }],
+    ["series_draw_only_after_all_games", { endedAt, endReason: "forfeit" }],
+  ] as const)("%s rejects %o", async (constraint, result) => {
+    expect(await failure(t.db.insert(series).values(result))).toBe(constraint);
+  });
+
+  test("players keep their seats in a series", async () => {
+    const [a, b, stranger] = [await t.addPlayer(), await t.addPlayer(), await t.addPlayer()];
+    const seriesId = await t.addSeries();
+    await t.addGame(seriesId, 1, a, b);
+    const second = await t.addGame(seriesId, 2, a, b);
+    const third = await t.addGame(seriesId, 3);
+    const seats = (...playerIds: string[]) =>
+      t.db
+        .insert(matchPlayers)
+        .values(playerIds.map((playerId, seat) => ({ matchId: third, seat, playerId })));
+    expect(await failure(seats(b, a))).toBe("match_players_series_seat");
+    expect(await failure(seats(a, stranger))).toBe("match_players_series_seat");
+    const replace = t.db
+      .update(matchPlayers)
+      .set({ playerId: stranger })
+      .where(and(eq(matchPlayers.matchId, second), eq(matchPlayers.seat, 1)));
+    expect(await failure(replace)).toBe("match_players_series_seat");
+    await seats(a, b);
+    // Another series, or no series, is free to seat them the other way round.
+    await t.addGame(await t.addSeries(), 1, b, a);
+    await t.addMatch(b, a);
+  });
+});
+
 describe("friends, invites and seasons", () => {
   test("a friendship is stored once, whoever comes first", async () => {
     const [playerA, playerB] = [await t.addPlayer(), await t.addPlayer()].sort() as [
@@ -333,4 +444,53 @@ test("deleting the auth user removes the player and keeps the opponent's history
   // Both accounts of a match can be deleted.
   await t.client.query("delete from auth.users where id = $1", [opponent]);
   expect(await t.db.$count(matchPlayers, eq(matchPlayers.matchId, matchId))).toBe(2);
+});
+
+test("the result of a series survives when both accounts are deleted", async () => {
+  const [winner, loser] = [await t.addPlayer(), await t.addPlayer()];
+  const seriesId = await t.addSeries();
+  for (const gameNumber of [1, 2]) {
+    const matchId = await t.addGame(seriesId, gameNumber, loser, winner);
+    for (const [seat, result] of [
+      [0, "loss"],
+      [1, "win"],
+    ] as const) {
+      await t.db
+        .update(matchPlayers)
+        .set({ result })
+        .where(and(eq(matchPlayers.matchId, matchId), eq(matchPlayers.seat, seat)));
+    }
+  }
+  const result = { endedAt: new Date(), endReason: "wins", winnerSeat: 1 } as const;
+  await t.db.update(series).set(result).where(eq(series.id, seriesId));
+
+  const seats = () =>
+    t.db
+      .select({
+        gameNumber: matches.gameNumber,
+        seat: matchPlayers.seat,
+        playerId: matchPlayers.playerId,
+        result: matchPlayers.result,
+      })
+      .from(matchPlayers)
+      .innerJoin(matches, eq(matches.id, matchPlayers.matchId))
+      .where(eq(matches.seriesId, seriesId))
+      .orderBy(matches.gameNumber, matchPlayers.seat);
+  const remove = async (id: string) => {
+    await t.client.exec("set role supabase_auth_admin");
+    await t.client.query("delete from auth.users where id = $1", [id]);
+    await t.client.exec("reset role");
+  };
+  const expected = (loserId: string | null, winnerId: string | null) =>
+    [1, 2].flatMap((gameNumber) => [
+      { gameNumber, seat: 0, playerId: loserId, result: "loss" },
+      { gameNumber, seat: 1, playerId: winnerId, result: "win" },
+    ]);
+
+  await remove(winner);
+  expect(await seats()).toEqual(expected(loser, null));
+  await remove(loser);
+  expect(await seats()).toEqual(expected(null, null));
+  const stored = await t.db.select().from(series).where(eq(series.id, seriesId));
+  expect(stored).toEqual([{ id: seriesId, ...result }]);
 });

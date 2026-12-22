@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Currency, EconomyEvent } from "@solitaire-clash/shared";
+import { type WatchAccount, watchStore } from "./account-changes.ts";
 import { EconomyError } from "./errors.ts";
 import type { Account, EconomyStore, EconomyTransaction, LedgerEntry } from "./store.ts";
 
@@ -26,7 +27,9 @@ export interface LedgerResult {
 
 /** The only way to change coins, gems, xp and inventory. */
 export interface Ledger {
+  /** Always use this store, never the one from `LedgerOptions`: that one does not notify. */
   readonly store: EconomyStore;
+  readonly watchAccount: WatchAccount;
   getAccount(playerId: string): Promise<Account>;
   /**
    * Makes a change in a transaction of its own. Throws an `EconomyError` and changes nothing if the
@@ -47,7 +50,8 @@ export interface LedgerOptions {
 const CURRENCIES: readonly Currency[] = ["coins", "gems", "xp"];
 
 export function createLedger(options: LedgerOptions): Ledger {
-  const { store, now = Date.now, newId = () => crypto.randomUUID() } = options;
+  const { now = Date.now, newId = () => crypto.randomUUID() } = options;
+  const { store, watchAccount } = watchStore(options.store);
 
   async function applyIn(tx: EconomyTransaction, draft: EntryDraft): Promise<LedgerResult> {
     checkDraft(draft);
@@ -80,6 +84,7 @@ export function createLedger(options: LedgerOptions): Ledger {
 
   return {
     store,
+    watchAccount,
     getAccount: (playerId) => store.transaction((tx) => tx.getAccount(playerId)),
     apply: (draft) => store.transaction((tx) => applyIn(tx, draft)),
     applyIn,
