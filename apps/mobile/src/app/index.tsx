@@ -19,6 +19,7 @@ export default function HomeScreen() {
         <Button label="Play" kind="primary" onPress={() => router.push("/play")} />
         <Button label="Find a match" onPress={() => router.push("/match")} />
         <Button label="Play a friend" onPress={() => router.push("/invite")} />
+        <Button label="Settings" kind="plain" onPress={() => router.push("/settings")} />
       </View>
     </SafeAreaView>
   );
