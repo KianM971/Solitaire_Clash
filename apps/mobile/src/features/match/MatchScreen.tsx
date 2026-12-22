@@ -18,6 +18,7 @@ import { PlayOnBanner, ReconnectBanner, RejectionNotice } from "./MatchNotices.t
 import { OpponentPanel } from "./OpponentPanel.tsx";
 import { undosLeft } from "./optimistic.ts";
 import { type MatchSession, useMatchSession, useMatchState, useServerNow } from "./useMatch.ts";
+import { useMatchAutoComplete } from "./useMatchAutoComplete.ts";
 
 /**
  * Fake-server settings from the route, for trying things out: `/match?ghost=1&limit=none`.
@@ -89,8 +90,26 @@ export function MatchView({
   const finished = useMatchState(session, (state) => state.finished);
   const failure = useMatchState(session, (state) => state.failure);
   const outcome = useMatchState(session, (state) => state.outcome);
+  const opponentCleared = useMatchState(session, (state) =>
+    state.progress.some((entry) => entry.clearedAt !== null),
+  );
   const now = useServerNow(session, 500);
   useEffect(() => preloadSounds(), []);
+
+  const view = game?.history.state ?? null;
+  /** This player's game is over, but the opponent may still be playing. */
+  const done = finished || (view !== null && isCleared(view));
+  const online = connection === "connected" && !restoring;
+  const playable = phase === "playing" && online && !done && info !== null && now >= info.startsAt;
+  const play = (move: Move, alternatives: readonly Move[] = []) => {
+    const played = session.client.play(move, alternatives);
+    // Clearing the deal is not a win yet: the result screen plays that sound.
+    if (played === "applied" && view !== null) {
+      giveFeedback(feedbackForMove(move, revealCount(view, move), false));
+    }
+    return played === "applied" || played === "buffered";
+  };
+  const autoComplete = useMatchAutoComplete(session, playable, play);
 
   const goHome = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const leave = () => {
@@ -114,7 +133,13 @@ export function MatchView({
       { text: "Leave", style: "destructive", onPress: leave },
     ]);
 
-  if (phase === "searching" || phase === "idle" || info === null || game === null) {
+  if (
+    phase === "searching" ||
+    phase === "idle" ||
+    info === null ||
+    game === null ||
+    view === null
+  ) {
     if (connection === "closed" && failure !== null) {
       return <ConnectionFailed onClose={goHome} />;
     }
@@ -127,18 +152,7 @@ export function MatchView({
     );
   }
 
-  const view = game.history.state;
-  /** This player's game is over, but the opponent may still be playing. */
-  const done = finished || isCleared(view);
-  const online = connection === "connected" && !restoring;
-  const playable = phase === "playing" && online && !done && now >= info.startsAt;
   const { undo, undoPenaltyMs } = info.rules;
-  const play = (move: Move, alternatives: readonly Move[]) => {
-    const played = session.client.play(move, alternatives);
-    // Clearing the deal is not a win yet: the result screen plays that sound.
-    if (played === "applied") giveFeedback(feedbackForMove(move, revealCount(view, move), false));
-    return played === "applied" || played === "buffered";
-  };
   const undoLastMove = () => {
     const undone = session.client.undo();
     if (undone !== "notRunning" && undone !== "nothingToUndo") haptic("undo");
@@ -175,17 +189,26 @@ export function MatchView({
           viewKeys={game.viewKeys}
           dealKey={info.matchId}
           onMove={play}
-          disabled={!playable}
+          disabled={!playable || autoComplete.running}
           celebrate={outcome === "win" && isCleared(view)}
         />
       </View>
       <View style={styles.toolbar}>
         <PlayOnBanner session={session} />
         {hint}
-        {undo && (
+        {autoComplete.available && !autoComplete.running && (
+          <Button
+            label="Auto-complete"
+            kind="primary"
+            disabled={!playable}
+            onPress={autoComplete.start}
+          />
+        )}
+        {/* With both, there is no room for the countdown once the opponent has cleared. */}
+        {undo && !(autoComplete.available && opponentCleared) && (
           <Button
             label={undoPenaltyMs === 0 ? "Undo" : `Undo (+${undoPenaltyMs / 1000} s)`}
-            disabled={!playable || undosLeft(game) === 0}
+            disabled={!playable || autoComplete.running || undosLeft(game) === 0}
             onPress={undoLastMove}
           />
         )}

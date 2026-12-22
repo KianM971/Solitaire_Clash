@@ -3,6 +3,7 @@ import {
   type GameState,
   isCleared,
   type Move,
+  type PredictedState,
   TABLEAU_COLUMNS,
   type VisibleState,
   validateMove,
@@ -24,12 +25,14 @@ const CANDIDATES: readonly Move[] = [
 ];
 
 /** Worth offering once nothing is face down in the tableau and the deal is not cleared yet. */
-export function mayAutoComplete(view: VisibleState): boolean {
+export function mayAutoComplete(view: VisibleState | PredictedState): boolean {
   return !isCleared(view) && view.tableau.every((column) => column.faceDownCount === 0);
 }
 
 /** The next auto-complete move: a card to a foundation if any fits, else draw, else recycle. */
-export function nextAutoCompleteMove(state: GameState | VisibleState): Move | null {
+export function nextAutoCompleteMove(
+  state: GameState | VisibleState | PredictedState,
+): Move | null {
   return CANDIDATES.find((move) => validateMove(state, move) === null) ?? null;
 }
 
