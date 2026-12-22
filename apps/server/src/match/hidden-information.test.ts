@@ -7,11 +7,13 @@ import {
 } from "@solitaire-clash/shared";
 import { expect, test, vi } from "vitest";
 import {
+  SERIES_SEEDS,
   startMatch,
   startTestServer,
   TEST_SEED,
   type TestPlayer,
   WINNING_MOVES,
+  winningMoves,
   winningStates,
 } from "./test-helpers.ts";
 
@@ -23,13 +25,19 @@ test.each<MatchFormat>(["single", "timeLimit"])(
   checkFullMatch,
 );
 
-async function checkFullMatch(format: MatchFormat): Promise<void> {
+/** Collects everything that the server prints from now on. */
+function captureOutput(): string[] {
   const output: string[] = [];
   for (const method of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, method).mockImplementation((...args) => {
       output.push(args.map(String).join(" "));
     });
   }
+  return output;
+}
+
+async function checkFullMatch(format: MatchFormat): Promise<void> {
+  const output = captureOutput();
   const server = await startTestServer();
   try {
     const [anna, ben] = await startMatch(server.port, undefined, { format });
@@ -92,8 +100,79 @@ async function checkFullMatch(format: MatchFormat): Promise<void> {
   }
 }
 
+test("in every game of a series nobody receives hidden cards, seeds or anything about a later deal", async () => {
+  const output = captureOutput();
+  const server = await startTestServer({ shortBreak: { seriesBreakMs: 800 } }, SERIES_SEEDS);
+  try {
+    let [anna, ben] = await startMatch(server.port, "shortBreak", { format: "bestOf3" });
+    const gamesOfAnna: TestPlayer["received"][] = [];
+    const gamesOfBen: TestPlayer["received"][] = [];
+    const connections = [anna, ben];
+
+    // Anna and Ben win one game each, and Anna wins the last one. Both lose their connection
+    // between two games once, which brings extra snapshots.
+    for (const gameNumber of [1, 2, 3]) {
+      const seed = SERIES_SEEDS[dealNumber(server.store.starts.at(-1)?.dealId)] as string;
+      const moves = winningMoves(seed);
+      const [winner, loser] = gameNumber === 2 ? [ben, anna] : [anna, ben];
+      await Promise.all([winner.playAll(moves), loser.playAll(moves.slice(0, 20))]);
+      const ends = await Promise.all([anna.wait("matchEnd"), ben.wait("matchEnd")]);
+      expect(ends.map(({ series }) => series?.gameNumber)).toEqual([gameNumber, gameNumber]);
+      if (gameNumber === 3) break;
+
+      // Everything up to here belongs to this game, so take it before the next one starts.
+      expect(server.store.starts).toHaveLength(gameNumber);
+      const gone = gameNumber === 1 ? anna : ben;
+      const { matchId } = await gone.wait("matchFound");
+      await gone.loseConnection();
+      const back = await gone.reconnect();
+      connections.push(back);
+      back.send("reconnect", { matchId });
+      await back.wait("reconnect");
+      const stayed = gone === anna ? ben : anna;
+      await stayed.sync();
+      expect(server.store.starts).toHaveLength(gameNumber);
+      const played = [...gone.received, ...back.received.splice(0)];
+      const watched = stayed.received.splice(0);
+      gamesOfAnna.push(gone === anna ? played : watched);
+      gamesOfBen.push(gone === anna ? watched : played);
+      if (gone === anna) anna = back;
+      else ben = back;
+      await Promise.all([anna.wait("matchFound"), ben.wait("matchFound")]);
+    }
+    gamesOfAnna.push(anna.received);
+    gamesOfBen.push(ben.received);
+
+    const { starts } = server.store;
+    expect(new Set(starts.map(({ dealId }) => dealId)).size).toBe(3);
+    for (const [index, { dealId, transform }] of starts.entries()) {
+      const states = winningStates(transform, SERIES_SEEDS[dealNumber(dealId)]);
+      for (const received of [gamesOfAnna[index], gamesOfBen[index]]) {
+        expect(received?.length).toBeGreaterThan(20);
+        // Compares each message with this game's deal, so a card of a later deal is found too.
+        checkMessages({ received: received ?? [] }, states);
+      }
+    }
+    for (const { frames } of connections) {
+      expect(frames.every((frame) => frame[0] === ROOM_DATA)).toBe(true);
+      const bytes = Buffer.concat(frames).toString("latin1");
+      for (const secret of [...SERIES_SEEDS, "dev-", "seed", "transform", "swap", "dealId"]) {
+        expect(bytes).not.toContain(secret);
+      }
+    }
+    for (const seed of SERIES_SEEDS) expect(output.join("\n")).not.toContain(seed);
+    expect(output.join("\n")).not.toMatch(/suit|rank|swap/);
+  } finally {
+    await server.stop();
+  }
+});
+
+function dealNumber(dealId = ""): number {
+  return Number(dealId.replace("dev-", ""));
+}
+
 /** Compares every message with what the real game allows this player to know at that moment. */
-function checkMessages(player: TestPlayer, states: readonly GameState[]): void {
+function checkMessages(player: Pick<TestPlayer, "received">, states: readonly GameState[]): void {
   const shapes = states.map(toBoardShape);
   const visible = (moveCount: number) => toVisibleState(states[moveCount] as GameState);
   for (const { type, message } of player.received) {
@@ -122,6 +201,9 @@ function checkMessages(player: TestPlayer, states: readonly GameState[]): void {
         expect(cardsIn(visible(message.seq + 1))).toContainEqual(card);
         break;
       }
+      case "clockSync":
+        expect(Object.keys(message).sort()).toEqual(["clientSentAt", "serverTime"]);
+        break;
       case "opponentProgress":
         expect(Object.keys(message).sort()).toEqual([
           "board",
@@ -138,6 +220,12 @@ function checkMessages(player: TestPlayer, states: readonly GameState[]): void {
             ...["endedAt", "forfeit", "matchId", "rating", "reason", "series", "standings"],
             "winnerId",
           ].sort(),
+        );
+        expect(cardsIn(message)).toEqual([]);
+        break;
+      case "economyEvent":
+        expect(Object.keys(message).sort()).toEqual(
+          ["balances", "changes", "createdAt", "id", "items", "matchId", "reason", "type"].sort(),
         );
         expect(cardsIn(message)).toEqual([]);
         break;

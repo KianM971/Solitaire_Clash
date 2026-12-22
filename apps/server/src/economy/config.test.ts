@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
-import { parseEconomyConfig } from "./config.ts";
+import { MATCH_FORMATS, type MatchFormat } from "@solitaire-clash/shared";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { matchRewardId, parseEconomyConfig, type RewardInput } from "./config.ts";
 import { FAKE_CONFIG } from "./test-helpers.ts";
 
 /** The fake config with one part replaced. */
@@ -113,5 +114,39 @@ describe("parseEconomyConfig", () => {
     expect(() => parseEconomyConfig(input)).toThrow(
       /friendInvite\.gems.*houseCut is missing.*entryFee must be/s,
     );
+  });
+});
+
+describe("rewards for friend matches", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const withReward = (id: string, reward: RewardInput) =>
+    configWith({ rewards: { ...FAKE_CONFIG.rewards, matchPlayed: { [id]: reward } } });
+  const ids = (Object.keys(MATCH_FORMATS) as MatchFormat[]).flatMap((format) =>
+    (["win", "draw", "loss"] as const).map((outcome) => matchRewardId("friend", format, outcome)),
+  );
+
+  test.each(ids)("%s gives only XP unless coins are allowed", (id) => {
+    for (const reward of [{ coins: 1 }, { gems: 1, xp: 5 }, { xp: 5, items: { fakeFreeze: 1 } }]) {
+      const config = withReward(id, reward);
+      expect(() => parseEconomyConfig(config)).toThrow(`${id} gives more than XP`);
+      expect(() => parseEconomyConfig(config, { allowFriendMatchCoins: true })).not.toThrow();
+    }
+    expect(() => parseEconomyConfig(withReward(id, { xp: 5 }))).not.toThrow();
+  });
+
+  test("coins cannot be allowed in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    expect(() => parseEconomyConfig(FAKE_CONFIG, { allowFriendMatchCoins: true })).toThrow(
+      "in production",
+    );
+    expect(() => parseEconomyConfig(FAKE_CONFIG)).not.toThrow();
+  });
+
+  test("other matches may give coins", () => {
+    const id = matchRewardId("casual", "single", "win");
+    expect(() => parseEconomyConfig(withReward(id, { coins: 5 }))).not.toThrow();
   });
 });

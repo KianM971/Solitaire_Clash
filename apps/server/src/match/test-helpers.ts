@@ -14,7 +14,9 @@ import {
   type ServerMessages,
   type VisibleState,
 } from "@solitaire-clash/shared";
+import { createSolver } from "@solitaire-clash/solver";
 import { vi } from "vitest";
+import type { Economy } from "../economy/index.ts";
 import { createGameServer } from "../index.ts";
 import { DEFAULT_MATCH_CONFIG, type MatchConfig } from "./config.ts";
 import { createDevDeals, createDevEconomy, createDevGuestLogin } from "./dev-services.ts";
@@ -47,10 +49,28 @@ function parseMove(text: string): Move {
   return { type: "tableauToTableau", from, to: Number(text[1]), count: Number(text[3]) };
 }
 
+/** Enough different deals for a series. The solver finds a win for the others within moments. */
+export const SERIES_SEEDS: readonly Seed[] = [
+  TEST_SEED,
+  ...["3", "6"].map((digit) => digit.padStart(64, "0")),
+];
+
+/** Clears the deal of one of the SERIES_SEEDS. */
+export function winningMoves(seed: Seed): readonly Move[] {
+  if (seed === TEST_SEED) return WINNING_MOVES;
+  const solution = createSolver().solve(createGame(createDeal(seed)));
+  if (solution.outcome !== "solvable") throw new Error("The solver found no win");
+  // Such a move names a suit, so it would not work with every transform.
+  if (solution.moves.some(({ type }) => type === "foundationToTableau")) {
+    throw new Error("Choose a seed that can be won without moving cards back");
+  }
+  return solution.moves;
+}
+
 /** The full game before the first and after each of the winning moves. */
-export function winningStates(transform: DealTransform): GameState[] {
-  const states = [createGame(createDeal(TEST_SEED, transform))];
-  for (const move of WINNING_MOVES) {
+export function winningStates(transform: DealTransform, seed: Seed = TEST_SEED): GameState[] {
+  const states = [createGame(createDeal(seed, transform))];
+  for (const move of winningMoves(seed)) {
     const played = applyMove(states.at(-1) as GameState, move);
     if (!played.ok) throw new Error(`The winning moves are wrong: ${played.reason}`);
     states.push(played.state);
@@ -61,19 +81,27 @@ export function winningStates(transform: DealTransform): GameState[] {
 const FAST: MatchConfig = {
   ...DEFAULT_MATCH_CONFIG,
   startDelayMs: 0,
+  seriesBreakMs: 50,
   reconnectGraceMs: 5_000,
   progressIntervalMs: 10,
   maxMessagesPerSecond: 10_000,
 };
 
-/** Starts a real server on a free port, with one extra room type for each set of settings. */
-export async function startTestServer(rooms: Readonly<Record<string, Partial<MatchConfig>>> = {}) {
+/**
+ * Starts a real server on a free port, with one extra room type for each set of settings. The deal
+ * with the ID "dev-0" is the first of the seeds, and so on.
+ */
+export async function startTestServer(
+  rooms: Readonly<Record<string, Partial<MatchConfig>>> = {},
+  seeds: readonly Seed[] = [TEST_SEED],
+  economy: Economy = createDevEconomy(),
+) {
   const store = new MemoryMatchStore();
   const services = {
-    deals: createDevDeals([TEST_SEED]),
+    deals: createDevDeals(seeds),
     authenticate: createDevGuestLogin(),
     store,
-    economy: createDevEconomy(),
+    economy,
   };
   const server = createGameServer(services, FAST);
   for (const [name, config] of Object.entries(rooms)) {

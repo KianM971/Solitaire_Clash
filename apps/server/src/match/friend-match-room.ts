@@ -9,12 +9,15 @@ import {
   type PlayerInfo,
   type ServerMessages,
 } from "@solitaire-clash/shared";
+import type { RewardRequest } from "../economy/index.ts";
 import { type MatchConfig, timeLimitFor } from "./config.ts";
-import { Match, type PlayResult, type UndoResult } from "./match.ts";
+import type { Match, PlayResult, UndoResult } from "./match.ts";
+import { findRewards } from "./rewards.ts";
+import { Series } from "./series.ts";
 import type { Deal, MatchServices, MoveRecord, PlayerIdentity } from "./services.ts";
 
-/** What a host can choose. A best of 3 cannot be played yet, so it counts as unknown. */
-const PLAYABLE_FORMATS: readonly MatchFormat[] = ["single", "timeLimit"];
+/** What a host can choose. */
+const PLAYABLE_FORMATS: readonly MatchFormat[] = ["single", "timeLimit", "bestOf3"];
 
 interface Player {
   readonly sessionId: string;
@@ -28,7 +31,7 @@ interface Player {
 
 /**
  * The room for a 1v1 between friends. One player creates it, and the room ID is the secret invite
- * code for the other.
+ * code for the other. It stays open for all games of the format.
  *
  * The room has no synchronized state: everything goes through the messages in /packages/shared.
  * Colyseus answers a `room.request()` with the handler's return value, so handlers return nothing.
@@ -37,15 +40,23 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
   return class FriendMatchRoom extends Room {
     readonly #players = new Map<string, Player>();
     #format: MatchFormat = "single";
-    #match: Match | null = null;
+    /** Null until the first game starts. */
+    #series: Series | null = null;
+    /** The first game starts as soon as both players are there, the others after a break. */
+    #gameDue = true;
+    /** Whether the players got the result of the last game. */
     #resultSent = false;
+    /** The deal for the game that is due. */
     #deal: Deal | null = null;
+    readonly #usedDealIds: string[] = [];
     #takingDeal = false;
     #closing = false;
-    /** Waiting, playing and finished each have one deadline, and only one applies at a time. */
+    /** Waiting, playing, a break and the end have one deadline each. Only one applies at a time. */
     #deadline: NodeJS.Timeout | undefined;
     #inviteEndsAt = 0;
     #writes: Promise<void> = Promise.resolve();
+    /** Never rejects. */
+    #rewards: Promise<unknown> = Promise.resolve();
 
     static override async onAuth(token: string | undefined): Promise<PlayerIdentity> {
       let identity: PlayerIdentity | null = null;
@@ -79,6 +90,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       this.onMessage("resign", (client, payload: unknown) => {
         const player = this.#players.get(client.sessionId);
         if (player === undefined || !this.#isForThisMatch(payload)) return;
+        // Only the running game: `Series.leave` would lose the whole series.
         this.#match?.forfeit(player.info.playerId, "quit", Date.now());
         this.#finishIfDecided();
       });
@@ -88,7 +100,9 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
         this.#send(client.sessionId, "clockSync", { clientSentAt, serverTime: Date.now() });
       });
       this.onMessage("reconnect", (client, payload: unknown) => {
-        if (this.#match === null || field(payload, "matchId") !== this.#match.matchId) return;
+        // A player who was away during a change of games only knows the ID of an earlier one.
+        const matchId = field(payload, "matchId");
+        if (!this.#series?.games.some((game) => game.matchId === matchId)) return;
         this.#sendSnapshot(client.sessionId, "reconnect");
       });
       // Anything else is ignored. Without this, Colyseus would disconnect the client.
@@ -104,7 +118,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       const identity = client.auth as PlayerIdentity | undefined;
       if (identity === undefined) throw refusal(ErrorCode.AUTH_FAILED, "unauthorized");
       const players = [...this.#players.values()];
-      if (this.#match !== null || players.length >= 2) {
+      if (this.#series !== null || players.length >= 2) {
         throw refusal(ErrorCode.MATCHMAKE_INVALID_ROOM_ID, "matchFull");
       }
       if (players.some(({ info }) => info.playerId === identity.playerId)) {
@@ -141,6 +155,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       this.#sendProgress(player);
       // Rejects if the player does not come back. Colyseus then calls onLeave by itself.
       this.allowReconnection(client, holdMs / 1000).catch(() => {});
+      this.#announceWait();
     }
 
     override onReconnect(client: Client): void {
@@ -149,10 +164,12 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       player.connected = true;
       this.#match?.reconnected(player.info.playerId);
       this.#sendProgress(player);
-      if (this.#match === null) {
-        if (player.isHost) this.#sendInvite(player.sessionId);
+      if (this.#match === null && player.isHost) this.#sendInvite(player.sessionId);
+      if (this.#gameDue) {
+        this.#announceWait(); // The other player may still be away, but not for as long.
         void this.#startWhenReady();
-      } else if (this.#match.moveCount(player.info.playerId) === 0) {
+      }
+      if (this.#match?.moveCount(player.info.playerId) === 0) {
         // `matchFound` may have been lost, and without it the client cannot send `reconnect`.
         this.#sendSnapshot(player.sessionId, "matchFound");
       }
@@ -162,10 +179,9 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
     override onLeave(client: Client): void {
       const player = this.#players.get(client.sessionId);
       if (player === undefined || this.#closing) return;
-      if (this.#match !== null) {
+      if (this.#series !== null) {
         const kind = player.connected ? "quit" : "disconnect";
-        this.#match.forfeit(player.info.playerId, kind, Date.now());
-        this.#finishIfDecided();
+        this.#endSeries((series) => series.leave(player.info.playerId, kind, Date.now()));
         return;
       }
       this.#players.delete(player.sessionId);
@@ -175,24 +191,32 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
     /** The server is restarting. That is nobody's fault, so the match ends without a result. */
     override onBeforeShutdown(): void {
       this.#closing = true;
-      this.#match?.abort(Date.now());
-      this.#finishIfDecided();
+      this.#endSeries((series) => series.abort(Date.now()));
       super.onBeforeShutdown();
     }
 
-    override onDispose(): Promise<void> {
+    override async onDispose(): Promise<void> {
       clearTimeout(this.#deadline);
       for (const player of this.#players.values()) clearTimeout(player.progressTimer);
-      return this.#writes;
+      await Promise.all([this.#writes, this.#waitForRewards()]);
+    }
+
+    /** The running game, or the last one between games. Null until the first one starts. */
+    get #match(): Match | null {
+      return this.#series?.match ?? null;
     }
 
     async #startWhenReady(): Promise<void> {
       if (this.#takingDeal || !this.#isReady()) return;
       this.#takingDeal = true;
       try {
-        this.#deal ??= await services.deals.take();
+        this.#deal ??= await this.#takeUnusedDeal();
       } catch (error) {
+        if (!this.#gameDue) return; // Someone left in the meantime, so no deal is needed.
+        // A series must never repeat a deal, so without a new one it cannot go on. It then counts
+        // for nobody.
         logger.error("No deal available", error);
+        this.#endSeries((series) => series.abort(Date.now()));
         this.#fail("internal");
         return;
       } finally {
@@ -202,10 +226,16 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       if (this.#isReady()) this.#start(this.#deal);
     }
 
+    async #takeUnusedDeal(): Promise<Deal> {
+      const deal = await services.deals.take(this.#usedDealIds);
+      if (this.#usedDealIds.includes(deal.dealId)) throw new Error("Got a deal that was used");
+      return deal;
+    }
+
     #isReady(): boolean {
       const players = [...this.#players.values()];
       return (
-        this.#match === null &&
+        this.#gameDue &&
         !this.#closing &&
         players.length === 2 &&
         players.every(({ connected }) => connected)
@@ -220,16 +250,24 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       const startsAt = Date.now() + config.startDelayMs;
       const timeLimitMs = timeLimitFor(this.#format, config);
       const endsAt = timeLimitMs === null ? null : startsAt + timeLimitMs;
-      const match = new Match({
-        matchId: randomUUID(),
-        mode: "friend",
-        format: this.#format,
-        players: [host.info, friend.info],
-        deck: createDeal(seed, transform),
-        startsAt,
-        endsAt,
-      });
-      this.#match = match;
+      const game = { matchId: randomUUID(), deck: createDeal(seed, transform), startsAt, endsAt };
+      if (this.#series === null) {
+        const options = {
+          seriesId: randomUUID(),
+          mode: "friend",
+          format: this.#format,
+          players: [host.info, friend.info],
+          breakMs: config.seriesBreakMs,
+        } as const;
+        this.#series = new Series(options, game);
+      } else {
+        this.#series.startGame(game);
+      }
+      const { match } = this.#series;
+      this.#gameDue = false;
+      this.#resultSent = false;
+      this.#deal = null;
+      this.#usedDealIds.push(dealId);
 
       clearTimeout(this.#deadline);
       this.#scheduleDecision();
@@ -324,33 +362,102 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       }, config.progressIntervalMs);
     }
 
-    /** Ends the match once, as soon as it has a result. */
+    /** Ends the running game once, as soon as it has a result. */
     #finishIfDecided(): void {
+      const series = this.#series;
       const match = this.#match;
-      if (match === null || match.result === null || this.#resultSent) return;
+      if (series === null || !match?.result || this.#resultSent) return;
       this.#resultSent = true;
+      series.countGame(Date.now());
       const { winnerId, reason, endedAt } = match.result;
       if (reason !== "aborted") {
         const record = { matchId: match.matchId, winnerId, reason, endedAt };
         this.#record(() => services.store.matchEnded(record));
       }
-      const message = match.endMessage();
+      const message = series.endMessage();
       for (const player of this.#players.values()) {
         clearTimeout(player.progressTimer);
+        player.progressTimer = undefined; // The next game needs a new one.
         // The match is over, so there is nothing left to hide about how far each player got.
         if (match.publishBoard(player.info.playerId)) this.#sendProgress(player);
       }
       for (const sessionId of this.#players.keys()) {
         if (message !== null) this.#send(sessionId, "matchEnd", message);
       }
-      // Stay open a little, so a player who is disconnected right now can still see the result.
+      if (series.result !== null) this.#finishSeries();
+      else {
+        this.#setDeadline(config.seriesBreakMs, () => {
+          this.#gameDue = true;
+          this.#announceWait();
+          void this.#startWhenReady();
+        });
+      }
+    }
+
+    /** Ends the series early, in the running game or between two games. */
+    #endSeries(end: (series: Series) => void): void {
+      const series = this.#series;
+      if (series === null) return;
+      const wasBetweenGames = series.isBetweenGames;
+      end(series);
+      this.#finishIfDecided();
+      if (wasBetweenGames) {
+        this.#gameDue = false;
+        this.#sendSeriesUpdate();
+        this.#finishSeries();
+      }
+    }
+
+    /** Happens once, after the players got the result. */
+    #finishSeries(): void {
+      // Stays open a little, so a player who is disconnected right now can still see the result.
       this.#setDeadline(config.reconnectGraceMs, () => this.#close());
+      const finished = this.#series?.finished ?? null;
+      if (finished === null) return;
+      const rewards = findRewards(finished, config.minMovesWithoutWin);
+      // Side by side, so that a problem with one reward does not affect the other.
+      this.#rewards = Promise.all(rewards.map((reward) => this.#payReward(reward)));
+    }
+
+    /** The match never waits for this. Only a closed room does, for a moment. */
+    async #payReward(request: RewardRequest): Promise<void> {
+      const { playerId, matchId } = request;
+      try {
+        const { event } = await services.economy.grantReward(request);
+        const player = [...this.#players.values()].find(({ info }) => info.playerId === playerId);
+        if (player !== undefined) this.#send(player.sessionId, "economyEvent", event);
+      } catch (error) {
+        logger.error(`Could not reward player ${playerId} for match ${matchId}`, error);
+      }
+    }
+
+    async #waitForRewards(): Promise<void> {
+      let timer: NodeJS.Timeout | undefined;
+      const limit = new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          logger.error(`Stopped waiting for the rewards of match ${this.#match?.matchId}`);
+          resolve();
+        }, config.rewardWaitMs);
+      });
+      await Promise.race([this.#rewards, limit]);
+      clearTimeout(timer);
+    }
+
+    /** Tells the players if the next game is due but has to wait for someone. */
+    #announceWait(): void {
+      if (this.#gameDue && this.#series?.waitForPlayers()) this.#sendSeriesUpdate();
+    }
+
+    #sendSeriesUpdate(): void {
+      const state = this.#series?.state ?? null;
+      if (state === null) return;
+      for (const sessionId of this.#players.keys()) this.#send(sessionId, "seriesUpdate", state);
     }
 
     #sendSnapshot(sessionId: string, type: "matchFound" | "reconnect"): void {
       const player = this.#players.get(sessionId);
-      if (player === undefined || this.#match === null) return;
-      this.#send(sessionId, type, this.#match.snapshot(player.info.playerId));
+      if (player === undefined || this.#series === null) return;
+      this.#send(sessionId, type, this.#series.snapshot(player.info.playerId));
     }
 
     #sendInvite(sessionId: string): void {
@@ -377,8 +484,9 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
 
     /** Writes one at a time and in order. The match goes on if a write fails. */
     #record(write: () => Promise<void>): void {
+      const matchId = this.#match?.matchId; // By the time it fails, the next game may be running.
       this.#writes = this.#writes.then(write).catch((error: unknown) => {
-        logger.error(`Could not save match ${this.#match?.matchId}`, error);
+        logger.error(`Could not save match ${matchId}`, error);
       });
     }
 

@@ -214,7 +214,7 @@ Ratings and leagues are **per mode** (see §8).
 ### Match rewards
 - The server pays coins and XP after a match, once per match. A Best of 3 pays once, at the end of the series.
 - A loss pays less than a win and never takes coins away.
-- No reward for the player who forfeits, and none for a loser with fewer than 10 moves. Moves that were undone do not count. In a Best of 3 all games count together, and resigning one game is not a forfeit of the series.
+- No reward for the player who forfeits, and none for a loser with fewer than 10 moves. In a draw, each player needs 10 moves too. Moves that were undone do not count. In a Best of 3 all games count together, and resigning one game is not a forfeit of the series.
 - An aborted match pays nobody. Solo games never pay, because the phone decides their result.
 - Friend matches pay coins only on the development server. In production they pay XP only, because two friends could farm coins.
 
@@ -348,7 +348,7 @@ The server verifies the Supabase JWT on room join.
 | Undo | Allowed in every mode for now, Ranked included; stays a setting per mode | §6 |
 | Undo penalty | 2 seconds on the player's own clock per undo, in Ranked modes only | §6 |
 | Visual style | App: modern and dark. Art inside it: dark casino classic | §6 |
-| Match rewards | A loss pays less than a win and never takes coins. Forfeits, losers under 10 moves and aborted matches get nothing | §10 |
+| Match rewards | A loss pays less than a win and never takes coins. Forfeits, a loss or draw with under 10 moves, and aborted matches get nothing | §10 |
 | Coins for friend matches | Development server only; XP only in production | §10 |
 | Daily login reward | 7-day cycle, claimed with a tap, a missed day restarts, days in UTC | §9 |
 | Cosmetics in v1 | Card faces, card backs and tables for coins; looks only | §10 |

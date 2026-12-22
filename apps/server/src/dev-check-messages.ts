@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import {
   addToHistory,
   applyMove,
+  type BalanceChange,
+  type Balances,
   type BoardShape,
   type Card,
   type FinalStanding,
@@ -14,7 +16,9 @@ import {
   type MoveAcceptedMessage,
   type OpponentProgress,
   type PlayerInfo,
+  type RewardGrantedEvent,
   type Seed,
+  type SeriesState,
   type ServerMessages,
   startHistory,
   toVisibleState,
@@ -47,6 +51,19 @@ const SNAPSHOT_FIELDS = fieldsOf<MatchSnapshot>({
   startsAt: true,
   endsAt: true,
   result: true,
+});
+
+const SERIES_FIELDS = fieldsOf<SeriesState>({
+  seriesId: true,
+  gameNumber: true,
+  wins: true,
+  nextGameAt: true,
+  result: true,
+});
+const SERIES_WINS_FIELDS = fieldsOf<SeriesState["wins"][number]>({ playerId: true, wins: true });
+const SERIES_RESULT_FIELDS = fieldsOf<NonNullable<SeriesState["result"]>>({
+  winnerId: true,
+  reason: true,
 });
 
 /** Every message that a friend match may send, with its fields. Anything else could be a leak. */
@@ -86,7 +103,21 @@ const MESSAGE_FIELDS: { readonly [T in keyof ServerMessages]?: readonly string[]
     standings: true,
     rating: true,
   }),
+  seriesUpdate: SERIES_FIELDS,
+  // The only economy event of a friend match: it has no entry fee and no purchases.
+  economyEvent: fieldsOf<RewardGrantedEvent>({
+    id: true,
+    createdAt: true,
+    changes: true,
+    items: true,
+    balances: true,
+    type: true,
+    reason: true,
+    matchId: true,
+  }),
 };
+const CHANGE_FIELDS = fieldsOf<BalanceChange>({ currency: true, amount: true });
+const BALANCES_FIELDS = fieldsOf<Balances>({ coins: true, gems: true, xp: true });
 const BOARD_FIELDS = fieldsOf<BoardShape>({ foundationCount: true, faceDownCounts: true });
 const RULES_FIELDS = fieldsOf<MatchRules>({
   rated: true,
@@ -111,7 +142,7 @@ const STANDING_FIELDS = fieldsOf<FinalStanding>({
 
 /**
  * Replays the player's game on the full deal, message by message, and returns the first problem
- * or null. The texts never say which card it was, because they are printed.
+ * or null. In a series, `messages` are those of one game, up to `matchFound` for the next. The texts never say which card it was, because they are printed.
  *
  * `actions` has what the player sent for each accepted `seq`.
  */
@@ -178,16 +209,35 @@ function hasContractFields(type: keyof ServerMessages, payload: object): boolean
   if (fields === undefined || !hasExactly(payload, fields)) return false;
   if (type === "opponentProgress") return isOnlyBoard((payload as OpponentProgress).board);
   if (type === "matchEnd") {
-    const { standings } = payload as MatchEndMessage;
-    return standings.every((standing) => hasExactly(standing, STANDING_FIELDS));
+    const { standings, series } = payload as MatchEndMessage;
+    return (
+      standings.every((standing) => hasExactly(standing, STANDING_FIELDS)) &&
+      (series === null || hasContractFields("seriesUpdate", series))
+    );
+  }
+  if (type === "economyEvent") {
+    const { changes, items, balances } = payload as RewardGrantedEvent;
+    return (
+      changes.every((change) => hasExactly(change, CHANGE_FIELDS)) &&
+      items.length === 0 && // Friend matches give no items.
+      hasExactly(balances, BALANCES_FIELDS)
+    );
+  }
+  if (type === "seriesUpdate") {
+    const { wins, result } = payload as SeriesState;
+    return (
+      wins.every((entry) => hasExactly(entry, SERIES_WINS_FIELDS)) &&
+      (result === null || hasExactly(result, SERIES_RESULT_FIELDS))
+    );
   }
   if (type !== "matchFound" && type !== "reconnect") return true;
   // The state is compared as a whole with the expected one, so it needs no check here.
-  const { rules, you, opponents, progress, result } = payload as MatchSnapshot;
+  const { rules, you, opponents, progress, series, result } = payload as MatchSnapshot;
   return (
     hasExactly(rules, RULES_FIELDS) &&
     [you, ...opponents].every((player) => hasExactly(player, PLAYER_FIELDS)) &&
     progress.every((entry) => hasContractFields("opponentProgress", entry)) &&
+    (series === null || hasContractFields("seriesUpdate", series)) &&
     (result === null || hasContractFields("matchEnd", result))
   );
 }

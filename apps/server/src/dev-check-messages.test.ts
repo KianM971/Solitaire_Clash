@@ -136,9 +136,51 @@ test("finds fields that are not in the contract, in every part of a message", ()
   expect(check({ type: "matchEnd", payload: end({}) })).toBeNull();
   expect(check({ type: "matchEnd", payload: end(leak) })).toContain("more or less");
   expect(found({ result: end(leak) })).toContain("more or less");
+  const seriesState = {
+    seriesId: "series",
+    gameNumber: 1,
+    wins: [{ playerId: "host", wins: 1 }],
+    nextGameAt: null,
+    result: { winnerId: "host", reason: "forfeit" },
+  } as const;
+  const inSeries = (field: object) => [
+    check({ type: "seriesUpdate", payload: { ...seriesState, ...field } }),
+    found({ series: { ...seriesState, ...field } }),
+    check({ type: "matchEnd", payload: { ...end({}), series: { ...seriesState, ...field } } }),
+  ];
+  expect(inSeries({})).toEqual([null, null, null]);
+  for (const field of [
+    leak,
+    { wins: [{ playerId: "host", wins: 1, ...leak }] },
+    { result: { ...seriesState.result, ...leak } },
+  ]) {
+    for (const problem of inSeries(field)) expect(problem).toContain("more or less");
+  }
   expect(check({ type: "queued", payload: { mode: "casual", since: 1 } })).toContain(
     "more or less",
   );
+});
+
+test("finds more than the reward in an economyEvent", () => {
+  const reward = {
+    id: "entry",
+    createdAt: 1,
+    type: "rewardGranted",
+    reason: "matchPlayed",
+    matchId: "match",
+    changes: [{ currency: "xp", amount: 1 }],
+    items: [],
+    balances: { coins: 0, gems: 0, xp: 1 },
+  } as const;
+  const found = (field: object) =>
+    check({ type: "economyEvent", payload: { ...reward, ...field } });
+  const leak = { playerId: "friend" };
+
+  expect(found({})).toBeNull();
+  expect(found(leak)).toContain("more or less");
+  expect(found({ changes: [{ ...reward.changes[0], ...leak }] })).toContain("more or less");
+  expect(found({ balances: { ...reward.balances, ...leak } })).toContain("more or less");
+  expect(found({ items: [{ itemId: "x", quantity: 1 }] })).toContain("more or less");
 });
 
 test("finds a state that does not follow from the moves", () => {

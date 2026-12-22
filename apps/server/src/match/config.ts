@@ -7,12 +7,18 @@ export interface MatchConfig {
   readonly reconnectGraceMs: number;
   /** Time between showing the deal and accepting the first move. */
   readonly startDelayMs: number;
+  /** Time between the end of a game and showing the next deal, in formats with several games. */
+  readonly seriesBreakMs: number;
   /** How long an invite waits for the friend, and for a creator who lost the connection. */
   readonly inviteLifetimeMs: number;
   /** How often a player's progress is sent to the opponent. Faster gives away single moves. */
   readonly progressIntervalMs: number;
   /** A client that sends more than this is disconnected. Leaves room for a fast auto-complete. */
   readonly maxMessagesPerSecond: number;
+  /** Who did not win and has fewer moves gets no reward. Moves that were undone do not count. */
+  readonly minMovesWithoutWin: number;
+  /** How long a closed room waits for rewards that are not saved yet. */
+  readonly rewardWaitMs: number;
 }
 
 export const DEFAULT_MATCH_CONFIG: MatchConfig = {
@@ -20,9 +26,12 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   timeLimitMs: 10 * 60_000,
   reconnectGraceMs: 30_000,
   startDelayMs: 3_000,
+  seriesBreakMs: 10_000,
   inviteLifetimeMs: 10 * 60_000,
   progressIntervalMs: 1_000,
   maxMessagesPerSecond: 100,
+  minMovesWithoutWin: 10, // CLAUDE.md §10
+  rewardWaitMs: 5_000,
 };
 
 /** The time limit of one game. Null means no time limit. */
