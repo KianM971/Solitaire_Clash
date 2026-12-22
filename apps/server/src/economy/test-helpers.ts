@@ -105,6 +105,9 @@ function pausing(tx: EconomyTransaction): EconomyTransaction {
     findEntry: (key) => pause().then(() => tx.findEntry(key)),
     listEntries: (playerId) => pause().then(() => tx.listEntries(playerId)),
     appendEntry: (entry) => pause().then(() => tx.appendEntry(entry)),
+    getEquipped: (playerId) => pause().then(() => tx.getEquipped(playerId)),
+    setEquipped: (playerId, slot, itemId) =>
+      pause().then(() => tx.setEquipped(playerId, slot, itemId)),
     findTableMatch: (matchId) => pause().then(() => tx.findTableMatch(matchId)),
     saveTableMatch: (match) => pause().then(() => tx.saveTableMatch(match)),
   };

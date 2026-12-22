@@ -58,6 +58,19 @@ test("reports only what the last run of a repeated transaction changed", async (
   expect(calls).toEqual({ anna: 1, ben: 0 });
 });
 
+test("reports what was equipped, but not if it was undone", async () => {
+  const { economy, ledger } = createTestEconomy();
+  const calls = count(economy.watchAccount);
+  await ledger.store.transaction((tx) => tx.setEquipped("anna", "table", null));
+  expect(calls).toEqual({ anna: 1, ben: 0 });
+  const undone = ledger.store.transaction(async (tx) => {
+    await tx.setEquipped("ben", "table", null);
+    throw new Error("undone");
+  });
+  await expect(undone).rejects.toThrow("undone");
+  expect(calls).toEqual({ anna: 1, ben: 0 });
+});
+
 test("stops reporting to a listener that was removed, and not to the others", async () => {
   const { economy, ledger } = createTestEconomy();
   const calls = count(economy.watchAccount);

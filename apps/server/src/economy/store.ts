@@ -1,4 +1,4 @@
-import type { Balances, EconomyEvent } from "@solitaire-clash/shared";
+import type { Balances, CosmeticSlot, EconomyEvent } from "@solitaire-clash/shared";
 
 export interface ItemCount {
   readonly itemId: string;
@@ -10,6 +10,9 @@ export interface Account {
   /** Items the player owns. Items with a count of 0 are left out. */
   readonly items: readonly ItemCount[];
 }
+
+/** The cosmetics a player chose. A slot with the default is left out. */
+export type EquippedCosmetics = Readonly<Partial<Record<CosmeticSlot, string>>>;
 
 /** One change to one player's account. Never edited or removed once written. */
 export interface LedgerEntry {
@@ -66,9 +69,18 @@ export interface EconomyTransaction {
   listEntries(playerId: string): Promise<readonly LedgerEntry[]>;
   /**
    * Adds an entry and sets the account to its `balances` and `itemCounts`. There is no other way to
-   * change an account. Only the ledger calls this.
+   * change those. Only the ledger calls this.
    */
   appendEntry(entry: LedgerEntry): Promise<void>;
+
+  /** Empty for a player who never equipped anything. */
+  getEquipped(playerId: string): Promise<EquippedCosmetics>;
+  /**
+   * Equips an item, or the default if `itemId` is null. Not a ledger entry, because balances and
+   * items stay as they are. The caller checks that the item fits the slot and that the player owns
+   * it: the database refuses an item that was never in the player's inventory, also a default.
+   */
+  setEquipped(playerId: string, slot: CosmeticSlot, itemId: string | null): Promise<void>;
 
   findTableMatch(matchId: string): Promise<TableMatch | null>;
   /** Adds the match, or replaces the one with the same `matchId`. */
