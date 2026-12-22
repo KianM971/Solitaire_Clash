@@ -1,4 +1,5 @@
 import {
+  type BalanceChange,
   DECK_SIZE,
   type FinalStanding,
   type MatchEndMessage,
@@ -63,7 +64,7 @@ export function endReasonText(result: MatchEndMessage, you: string, opponentName
           : "Time ran out with both players level.";
       }
       if (sameCount) {
-        return `Time ran out. You had the same number of cards, but ${won ? "you" : opponentName} got there first.`;
+        return `Time ran out. You both had the same number of cards, but ${won ? "you" : opponentName} got there first.`;
       }
       return `Time ran out. ${won ? "You" : opponentName} had more cards on the foundations.`;
     case "forfeit": {
@@ -109,6 +110,12 @@ export function standingRows(
       : []),
     row("Moves and undos", (entry) => String(entry.moveCount)),
   ];
+}
+
+/** "50 coins", with the server's number. */
+export function rewardText({ currency, amount }: BalanceChange): string {
+  if (currency === "xp") return `${amount} XP`;
+  return `${amount} ${amount === 1 ? currency.slice(0, -1) : currency}`;
 }
 
 /** "4:05.3": with tenths, because close matches are decided by less than a second. */

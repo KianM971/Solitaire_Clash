@@ -2,9 +2,12 @@ import {
   applyMoveToView,
   isPending,
   MATCH_RULES,
+  type MatchEndMessage,
   type MatchSnapshot,
   type Move,
   NO_TRANSFORM,
+  type RewardGrantedEvent,
+  type ServerMessages,
 } from "@solitaire-clash/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ConnectOptions, connectToMatch } from "../../net/connect.ts";
@@ -55,6 +58,79 @@ function setup(options: FakeOptions = {}) {
     expect(state().phase).toBe("playing");
   };
   return { client, transport, dev, state, view, start, logged };
+}
+
+const PLAYER = { displayName: "P", rating: null, title: null, isGhost: false };
+const SNAPSHOT: MatchSnapshot = {
+  matchId: "m",
+  mode: "friend",
+  format: "single",
+  series: null,
+  rules: MATCH_RULES.friend,
+  you: { ...PLAYER, playerId: "a" },
+  opponents: [{ ...PLAYER, playerId: "b" }],
+  progress: [],
+  state: dealWithQuietMove().view,
+  undoCount: 0,
+  penaltyMs: 0,
+  startsAt: 0,
+  endsAt: null,
+  result: null,
+};
+const RESULT: MatchEndMessage = {
+  matchId: "m",
+  series: null,
+  winnerId: "a",
+  reason: "timeout",
+  forfeit: null,
+  endedAt: 0,
+  standings: [],
+  rating: null,
+};
+const reward = (more: Partial<RewardGrantedEvent> = {}): RewardGrantedEvent => ({
+  type: "rewardGranted",
+  id: "r1",
+  createdAt: 0,
+  reason: "matchPlayed",
+  matchId: "m",
+  changes: [
+    { currency: "coins", amount: 50 },
+    { currency: "xp", amount: 20 },
+  ],
+  items: [],
+  balances: { coins: 550, gems: 0, xp: 20 },
+  ...more,
+});
+
+/** For what the real server does and the fake one does not: here the test speaks for the server. */
+function scripted() {
+  const handlers = new Map<string, (payload: never) => void>();
+  const logged: unknown[] = [];
+  let changeStatus: (status: "connected" | "reconnecting") => void = () => {};
+  const transport: MatchTransport = {
+    status: "connected",
+    failure: null,
+    send: () => {},
+    onMessage: (name, handler) => {
+      handlers.set(name, handler as (payload: never) => void);
+      return () => {};
+    },
+    onStatusChange: (handler) => {
+      changeStatus = handler;
+      return () => {};
+    },
+    leave: () => {},
+  };
+  const client = createMatchClient(transport, { log: (_, payload) => logged.push(payload) });
+  client.waitForMatch();
+  const receive = <K extends keyof ServerMessages>(name: K, payload: ServerMessages[K]) =>
+    handlers.get(name)?.(payload as never);
+  return {
+    client,
+    receive,
+    logged,
+    changeStatus: (status: "connected" | "reconnecting") => changeStatus(status),
+  };
 }
 
 beforeEach(() => {
@@ -200,13 +276,48 @@ describe("match client", () => {
     });
   });
 
-  it("only logs economy events and never adds up balances", () => {
+  it("keeps the match's reward as sent, without balances", () => {
     const match = setup();
     match.start();
     match.dev.forceTimeout();
     vi.advanceTimersByTime(LATENCY);
-    expect(match.logged.map((entry) => entry.message)).toEqual(["economyEvent"]);
-    expect(JSON.stringify(match.state())).not.toMatch(/coins|gems|balances/);
+    const id = `${match.state().info?.matchId}-reward`;
+    expect(match.state().rewards).toEqual([{ id, changes: [{ currency: "xp", amount: 10 }] }]);
+    expect(match.logged).toEqual([]);
+    expect(JSON.stringify(match.state())).not.toMatch(/balances/);
+  });
+
+  it("takes only this match's rewards, each once, also after a reconnect", () => {
+    const { client, receive, changeStatus, logged } = scripted();
+    const rewards = () => client.store.getState().rewards;
+    receive("economyEvent", reward());
+    expect(rewards()).toEqual([]); // No match yet.
+    receive("matchFound", SNAPSHOT);
+    receive("matchEnd", RESULT);
+    expect(client.store.getState()).toMatchObject({ outcome: "win", rewards: [] });
+
+    receive("economyEvent", reward({ id: "other", matchId: "another match" }));
+    receive("economyEvent", reward({ id: "daily", matchId: null, reason: "streak" }));
+    receive("economyEvent", { ...reward(), type: "payout", matchId: "m", tableId: "t" });
+    expect(rewards()).toEqual([]);
+    expect(logged).toHaveLength(4);
+
+    const paid = [{ id: "r1", changes: reward().changes }];
+    receive("economyEvent", reward());
+    receive("economyEvent", reward());
+    expect(rewards()).toEqual(paid);
+
+    changeStatus("reconnecting");
+    changeStatus("connected");
+    receive("matchFound", SNAPSHOT);
+    receive("reconnect", { ...SNAPSHOT, result: RESULT });
+    receive("economyEvent", reward());
+    expect(rewards()).toEqual(paid);
+    expect(client.store.getState().phase).toBe("ended");
+
+    receive("economyEvent", reward({ id: "r2", reason: "rankUp" }));
+    expect(rewards().map(({ id }) => id)).toEqual(["r1", "r2"]);
+    client.dispose();
   });
 
   it("undoes at once and shows the Ranked penalty on the player's own clock", () => {
@@ -314,51 +425,15 @@ describe("match client", () => {
   });
 
   it("does not start over when the server repeats matchFound after a reconnect", () => {
-    // The real server does this; the fake one does not. So this test speaks for the server.
-    const handlers = new Map<string, (payload: never) => void>();
-    let changeStatus: (status: "connected" | "reconnecting") => void = () => {};
-    const transport: MatchTransport = {
-      status: "connected",
-      failure: null,
-      send: () => {},
-      onMessage: (name, handler) => {
-        handlers.set(name, handler as (payload: never) => void);
-        return () => {};
-      },
-      onStatusChange: (handler) => {
-        changeStatus = handler;
-        return () => {};
-      },
-      leave: () => {},
-    };
-    const { view } = dealWithQuietMove();
-    const player = { displayName: "P", rating: null, title: null, isGhost: false };
-    const snapshot: MatchSnapshot = {
-      matchId: "m",
-      mode: "friend",
-      format: "single",
-      series: null,
-      rules: MATCH_RULES.friend,
-      you: { ...player, playerId: "a" },
-      opponents: [{ ...player, playerId: "b" }],
-      progress: [],
-      state: view,
-      undoCount: 0,
-      penaltyMs: 0,
-      startsAt: 0,
-      endsAt: null,
-      result: null,
-    };
-    const client = createMatchClient(transport);
-    client.waitForMatch();
-    handlers.get("matchFound")?.(snapshot as never);
+    const { client, receive, changeStatus } = scripted();
+    receive("matchFound", SNAPSHOT);
     expect(client.store.getState().phase).toBe("playing");
     changeStatus("reconnecting");
     changeStatus("connected");
-    handlers.get("matchFound")?.(snapshot as never);
+    receive("matchFound", SNAPSHOT);
     expect(client.store.getState().restoring).toBe(true);
     expect(client.play(draw)).toBe("notRunning");
-    handlers.get("reconnect")?.(snapshot as never);
+    receive("reconnect", SNAPSHOT);
     expect(client.play(draw)).toBe("applied");
     client.dispose();
   });
