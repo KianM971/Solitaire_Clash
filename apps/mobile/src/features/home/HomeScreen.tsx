@@ -1,72 +1,114 @@
 import { useRouter } from "expo-router";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { hasPublicQueue } from "../../net/connect";
-import { Button } from "../../ui/Button";
-import { colors } from "../../ui/theme";
-import { ModeButton } from "./ModeButton";
-import { TwinHands } from "./TwinHands";
+import { useState } from "react";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSoloStats } from "../../lib/settingsStorage";
+import { RoundButton } from "../../ui/RoundButton";
+import { colors, MAX_CONTENT_WIDTH, maxScale, space, type } from "../../ui/theme";
+import { ModeDock } from "./ModeDock";
+import { FIRST_SELECTED, type Mode } from "./modes";
+import { OpponentChoice } from "./OpponentChoice";
 
-/** The start of the app. The buttons sit at the bottom, within thumb reach. */
+/** The start of the app. The ways to play are at the bottom, within thumb reach. */
 export function HomeScreen() {
   // Navigates with router.push rather than <Link asChild>: Link's asChild drops a Pressable's
   // function style, which once left the button white on white.
   const router = useRouter();
-  const canFindMatch = hasPublicQueue();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const { streak } = useSoloStats();
+  const [selected, setSelected] = useState(FIRST_SELECTED);
+  const [opponentFor, setOpponentFor] = useState<Mode | null>(null);
+
+  const play = (mode: Mode) => {
+    if (mode.format === null) router.push("/play");
+    else setOpponentFor(mode);
+  };
+  /** The screen after this one needs to know what was chosen here, so nobody is asked twice. */
+  const race = (pathname: "/invite" | "/match", { format }: Mode) => {
+    setOpponentFor(null);
+    router.push({ pathname, params: { format } });
+  };
+
   return (
-    <SafeAreaView style={styles.screen}>
-      {/* Scrolls only if it does not fit, for example with very large text. */}
-      <ScrollView contentContainerStyle={styles.content} alwaysBounceVertical={false}>
-        <View style={styles.hero}>
-          <TwinHands />
-          <View style={styles.heading}>
-            <Text style={styles.title} accessibilityRole="header">
-              Solitaire Clash
-            </Text>
-            <Text style={styles.tagline}>Same deal. First to clear it wins.</Text>
+    // Scrolls only if it does not fit, for example with very large text.
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.content, { paddingTop: insets.top + 8 }]}
+      alwaysBounceVertical={false}
+    >
+      <View style={styles.bar}>
+        {/* Equal sides, so what goes in the middle is centered: coins, and here the daily streak. */}
+        <View style={styles.side} />
+        <View style={styles.middle} />
+        <RoundButton label="Menu" onPress={() => router.push("/menu")}>
+          <View style={styles.menu}>
+            <View style={styles.menuLine} />
+            <View style={styles.menuLine} />
+            <View style={styles.menuLine} />
           </View>
-        </View>
-        <View style={styles.modes}>
-          <ModeButton
-            title="Play a friend"
-            detail="Send an invite or enter a code"
-            primary
-            onPress={() => router.push("/invite")}
+        </RoundButton>
+      </View>
+      <View style={styles.hero}>
+        <Text
+          style={[styles.headline, streak === 0 && styles.sentence]}
+          maxFontSizeMultiplier={maxScale.large}
+          accessibilityRole="header"
+        >
+          {streak > 0 ? `${streak} win streak` : "Same deal. First to clear it wins."}
+        </Text>
+      </View>
+      <View style={[styles.dock, { minHeight: height * 0.4, paddingBottom: insets.bottom + 16 }]}>
+        {opponentFor === null ? (
+          <ModeDock selected={selected} onSelect={setSelected} onPlay={play} />
+        ) : (
+          <OpponentChoice
+            title={opponentFor.name}
+            onFriend={() => race("/invite", opponentFor)}
+            onFindMatch={() => race("/match", opponentFor)}
+            onBack={() => setOpponentFor(null)}
           />
-          <ModeButton
-            title="Find a match"
-            detail={canFindMatch ? "Race someone new" : "Not on this server yet"}
-            disabled={!canFindMatch}
-            onPress={() => router.push("/match")}
-          />
-          <ModeButton
-            title="Play solo"
-            detail="Practice at your own pace"
-            onPress={() => router.push("/play")}
-          />
-          <View style={styles.links}>
-            <Button label="Stats" kind="plain" onPress={() => router.push("/stats")} />
-            <Button label="Settings" kind="plain" onPress={() => router.push("/settings")} />
-          </View>
-        </View>
-      </ScrollView>
-    </SafeAreaView>
+        )}
+      </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8 },
-  hero: { flexGrow: 1, justifyContent: "center", gap: 36, paddingBottom: 28 },
-  heading: { alignItems: "center", gap: 8 },
-  title: {
-    color: colors.text,
-    fontSize: 40,
-    fontWeight: "800",
-    letterSpacing: -1,
-    textAlign: "center",
+  content: { flexGrow: 1 },
+  bar: {
+    flexDirection: "row",
+    alignItems: "center",
+    width: "100%",
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: "center",
+    paddingHorizontal: space.side,
   },
-  tagline: { color: colors.textDim, fontSize: 17, textAlign: "center" },
-  links: { flexDirection: "row", justifyContent: "center", gap: 24 },
-  modes: { gap: 10, width: "100%", maxWidth: 420, alignSelf: "center" },
+  side: { width: 44 },
+  middle: { flex: 1, alignItems: "center" },
+  menu: { gap: 4 },
+  menuLine: { width: 16, height: 2, borderRadius: 1, backgroundColor: colors.text },
+  hero: {
+    flexGrow: 1,
+    justifyContent: "center",
+    width: "100%",
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: "center",
+    paddingHorizontal: space.side,
+    paddingVertical: 24,
+  },
+  headline: { ...type.display, color: colors.text, textAlign: "center" },
+  /** A little smaller than the style, because it is a whole sentence. */
+  sentence: { fontSize: 40, lineHeight: 48 },
+  dock: {
+    justifyContent: "center",
+    paddingTop: 28,
+    borderTopLeftRadius: 84,
+    borderTopRightRadius: 84,
+    borderCurve: "continuous",
+    backgroundColor: colors.surface,
+    // The chips at the sides leave the screen on small phones.
+    overflow: "hidden",
+  },
 });

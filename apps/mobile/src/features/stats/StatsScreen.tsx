@@ -4,8 +4,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useSoloStats } from "../../lib/settingsStorage";
 import { winRate } from "../../lib/soloStats";
 import { Button } from "../../ui/Button";
-import { colors, radius } from "../../ui/theme";
+import { colors, MAX_CONTENT_WIDTH, maxScale, radius, type } from "../../ui/theme";
 import { formatClock } from "../match/format";
+import { RankGuide } from "../rating/RankGuide";
 
 const NOTHING = "\u2013";
 
@@ -17,7 +18,7 @@ export function StatsScreen() {
   const fastest = stats.fastestWinMs === null ? NOTHING : formatClock(stats.fastestWinMs, false);
   return (
     <SafeAreaView style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.column, styles.content]}>
         <View style={styles.heading}>
           <Text style={styles.title} accessibilityRole="header">
             Your stats
@@ -34,11 +35,14 @@ export function StatsScreen() {
           <Tile label="Games won" value={String(stats.won)} />
           <Tile label="Games played" value={String(stats.played)} />
         </View>
+        <RankGuide />
       </ScrollView>
-      <Button
-        label="Done"
-        onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-      />
+      <View style={styles.column}>
+        <Button
+          label="Done"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+        />
+      </View>
     </SafeAreaView>
   );
 }
@@ -50,19 +54,27 @@ function Tile({ label, value }: { label: string; value: string }) {
       accessible
       accessibilityLabel={`${label}: ${value === NOTHING ? "none yet" : value}`}
     >
-      <Text style={styles.value} numberOfLines={1} adjustsFontSizeToFit>
+      <Text
+        style={styles.value}
+        maxFontSizeMultiplier={maxScale.large}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+      >
         {value}
       </Text>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.label} maxFontSizeMultiplier={maxScale.label}>
+        {label}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, padding: 24 },
+  column: { width: "100%", maxWidth: MAX_CONTENT_WIDTH, alignSelf: "center" },
   content: { gap: 24, paddingBottom: 24 },
   heading: { gap: 8 },
-  title: { color: colors.text, fontSize: 32, fontWeight: "800" },
+  title: { ...type.title, color: colors.text },
   note: { color: colors.textDim, fontSize: 15, lineHeight: 21 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   /** Two in a row: each takes at least 40% and they share the rest. */
@@ -77,8 +89,8 @@ const styles = StyleSheet.create({
   value: {
     color: colors.text,
     fontSize: 30,
-    fontWeight: "800",
+    fontWeight: "400",
     fontVariant: ["tabular-nums"],
   },
-  label: { color: colors.textDim, fontSize: 14 },
+  label: { ...type.small, color: colors.textDim },
 });

@@ -1,0 +1,21 @@
+import type { Href } from "expo-router";
+
+export type MenuIconName =
+  "rewards" | "faces" | "backs" | "tables" | "stats" | "howToPlay" | "settings";
+
+export interface MenuItem {
+  readonly icon: MenuIconName;
+  readonly label: string;
+  /** Null shows "Coming soon". Set it once the screen exists. */
+  readonly href: Href | null;
+}
+
+export const MENU_ITEMS: readonly MenuItem[] = [
+  { icon: "rewards", label: "Rewards", href: null },
+  { icon: "faces", label: "Faces", href: null },
+  { icon: "backs", label: "Backs", href: null },
+  { icon: "tables", label: "Tables", href: null },
+  { icon: "stats", label: "Stats", href: "/stats" },
+  { icon: "howToPlay", label: "How to play", href: "/how-to-play" },
+  { icon: "settings", label: "Settings", href: "/settings" },
+];

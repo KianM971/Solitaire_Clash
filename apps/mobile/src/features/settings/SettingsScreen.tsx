@@ -6,7 +6,7 @@ import { haptic } from "../../lib/haptics";
 import { useSettings } from "../../lib/settingsStorage";
 import { playSound, preloadSounds } from "../../lib/sound";
 import { Button } from "../../ui/Button";
-import { colors, radius } from "../../ui/theme";
+import { colors, radius, type } from "../../ui/theme";
 
 /** Turning something on gives a sample of it right away. */
 export function SettingsScreen() {
@@ -44,6 +44,7 @@ export function SettingsScreen() {
         {__DEV__ && (
           <Button label="Dev: show the welcome screen" onPress={() => router.push("/welcome")} />
         )}
+        {__DEV__ && <Button label="Dev: show the new look" onPress={() => router.push("/look")} />}
       </ScrollView>
       <Button
         label="Done"
@@ -70,7 +71,7 @@ function SettingRow({ label, detail, value, onChange }: SettingRowProps) {
       <Switch
         value={value}
         onValueChange={onChange}
-        trackColor={{ false: colors.surfaceRaised, true: colors.accent }}
+        trackColor={{ false: colors.surfaceRaised, true: colors.positive }}
         ios_backgroundColor={colors.surfaceRaised}
         accessibilityLabel={label}
         accessibilityHint={detail}
@@ -82,11 +83,11 @@ function SettingRow({ label, detail, value, onChange }: SettingRowProps) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, padding: 24 },
   content: { gap: 24, paddingBottom: 24 },
-  title: { color: colors.text, fontSize: 32, fontWeight: "800" },
+  title: { ...type.title, color: colors.text },
   group: { borderRadius: radius.large, backgroundColor: colors.surface, paddingHorizontal: 18 },
   row: { flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 16 },
   texts: { flex: 1, gap: 4 },
-  label: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  detail: { color: colors.textDim, fontSize: 14 },
+  label: { ...type.heading, color: colors.text },
+  detail: { ...type.body, color: colors.textDim },
   line: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
 });

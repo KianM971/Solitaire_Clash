@@ -7,8 +7,8 @@ import {
   parseEconomyConfig,
 } from "./config.ts";
 
-/** What every cosmetic costs. */
-const COSMETIC_PRICE = { coins: 500 };
+/** What every cosmetic costs. Low enough to try the shop after the first daily reward. */
+const COSMETIC_PRICE = { coins: 20 };
 
 /**
  * DEVELOPMENT ONLY: placeholder numbers, so that the app has something to show. The real ones come
