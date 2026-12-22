@@ -1,6 +1,12 @@
 import type { FinalStanding, MatchEndMessage } from "@solitaire-clash/shared";
 import { describe, expect, it } from "vitest";
-import { endReasonText, formatFromRoute, formatRaceTime, standingRows } from "./format.ts";
+import {
+  endReasonText,
+  formatFromRoute,
+  formatRaceTime,
+  rewardText,
+  standingRows,
+} from "./format.ts";
 
 const YOU = "you";
 const THEM = "them";
@@ -65,6 +71,15 @@ describe("endReasonText", () => {
     expect(text({ reason: "cleared" })).toBe("You cleared the deal first.");
     expect(text({ reason: "cleared", winnerId: THEM })).toBe("Kim cleared the deal first.");
     expect(text({ reason: "aborted", winnerId: null })).toMatch(/does not count/);
+  });
+});
+
+describe("rewardText", () => {
+  it("names what the server paid", () => {
+    expect(rewardText({ currency: "coins", amount: 50 })).toBe("50 coins");
+    expect(rewardText({ currency: "coins", amount: 1 })).toBe("1 coin");
+    expect(rewardText({ currency: "gems", amount: 5 })).toBe("5 gems");
+    expect(rewardText({ currency: "xp", amount: 1 })).toBe("1 XP");
   });
 });
 

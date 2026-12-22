@@ -1,13 +1,14 @@
-import { useEffect } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { type ComponentRef, useEffect, useRef } from "react";
+import { AccessibilityInfo, ScrollView, StyleSheet, Text, View } from "react-native";
 import { giveFeedback } from "../../lib/feedback.ts";
 import { Button } from "../../ui/Button.tsx";
 import { colors, maxScale, radius, type } from "../../ui/theme.ts";
 import { RatingResult } from "../rating/RatingResult.tsx";
 import { endReasonText, OUTCOME_TITLE, standingRows } from "./format.ts";
+import { MatchReward } from "./MatchReward.tsx";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
 
-/** The server's verdict. Everything here comes from matchEnd as sent. */
+/** The server's verdict and reward. Everything here is shown as the server sent it. */
 export function MatchEndOverlay({
   session,
   onDone,
@@ -18,13 +19,23 @@ export function MatchEndOverlay({
   const result = useMatchState(session, (state) => state.result);
   const outcome = useMatchState(session, (state) => state.outcome);
   const info = useMatchState(session, (state) => state.info);
+  const rewards = useMatchState(session, (state) => state.rewards);
+  const title = useRef<ComponentRef<typeof Text>>(null);
   useEffect(() => {
     if (outcome === "win") giveFeedback({ sounds: ["win"], haptic: "win" });
+    // The board that had VoiceOver's focus is covered.
+    if (outcome !== null && title.current !== null) {
+      AccessibilityInfo.sendAccessibilityEvent(title.current, "focus");
+    }
   }, [outcome]);
   if (result === null || outcome === null || info === null) return null;
 
   const you = info.you.playerId;
   const opponentName = info.opponents[0]?.displayName ?? "Your opponent";
+  // A ghost race runs on the phone, so no server paid what its economyEvent says.
+  const changes = info.opponents.some(({ isGhost }) => isGhost)
+    ? []
+    : rewards.flatMap((reward) => reward.changes);
   const rows = standingRows(result, you, info.startsAt);
   return (
     // Scrolls only if it does not fit, for example with very large text.
@@ -33,48 +44,56 @@ export function MatchEndOverlay({
       contentContainerStyle={styles.center}
       alwaysBounceVertical={false}
     >
-      <View style={styles.card} accessibilityViewIsModal>
-        <Text style={[styles.title, styles[outcome]]} maxFontSizeMultiplier={maxScale.large}>
-          {OUTCOME_TITLE[outcome]}
-        </Text>
-        <Text style={styles.reason}>{endReasonText(result, you, opponentName)}</Text>
-        {rows.length > 0 && (
-          <View style={styles.table}>
-            <View style={styles.row}>
-              <Text style={styles.label} />
-              <Text style={[styles.value, styles.you]} maxFontSizeMultiplier={maxScale.tight}>
-                You
-              </Text>
-              <Text
-                style={[styles.value, styles.opponent]}
-                maxFontSizeMultiplier={maxScale.tight}
-                numberOfLines={1}
-              >
-                {opponentName}
-              </Text>
-            </View>
-            {rows.map((row) => (
-              <View
-                key={row.label}
-                style={styles.row}
-                accessible
-                accessibilityLabel={`${row.label}: you ${row.you}, ${opponentName} ${row.opponent}`}
-              >
-                <Text style={styles.label} maxFontSizeMultiplier={maxScale.tight}>
-                  {row.label}
+      <View style={styles.content} accessibilityViewIsModal>
+        <View style={styles.card}>
+          <Text
+            ref={title}
+            style={[styles.title, styles[outcome]]}
+            maxFontSizeMultiplier={maxScale.large}
+            accessibilityRole="header"
+          >
+            {OUTCOME_TITLE[outcome]}
+          </Text>
+          <Text style={styles.reason}>{endReasonText(result, you, opponentName)}</Text>
+          {rows.length > 0 && (
+            <View style={styles.table}>
+              <View style={styles.row}>
+                <Text style={styles.label} />
+                <Text style={[styles.value, styles.you]} maxFontSizeMultiplier={maxScale.tight}>
+                  You
                 </Text>
-                <Text style={styles.value} maxFontSizeMultiplier={maxScale.tight}>
-                  {row.you}
-                </Text>
-                <Text style={styles.value} maxFontSizeMultiplier={maxScale.tight}>
-                  {row.opponent}
+                <Text
+                  style={[styles.value, styles.opponent]}
+                  maxFontSizeMultiplier={maxScale.tight}
+                  numberOfLines={1}
+                >
+                  {opponentName}
                 </Text>
               </View>
-            ))}
-          </View>
-        )}
-        <RatingResult rating={result.rating} />
-        <Button label="Done" kind="primary" onPress={onDone} />
+              {rows.map((row) => (
+                <View
+                  key={row.label}
+                  style={styles.row}
+                  accessible
+                  accessibilityLabel={`${row.label}: you ${row.you}, ${opponentName} ${row.opponent}`}
+                >
+                  <Text style={styles.label} maxFontSizeMultiplier={maxScale.tight}>
+                    {row.label}
+                  </Text>
+                  <Text style={styles.value} maxFontSizeMultiplier={maxScale.tight}>
+                    {row.you}
+                  </Text>
+                  <Text style={styles.value} maxFontSizeMultiplier={maxScale.tight}>
+                    {row.opponent}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+          <RatingResult rating={result.rating} />
+          <Button label="Done" kind="primary" onPress={onDone} />
+        </View>
+        <MatchReward changes={changes} />
       </View>
     </ScrollView>
   );
@@ -88,6 +107,7 @@ const styles = StyleSheet.create({
     zIndex: 5000,
   },
   center: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+  content: { width: "100%", maxWidth: 380, gap: 12 },
   card: {
     backgroundColor: colors.sheet,
     borderColor: colors.line,
@@ -96,8 +116,6 @@ const styles = StyleSheet.create({
     padding: 24,
     gap: 14,
     alignItems: "center",
-    width: "100%",
-    maxWidth: 380,
   },
   title: { ...type.display, textAlign: "center" },
   win: { color: colors.positive },
