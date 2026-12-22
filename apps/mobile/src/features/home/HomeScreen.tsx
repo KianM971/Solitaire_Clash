@@ -29,6 +29,10 @@ export function HomeScreen() {
     setOpponentFor(null);
     router.push({ pathname, params: { format } });
   };
+  const alone = ({ alone: screen }: Mode) => {
+    setOpponentFor(null);
+    if (screen !== undefined) router.push(screen);
+  };
 
   return (
     // Scrolls only if it does not fit, for example with very large text.
@@ -63,8 +67,9 @@ export function HomeScreen() {
           <ModeDock selected={selected} onSelect={setSelected} onPlay={play} />
         ) : (
           <OpponentChoice
-            title={opponentFor.name}
+            mode={opponentFor}
             onFriend={() => race("/invite", opponentFor)}
+            onAlone={() => alone(opponentFor)}
             onFindMatch={() => race("/match", opponentFor)}
             onBack={() => setOpponentFor(null)}
           />

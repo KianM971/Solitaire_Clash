@@ -1,6 +1,6 @@
 import type { FinalStanding, MatchEndMessage } from "@solitaire-clash/shared";
 import { describe, expect, it } from "vitest";
-import { endReasonText, formatRaceTime, standingRows } from "./format.ts";
+import { endReasonText, formatFromRoute, formatRaceTime, standingRows } from "./format.ts";
 
 const YOU = "you";
 const THEM = "them";
@@ -27,6 +27,15 @@ const end = (more: Partial<MatchEndMessage>): MatchEndMessage => ({
 });
 
 const text = (more: Partial<MatchEndMessage>) => endReasonText(end(more), YOU, "Kim");
+
+describe("formatFromRoute", () => {
+  it("takes the 2-minute format, and plays everything else as a single game", () => {
+    expect(formatFromRoute("timeLimit")).toBe("timeLimit");
+    for (const other of [undefined, "", "single", "bestOf3", "toString", ["timeLimit"]]) {
+      expect(formatFromRoute(other)).toBe("single");
+    }
+  });
+});
 
 describe("endReasonText", () => {
   it("says who gave up or lost the connection", () => {
