@@ -12,6 +12,7 @@ import {
   isCleared,
   MATCH_RULES,
   type MatchEndMessage,
+  type MatchFormat,
   type MatchMode,
   type MatchRules,
   type MatchSnapshot,
@@ -31,6 +32,7 @@ import {
 export interface MatchOptions {
   readonly matchId: string;
   readonly mode: MatchMode;
+  readonly format: MatchFormat;
   readonly players: readonly [PlayerInfo, PlayerInfo];
   /** The shuffled deck. Both players get this same one. */
   readonly deck: readonly Card[];
@@ -73,6 +75,7 @@ interface Side {
 export class Match {
   readonly matchId: string;
   readonly mode: MatchMode;
+  readonly format: MatchFormat;
   readonly rules: MatchRules;
   readonly startsAt: ServerTime;
   readonly endsAt: ServerTime | null;
@@ -83,6 +86,7 @@ export class Match {
   constructor(options: MatchOptions) {
     this.matchId = options.matchId;
     this.mode = options.mode;
+    this.format = options.format;
     this.rules = MATCH_RULES[options.mode];
     this.startsAt = options.startsAt;
     this.endsAt = options.endsAt;
@@ -193,7 +197,7 @@ export class Match {
     return {
       matchId: this.matchId,
       mode: this.mode,
-      format: "single",
+      format: this.format,
       series: null,
       rules: this.rules,
       you: side.info,

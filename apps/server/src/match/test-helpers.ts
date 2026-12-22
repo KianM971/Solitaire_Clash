@@ -7,6 +7,7 @@ import {
   createDeal,
   createGame,
   type DealTransform,
+  type FriendMatchOptions,
   type GameState,
   type Move,
   type Seed,
@@ -125,14 +126,25 @@ export class TestPlayer {
     });
   }
 
-  static async create(port: number, name: string, roomName = "friendMatch"): Promise<TestPlayer> {
+  /** `options` can be anything, because the server must not trust them. */
+  static async create(
+    port: number,
+    name: string,
+    roomName = "friendMatch",
+    options?: unknown,
+  ): Promise<TestPlayer> {
     const client = createClient(port, name);
-    return new TestPlayer(client, await client.create(roomName));
+    return new TestPlayer(client, await client.create(roomName, options as never));
   }
 
-  static async join(port: number, name: string, inviteCode: string): Promise<TestPlayer> {
+  static async join(
+    port: number,
+    name: string,
+    inviteCode: string,
+    options?: unknown,
+  ): Promise<TestPlayer> {
     const client = createClient(port, name);
-    return new TestPlayer(client, await client.joinById(inviteCode));
+    return new TestPlayer(client, await client.joinById(inviteCode, options as never));
   }
 
   /** Opens a new connection after the old one was lost. */
@@ -205,8 +217,9 @@ export function createClient(port: number, name: string): Client {
 export async function startMatch(
   port: number,
   roomName?: string,
+  options?: FriendMatchOptions,
 ): Promise<[TestPlayer, TestPlayer]> {
-  const host = await TestPlayer.create(port, "anna", roomName);
+  const host = await TestPlayer.create(port, "anna", roomName, options);
   const friend = await TestPlayer.join(port, "ben", host.room.roomId);
   await Promise.all([host.wait("matchFound"), friend.wait("matchFound")]);
   return [host, friend];
