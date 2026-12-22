@@ -33,10 +33,12 @@ import {
   SUITS,
   seedFromBytes,
   startHistory,
+  TIERS,
   toBoardShape,
   toVisibleState,
   undoLast,
 } from "@solitaire-clash/shared";
+import type { DevRating } from "../transport.ts";
 import { type BotMemory, chooseBotMove } from "./bot.ts";
 
 export interface FakeServerOptions {
@@ -122,12 +124,16 @@ export class FakeMatchServer {
   private endsAt: number | null = null;
   private ending: MatchEndMessage | null = null;
   private rejectNext = false;
+  /** The player's own rating before this match. Null until the placement matches are done. */
+  private rating: number | null;
+  private placementMatchesLeft = 0;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private settleTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: FakeServerOptions, sendToClient: SendToClient) {
     this.options = options;
     this.sendToClient = sendToClient;
+    this.rating = options.fakeRating;
     this.seed = options.seed ?? this.randomSeed();
   }
 
@@ -210,6 +216,27 @@ export class FakeMatchServer {
 
   forceTimeout(): void {
     if (this.phase !== "ended") this.resolve();
+  }
+
+  /** Uses ratings with decimals, because real ones may have them. */
+  setRating(rating: DevRating): void {
+    const [, , gold, platinum] = TIERS;
+    this.rating = null;
+    this.placementMatchesLeft = 0;
+    switch (rating) {
+      case "placement":
+        this.placementMatchesLeft = 4;
+        break;
+      case "lastPlacement":
+        this.placementMatchesLeft = 1;
+        break;
+      case "beforePromotion":
+        this.rating = platinum.minRating - 5.3;
+        break;
+      case "beforeDemotion":
+        this.rating = gold.minRating + 5.3;
+        break;
+    }
   }
 
   /**
@@ -511,8 +538,6 @@ export class FakeMatchServer {
     for (const player of [this.human, this.bot]) {
       if (player !== null) this.cancel(player.graceTimer);
     }
-    const before = this.human?.info.rating ?? null;
-    const delta = winnerId === null ? 0 : winnerId === HUMAN_ID ? 12 : -12;
     const ending: MatchEndMessage = {
       matchId: this.matchId,
       series: null,
@@ -523,7 +548,7 @@ export class FakeMatchServer {
       standings: [this.human, this.bot].flatMap((player) =>
         player === null ? [] : [finalStandingOf(player)],
       ),
-      rating: before === null ? null : { before, after: before + delta, placementMatchesLeft: 0 },
+      rating: MATCH_RULES[this.options.mode].rated ? this.rate(winnerId) : null,
     };
     this.ending = ending;
     this.sendToClient("matchEnd", ending);
@@ -538,6 +563,14 @@ export class FakeMatchServer {
       items: [],
       balances: { coins: 0, gems: 0, xp: 10 },
     });
+  }
+
+  private rate(winnerId: string | null): NonNullable<MatchEndMessage["rating"]> {
+    const before = this.rating;
+    const placementMatchesLeft = Math.max(0, this.placementMatchesLeft - 1);
+    const delta = winnerId === null ? 0 : winnerId === HUMAN_ID ? 12 : -12;
+    const after = placementMatchesLeft > 0 ? null : (before ?? this.options.fakeRating) + delta;
+    return { before, after, placementMatchesLeft };
   }
 
   private snapshot(): MatchSnapshot {
