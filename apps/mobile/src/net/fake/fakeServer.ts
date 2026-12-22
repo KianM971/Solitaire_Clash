@@ -178,14 +178,17 @@ export class FakeMatchServer {
         this.onJoinQueue();
         break;
       case "move":
-        this.onMove(payload as ClientMessages["move"]);
+        if (this.isForThisMatch(payload as ClientMessages["resign"]))
+          this.onMove(payload as ClientMessages["move"]);
         break;
       case "undo":
-        this.onUndo(payload as ClientMessages["undo"]);
+        if (this.isForThisMatch(payload as ClientMessages["resign"]))
+          this.onUndo(payload as ClientMessages["undo"]);
         break;
       case "resign":
         // Only the running game. Leaving loses the whole series.
-        if (this.human !== null) this.forfeit(this.human, "quit");
+        if (this.human !== null && this.isForThisMatch(payload as ClientMessages["resign"]))
+          this.forfeit(this.human, "quit");
         break;
       case "clockSync":
         this.sendToClient("clockSync", {
@@ -426,6 +429,11 @@ export class FakeMatchServer {
       this.scheduleBot();
     });
     this.settle();
+  }
+
+  /** False for a late message from an earlier game of the series. */
+  private isForThisMatch({ matchId }: ClientMessages["resign"]): boolean {
+    return matchId === undefined || matchId === this.matchIds.at(-1);
   }
 
   private onMove({ seq, move }: ClientMessages["move"]): void {

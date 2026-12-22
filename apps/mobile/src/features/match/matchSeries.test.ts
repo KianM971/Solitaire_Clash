@@ -60,10 +60,27 @@ async function startSeries() {
     wait(ROUND_TRIP);
   };
   const nextGame = () => wait(BREAK + LATENCY + START_DELAY);
-  return { client, dev, state, id, wait, score, resign, nextGame };
+  return { client, transport, dev, state, id, wait, score, resign, nextGame };
 }
 
 describe("a series in the match client", () => {
+  it("names the running game in everything that changes it", async () => {
+    const match = await startSeries();
+    match.resign();
+    match.nextGame();
+    const send = vi.spyOn(match.transport, "send");
+    match.client.play(draw);
+    match.wait(ROUND_TRIP);
+    match.client.undo();
+    match.wait(ROUND_TRIP);
+    match.resign();
+    for (const name of ["move", "undo", "resign"] as const) {
+      const sent = send.mock.calls.filter((call) => call[0] === name).map((call) => call[1]);
+      expect(sent).toEqual([expect.objectContaining({ matchId: match.id() })]);
+    }
+    match.client.dispose();
+  });
+
   it("starts the next game clean", async () => {
     const match = await startSeries();
     expect(match.state()).toMatchObject({ phase: "playing", info: { format: "bestOf3" } });

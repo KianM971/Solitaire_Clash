@@ -81,6 +81,26 @@ const amounts = (event: ServerMessages["economyEvent"] | undefined) =>
   event?.changes.map(({ currency, amount }) => `${amount} ${currency}`);
 
 describe("fake server: a series", () => {
+  it("ignores late messages from an earlier game", () => {
+    const series = start();
+    series.resign();
+    series.nextGame();
+    const [first, second] = series.found.map(({ matchId }) => matchId);
+    const move = { type: "draw" } as const;
+    series.transport.send("move", { seq: 0, move, matchId: first });
+    series.transport.send("undo", { seq: 0, matchId: first });
+    series.transport.send("resign", { matchId: first });
+    wait(ROUND_TRIP);
+    expect(series.accepted).toEqual([]);
+    expect(series.ends).toHaveLength(1);
+
+    series.transport.send("move", { seq: 0, move, matchId: second });
+    series.transport.send("resign", { matchId: second });
+    wait(ROUND_TRIP);
+    expect(series.accepted).toHaveLength(1);
+    expect(series.ends).toHaveLength(2);
+  });
+
   it("is won 2-0, with a break, a new deal and one reward", () => {
     const { seed, moves } = clearingGame();
     const series = start({ server: { seed, transform: NO_TRANSFORM } });

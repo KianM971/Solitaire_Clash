@@ -136,8 +136,7 @@ export interface MatchClient {
   undo(): MatchUndoResult;
   /**
    * Gives up this game, and in a series only this game: the server answers with `matchEnd`. False if
-   * it is not the running one (any more). `resign` names no game, so it must never be sent when the
-   * server may be at another one already.
+   * it is not the running one (any more).
    */
   resign(matchId: string): boolean;
   /** Server time now, from the clock estimate. */
@@ -228,9 +227,10 @@ export function createMatchClient(
   };
 
   const sendActions = (messages: readonly SentAction[]) => {
+    const matchId = get().info?.matchId;
     for (const message of messages) {
-      if ("move" in message) transport.send("move", message);
-      else transport.send("undo", message);
+      if ("move" in message) transport.send("move", { ...message, matchId });
+      else transport.send("undo", { ...message, matchId });
     }
   };
 
@@ -452,7 +452,7 @@ export function createMatchClient(
       const { phase, connection, restoring, info } = get();
       if (phase !== "playing" || connection !== "connected" || restoring) return false;
       if (info?.matchId !== matchId) return false;
-      transport.send("resign", {});
+      transport.send("resign", { matchId });
       return true;
     },
     leave() {
