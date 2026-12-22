@@ -29,8 +29,16 @@ export interface FakeConnectionOptions {
   readonly onServerSend?: (name: keyof ServerMessages, payload: unknown) => void;
 }
 
+/** More dev controls, for a Best of 3 above all. */
+export interface FakeDevHooks extends MatchDevHooks {
+  opponentGivesUp(): void;
+  opponentLeaves(): void;
+  startNextGame(): void;
+  stopServer(): void;
+}
+
 export interface FakeConnection extends MatchConnection {
-  readonly dev: MatchDevHooks;
+  readonly dev: FakeDevHooks;
   /** Only for tests inside src/net/fake/. */
   readonly server: FakeMatchServer;
 }
@@ -132,6 +140,10 @@ export function createFakeConnection(options: FakeConnectionOptions = {}): FakeC
       setRating: (rating) => server.setRating(rating),
       clearOpponent: (leadMs) => server.clearOpponent(leadMs),
       dropOpponent: (durationMs) => server.dropOpponent(durationMs),
+      opponentGivesUp: () => server.giveUpOpponent(),
+      opponentLeaves: () => server.leaveOpponent(),
+      startNextGame: () => server.endBreak(),
+      stopServer: () => server.abort(),
       dropConnection: (durationMs) => {
         if (status !== "connected") return;
         epoch++;
@@ -140,8 +152,9 @@ export function createFakeConnection(options: FakeConnectionOptions = {}): FakeC
         const timer = setTimeout(() => {
           timers.delete(timer);
           if (status !== "reconnecting") return;
-          server.clientReconnected();
+          // First, or what the server sends to a player who is back would be lost.
           setStatus("connected");
+          server.clientReconnected();
         }, durationMs);
         timers.add(timer);
       },
