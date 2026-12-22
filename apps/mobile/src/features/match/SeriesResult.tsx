@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
     borderCurve: "continuous",
     backgroundColor: colors.surface,
   },
-  nextText: { ...type.body, color: colors.text, textAlign: "center" },
+  nextText: { ...type.body, alignSelf: "stretch", color: colors.text, textAlign: "center" },
   seconds: { ...type.title, color: colors.text, fontVariant: ["tabular-nums"] },
   games: { alignSelf: "stretch", gap: 10, paddingVertical: 4 },
   game: { gap: 1 },

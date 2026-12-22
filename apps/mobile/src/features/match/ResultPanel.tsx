@@ -88,5 +88,6 @@ const styles = StyleSheet.create({
   loss: { color: colors.negative },
   draw: { color: colors.text },
   aborted: { color: colors.text },
-  reason: { fontSize: 15, color: colors.textDim, textAlign: "center" },
+  // As wide as the card, so that a long name breaks instead of sticking out.
+  reason: { alignSelf: "stretch", fontSize: 15, color: colors.textDim, textAlign: "center" },
 });
