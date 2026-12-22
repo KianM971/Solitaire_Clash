@@ -1,12 +1,14 @@
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSoloStats } from "../../lib/settingsStorage";
 import { preloadSounds } from "../../lib/sound";
 import { Button } from "../../ui/Button";
 import { colors, radius } from "../../ui/theme";
 import { Board } from "../board/Board";
+import { formatClock } from "../match/format";
 import { elapsedMs, type SinglePlayerGame } from "./game";
 import { useSinglePlayerGame } from "./useSinglePlayerGame";
 
@@ -26,23 +28,32 @@ export function SinglePlayerScreen() {
   useEffect(() => preloadSounds(), []);
   const celebrate = useDelayed(won, CELEBRATE_AFTER_MS);
 
-  const confirmNewGame = () => {
-    if (won || game.history.length === 0) {
-      controls.newGame();
+  const stats = useSoloStats();
+  const beatRecord = won && stats.won > 1 && stats.fastestWinMs === elapsedMs(game, 0);
+
+  const running = game.startedAt !== null && !won;
+  const giveUpFirst = (title: string, action: string, go: () => void) => {
+    if (!running) {
+      go();
       return;
     }
-    Alert.alert("Start a new game?", "This game will be lost.", [
+    Alert.alert(title, "This game will count as a loss.", [
       { text: "Keep playing", style: "cancel" },
-      { text: "New game", style: "destructive", onPress: controls.newGame },
+      { text: action, style: "destructive", onPress: go },
     ]);
   };
-
-  const goHome = () => (router.canGoBack() ? router.back() : router.replace("/"));
+  const confirmNewGame = () => giveUpFirst("Start a new game?", "New game", controls.newGame);
+  const confirmHome = () =>
+    giveUpFirst("Leave this game?", "Leave", () =>
+      router.canGoBack() ? router.back() : router.replace("/"),
+    );
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      {/* A swipe from the edge would leave without asking. */}
+      <Stack.Screen options={{ gestureEnabled: !running }} />
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={goHome} hitSlop={12}>
+        <Pressable accessibilityRole="button" onPress={confirmHome} hitSlop={12}>
           <Text style={styles.headerButton}>{"\u2039"} Home</Text>
         </Pressable>
         <View style={styles.stats}>
@@ -63,8 +74,9 @@ export function SinglePlayerScreen() {
           <Animated.View entering={FadeInDown.delay(900).duration(350)} style={styles.winPanel}>
             <Text style={styles.winTitle}>Cleared!</Text>
             <Text style={styles.winDetail}>
-              {formatTime(elapsedMs(game, Date.now()))} · {view.moveCount} moves
+              {formatClock(elapsedMs(game, Date.now()), false)} · {view.moveCount} moves
             </Text>
+            {beatRecord && <Text style={styles.record}>Your fastest win!</Text>}
             <Button label="New game" kind="primary" onPress={controls.newGame} />
           </Animated.View>
         )}
@@ -92,7 +104,11 @@ function Clock({ game }: { game: SinglePlayerGame }) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [running]);
-  return <Text style={styles.stat}>{formatTime(elapsedMs(game, running ? now : Date.now()))}</Text>;
+  return (
+    <Text style={styles.stat}>
+      {formatClock(elapsedMs(game, running ? now : Date.now()), false)}
+    </Text>
+  );
 }
 
 /** `value` once it has been true for `delayMs`: lets the last card land before the cascade. */
@@ -107,11 +123,6 @@ function useDelayed(value: boolean, delayMs: number): boolean {
     return () => clearTimeout(timer);
   }, [value, delayMs]);
   return value && delayed;
-}
-
-function formatTime(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 const styles = StyleSheet.create({
@@ -174,6 +185,7 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: "800",
   },
+  record: { color: colors.accent, fontSize: 16, fontWeight: "700" },
   winDetail: {
     color: colors.text,
     fontSize: 16,

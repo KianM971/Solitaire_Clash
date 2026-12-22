@@ -44,7 +44,10 @@ export function HomeScreen() {
             detail="Practice at your own pace"
             onPress={() => router.push("/play")}
           />
-          <Button label="Settings" kind="plain" onPress={() => router.push("/settings")} />
+          <View style={styles.links}>
+            <Button label="Stats" kind="plain" onPress={() => router.push("/stats")} />
+            <Button label="Settings" kind="plain" onPress={() => router.push("/settings")} />
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -64,5 +67,6 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   tagline: { color: colors.textDim, fontSize: 17, textAlign: "center" },
+  links: { flexDirection: "row", justifyContent: "center", gap: 24 },
   modes: { gap: 10, width: "100%", maxWidth: 420, alignSelf: "center" },
 });

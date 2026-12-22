@@ -13,7 +13,7 @@ export type SettingName = keyof Settings;
 
 export interface SettingsStorage {
   read(key: string): unknown;
-  write(key: string, value: boolean): void;
+  write(key: string, value: boolean | string): void;
 }
 
 export interface SettingsState extends Settings {

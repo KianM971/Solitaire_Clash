@@ -1,0 +1,84 @@
+import { useRouter } from "expo-router";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useSoloStats } from "../../lib/settingsStorage";
+import { winRate } from "../../lib/soloStats";
+import { Button } from "../../ui/Button";
+import { colors, radius } from "../../ui/theme";
+import { formatClock } from "../match/format";
+
+const NOTHING = "\u2013";
+
+/** The player's solo results. Matches will come from the server once there are accounts. */
+export function StatsScreen() {
+  const router = useRouter();
+  const stats = useSoloStats();
+  const rate = winRate(stats);
+  const fastest = stats.fastestWinMs === null ? NOTHING : formatClock(stats.fastestWinMs, false);
+  return (
+    <SafeAreaView style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.heading}>
+          <Text style={styles.title} accessibilityRole="header">
+            Your stats
+          </Text>
+          <Text style={styles.note}>
+            Solo games on this phone. A game you start and don't finish counts as a loss.
+          </Text>
+        </View>
+        <View style={styles.tiles}>
+          <Tile label="Win rate" value={rate === null ? NOTHING : `${rate}%`} />
+          <Tile label="Fastest win" value={fastest} />
+          <Tile label="Win streak" value={String(stats.streak)} />
+          <Tile label="Best streak" value={String(stats.bestStreak)} />
+          <Tile label="Games won" value={String(stats.won)} />
+          <Tile label="Games played" value={String(stats.played)} />
+        </View>
+      </ScrollView>
+      <Button
+        label="Done"
+        onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+      />
+    </SafeAreaView>
+  );
+}
+
+function Tile({ label, value }: { label: string; value: string }) {
+  return (
+    <View
+      style={styles.tile}
+      accessible
+      accessibilityLabel={`${label}: ${value === NOTHING ? "none yet" : value}`}
+    >
+      <Text style={styles.value} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={styles.label}>{label}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background, padding: 24 },
+  content: { gap: 24, paddingBottom: 24 },
+  heading: { gap: 8 },
+  title: { color: colors.text, fontSize: 32, fontWeight: "800" },
+  note: { color: colors.textDim, fontSize: 15, lineHeight: 21 },
+  tiles: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  /** Two in a row: each takes at least 40% and they share the rest. */
+  tile: {
+    flexBasis: "40%",
+    flexGrow: 1,
+    gap: 4,
+    padding: 18,
+    borderRadius: radius.large,
+    backgroundColor: colors.surface,
+  },
+  value: {
+    color: colors.text,
+    fontSize: 30,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
+  label: { color: colors.textDim, fontSize: 14 },
+});

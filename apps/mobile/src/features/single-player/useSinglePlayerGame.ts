@@ -2,10 +2,12 @@ import { isCleared, type Move, toVisibleState, type VisibleState } from "@solita
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { giveFeedback } from "../../lib/feedback";
 import { haptic } from "../../lib/haptics";
+import { soloStats } from "../../lib/settingsStorage";
 import { feedbackForMove } from "../board/feedback";
 import { mayAutoComplete, nextAutoCompleteMove, planAutoComplete } from "./autoComplete";
 import {
   canUndo,
+  elapsedMs,
   isWon,
   playMove,
   type SinglePlayerGame,
@@ -45,8 +47,11 @@ export function useSinglePlayerGame(): SinglePlayerControls {
   );
 
   const play = useCallback((move: Move) => {
-    const result = playMove(gameRef.current, move, Date.now());
+    const now = Date.now();
+    const result = playMove(gameRef.current, move, now);
     if (!result.ok) return false;
+    if (gameRef.current.startedAt === null) soloStats.getState().begin();
+    if (isWon(result.game)) soloStats.getState().win(elapsedMs(result.game, now));
     gameRef.current = result.game;
     setGame(result.game);
     giveFeedback(feedbackForMove(move, result.revealed.length, isCleared(result.game.state)));
@@ -63,10 +68,14 @@ export function useSinglePlayerGame(): SinglePlayerControls {
 
   const newGame = useCallback(() => {
     setAutoCompleting(false);
+    soloStats.getState().giveUp();
     const next = startGame(randomSeed());
     gameRef.current = next;
     setGame(next);
   }, []);
+
+  // The game is gone once the screen closes.
+  useEffect(() => () => soloStats.getState().giveUp(), []);
 
   const autoComplete = useCallback(() => setAutoCompleting(true), []);
 
