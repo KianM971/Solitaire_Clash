@@ -18,15 +18,15 @@ export interface FinishedMatch {
 }
 
 /** Who gets which reward after a match (CLAUDE.md §10). A player who gets nothing is left out. */
-export function findRewards(match: FinishedMatch, minMovesForLoser: number): RewardRequest[] {
+export function findRewards(match: FinishedMatch, minMovesWithoutWin: number): RewardRequest[] {
   const { matchId, mode, format, result, forfeitedBy, players } = match;
   if (result.reason === "aborted") return [];
   return players.flatMap(({ playerId, keptMoves }) => {
     const outcome =
       result.winnerId === null ? "draw" : result.winnerId === playerId ? "win" : "loss";
     if (playerId === forfeitedBy) return [];
-    // Otherwise losing at once, again and again, would earn coins.
-    if (outcome === "loss" && keptMoves < minMovesForLoser) return [];
+    // Otherwise losing at once or waiting for a draw, again and again, would earn rewards.
+    if (outcome !== "win" && keptMoves < minMovesWithoutWin) return [];
     const rewardId = matchRewardId(mode, format, outcome);
     return [{ playerId, reason: "matchPlayed", rewardId, matchId }];
   });

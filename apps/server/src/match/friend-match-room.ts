@@ -408,7 +408,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       this.#setDeadline(config.reconnectGraceMs, () => this.#close());
       const finished = this.#series?.finished ?? null;
       if (finished === null) return;
-      const rewards = findRewards(finished, config.minMovesForLoserReward);
+      const rewards = findRewards(finished, config.minMovesWithoutWin);
       // Side by side, so that a problem with one reward does not affect the other.
       this.#rewards = Promise.all(rewards.map((reward) => this.#payReward(reward)));
     }

@@ -15,8 +15,8 @@ export interface MatchConfig {
   readonly progressIntervalMs: number;
   /** A client that sends more than this is disconnected. Leaves room for a fast auto-complete. */
   readonly maxMessagesPerSecond: number;
-  /** A loser with fewer moves gets no reward. Moves that were undone do not count. */
-  readonly minMovesForLoserReward: number;
+  /** Who did not win and has fewer moves gets no reward. Moves that were undone do not count. */
+  readonly minMovesWithoutWin: number;
   /** How long a closed room waits for rewards that are not saved yet. */
   readonly rewardWaitMs: number;
 }
@@ -30,7 +30,7 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   inviteLifetimeMs: 10 * 60_000,
   progressIntervalMs: 1_000,
   maxMessagesPerSecond: 100,
-  minMovesForLoserReward: 10, // CLAUDE.md §10
+  minMovesWithoutWin: 10, // CLAUDE.md §10
   rewardWaitMs: 5_000,
 };
 

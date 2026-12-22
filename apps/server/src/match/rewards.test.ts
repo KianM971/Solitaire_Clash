@@ -55,11 +55,12 @@ test("whoever forfeits gets nothing, no matter how much they played", () => {
   expect(rewards({ result, forfeitedBy: "ben" })).toEqual({ anna: "friend.single.win" });
 });
 
-test("only a loser needs a number of moves", () => {
+test("only a winner needs no number of moves", () => {
   expect(rewards({ players: withMoves(0, 9) })).toEqual({ anna: "friend.single.win" });
   expect(rewards({ players: withMoves(0, 10) })).toHaveProperty("ben", "friend.single.loss");
   const result = { winnerId: null, reason: "gamesPlayed" } as const;
-  expect(Object.keys(rewards({ result, players: withMoves(0, 0) }))).toEqual(["anna", "ben"]);
+  expect(rewards({ result, players: withMoves(9, 10) })).toEqual({ ben: "friend.single.draw" });
+  expect(rewards({ result, players: withMoves(0, 0) })).toEqual({});
 });
 
 test("an aborted match pays nobody", () => {

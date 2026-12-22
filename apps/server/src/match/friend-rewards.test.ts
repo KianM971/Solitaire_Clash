@@ -28,7 +28,7 @@ const FORMATS: readonly MatchFormat[] = ["single", "timeLimit", "bestOf3"];
 const ROOMS = {
   shortGrace: { reconnectGraceMs: 200 },
   longBreak: { seriesBreakMs: 1_000 },
-  timed: { timeLimitMs: 200 },
+  timed: { timeLimitMs: 500 },
   impatient: { reconnectGraceMs: 100, rewardWaitMs: 100 },
 };
 
@@ -151,12 +151,22 @@ test("moves that were undone do not count for a loser", async () => {
 
 test.each(["single", "bestOf3"] as const)("%s: a draw pays both the same", async (format) => {
   const [anna, ben] = await start(format, "timed");
+  await Promise.all([anna.playAll(draws(10)), ben.playAll(draws(10))]);
   const events = await Promise.all([anna.wait("economyEvent"), ben.wait("economyEvent")]);
   expect(events[0].changes).toEqual(events[1].changes);
   expect(events[0].id).not.toBe(events[1].id);
   const draw = `friend.${format}.draw`;
   expect(paid(anna)).toEqual({ "guest-anna": draw, "guest-ben": draw });
   expect(anna.all("matchEnd")).toHaveLength(format === "single" ? 1 : 3);
+});
+
+test("a draw without enough moves pays nothing", async () => {
+  const [anna, ben] = await start("single", "timed");
+  await ben.playAll(draws(10));
+  await ben.wait("economyEvent");
+  await anna.sync();
+  expect(paid(ben)).toEqual({ "guest-ben": "friend.single.draw" });
+  expect(anna.all("economyEvent")).toEqual([]);
 });
 
 test.each(["single", "timeLimit"] as const)(
@@ -271,6 +281,7 @@ test("one reward that fails does not stop the other, or the end of the room", as
   });
   await withEconomy(broken, async (port, errors) => {
     const [anna, ben] = await startMatch(port, "timed", { format: "single" });
+    await Promise.all([anna.playAll(draws(10)), ben.playAll(draws(10))]);
     expect((await ben.wait("economyEvent")).changes).toEqual(changesOf(25, 15));
     await anna.sync();
     expect(anna.all("matchEnd")).toHaveLength(1);
