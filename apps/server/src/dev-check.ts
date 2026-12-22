@@ -1,9 +1,10 @@
 /**
  * DEVELOPMENT ONLY: plays a whole friend match against a running game server, as two players over
  * the network, and checks every answer.
- * Usage: node src/dev-check.ts http://192.168.1.20:2567 [single|timeLimit]
+ * Usage: node src/dev-check.ts http://192.168.1.20:2567 [single|timeLimit|bestOf3]
  *
- * One player clears the deal long before the time is up, so a time-out is not checked here.
+ * One player clears the deal long before the time is up, so a time-out is not checked here. A best
+ * of 3 ends 2-1 for the host: the host resigns the second game, and the others are played in full.
  *
  * This is a second opinion on the server. It is written from the contract in /packages/shared and
  * must not use any of the server's own code. It never prints a seed, a deal or a transform.
@@ -41,6 +42,7 @@ import {
   predictMove,
   revealCount,
   type Seed,
+  type SeriesState,
   type ServerMessages,
   startHistory,
   toVisibleState,
@@ -54,12 +56,17 @@ import { createSolver, type PoolRecord, parsePool } from "@solitaire-clash/solve
 import { findMessageProblem, type ReceivedMessage } from "./dev-check-messages.ts";
 
 const POOL_FILE = new URL("../../../packages/solver/pools/dev-draw-1.jsonl", import.meta.url);
-const TOTAL_LIMIT_MS = 60_000;
+/** A best of 3 takes longer, mostly because of its breaks. */
+const totalLimitMs = (format: MatchFormat) => (format === "bestOf3" ? 120_000 : 60_000);
 const ANSWER_LIMIT_MS = 10_000;
 /** The formats that this check can play. */
-const FORMATS: readonly MatchFormat[] = ["single", "timeLimit"];
+const FORMATS: readonly MatchFormat[] = ["single", "timeLimit", "bestOf3"];
 /** The limit for formats without one of their own (CLAUDE.md §16). */
 const NORMAL_LIMIT_SECONDS = 600;
+/** The break between two games (CLAUDE.md §7). */
+const BREAK_MS = 10_000;
+/** For timers, and because the offset to the server's clock is not exact. */
+const TOLERANCE_MS = 1_000;
 /** Moves go out in groups, so that several are on their way before the first answer. */
 const MOVES_PER_GROUP = 5;
 /** Makes at most 50 messages per second. The server allows 100. */
@@ -86,13 +93,19 @@ interface Unanswered {
   readonly revealCount: number;
 }
 
+/** What a player got during one game, up to `matchFound` for the next one, and what they sent. */
+interface GameLog {
+  readonly received: ReceivedMessage[];
+  /** What was sent for each `seq` that the server should accept. */
+  readonly actions: Map<number, Move | "undo">;
+}
+
 /** One player with the official client, who plays ahead of the server like the app does. */
 class Player {
   readonly name: string;
   readonly client: Client;
-  readonly received: ReceivedMessage[] = [];
-  /** What was sent for each `seq` that the server should accept. */
-  readonly actions = new Map<number, Move | "undo">();
+  /** One for each game so far. */
+  readonly logs: GameLog[] = [{ received: [], actions: new Map() }];
   /** The most actions that were on their way at the same time. */
   mostUnanswered = 0;
   #room: Room | null = null;
@@ -106,6 +119,15 @@ class Player {
     this.client = new Client(address);
     // A random name, so that two checks at the same time are different players.
     this.client.auth.token = `guest:check-${name}-${randomBytes(3).toString("hex")}`;
+  }
+
+  /** The messages of the last game. */
+  get received(): ReceivedMessage[] {
+    return (this.logs.at(-1) as GameLog).received;
+  }
+
+  get actions(): Map<number, Move | "undo"> {
+    return (this.logs.at(-1) as GameLog).actions;
   }
 
   get room(): Room {
@@ -155,8 +177,8 @@ class Player {
   }
 
   /** Waits until `find` returns something, and stops at once if anything went wrong. */
-  async waitFor<T>(what: string, find: () => T | undefined): Promise<T> {
-    const giveUpAt = Date.now() + ANSWER_LIMIT_MS;
+  async waitFor<T>(what: string, find: () => T | undefined, limitMs = ANSWER_LIMIT_MS): Promise<T> {
+    const giveUpAt = Date.now() + limitMs;
     for (;;) {
       check(!timeIsUp, "the time is up");
       if (this.#problem !== null) throw this.#problem;
@@ -164,7 +186,7 @@ class Player {
       if (found !== undefined) return found;
       check(
         Date.now() < giveUpAt,
-        `the ${this.name} did not get ${what} within ${ANSWER_LIMIT_MS / 1000} seconds`,
+        `the ${this.name} did not get ${what} within ${limitMs / 1000} seconds`,
       );
       await sleep(5);
     }
@@ -229,11 +251,14 @@ class Player {
     return { offsetMs: answer.serverTime - (clientSentAt + roundTripMs / 2), roundTripMs };
   }
 
-  /** Asks for a fresh snapshot and compares it with this client's own view. */
-  async compareWithSnapshot(matchId: string): Promise<MatchSnapshot> {
+  /**
+   * Asks for a fresh snapshot and compares it with this client's own view. In a series it can ask
+   * with the ID of an earlier game and must still get this one.
+   */
+  async compareWithSnapshot(matchId: string, askWith = matchId): Promise<MatchSnapshot> {
     await this.allAnswered();
     const skip = this.messages("reconnect").length;
-    this.send("reconnect", { matchId });
+    this.send("reconnect", { matchId: askWith });
     const snapshot = await this.next("reconnect", skip);
     check(snapshot.matchId === matchId, `the ${this.name}'s snapshot is of another match`);
     check(
@@ -275,8 +300,14 @@ class Player {
   }
 
   #receive(message: ReceivedMessage): void {
-    this.received.push(message);
     const { type, payload } = message;
+    const [found] = this.messages("matchFound");
+    if (type === "matchFound" && found !== undefined && found.matchId !== payload.matchId) {
+      check(this.#unanswered.length === 0, "the next game started before all moves were answered");
+      this.logs.push({ received: [], actions: new Map() });
+      this.#undos = 0;
+    }
+    this.received.push(message);
     if (type === "moveAccepted") this.#onMoveAccepted(payload as MoveAcceptedMessage);
     if (type === "undoAccepted") this.#onUndoAccepted(payload as UndoAcceptedMessage);
     if (type === "moveRejected" && this.#unanswered.length > 0) {
@@ -412,12 +443,12 @@ async function join(who: string, joining: Promise<Room>): Promise<Room> {
   }
 }
 
-/** Both join with an invite. Returns the two views of the same new match. */
+/** Both join with an invite. Returns the host's view of the new match. */
 async function startMatch(
   host: Player,
   friend: Player,
   format: MatchFormat,
-): Promise<[MatchSnapshot, MatchSnapshot]> {
+): Promise<MatchSnapshot> {
   const options: FriendMatchOptions = { format };
   host.enter(await join(host.name, host.client.create(FRIEND_MATCH_ROOM, options)));
   const { code, expiresAt } = await host.next("inviteCreated");
@@ -430,6 +461,28 @@ async function startMatch(
   friend.enter(await join(friend.name, friend.client.joinById(code, other)));
   const forHost = await host.next("matchFound");
   const forFriend = await friend.next("matchFound");
+  checkFound(host, friend, forHost, forFriend, format);
+  const { series } = forHost;
+  if (format === "bestOf3") {
+    check(series !== null, "matchFound has no series");
+    checkSeries(series, forHost, { gameNumber: 1, wins: [0, 0], winner: null });
+    check(series.nextGameAt === null, "a running game has a nextGameAt");
+  } else {
+    check(series === null, "a match with only one game has a series");
+  }
+  ok("the friend joined with the code, and both got the same start, rules and times");
+  checkTimeLimit(forHost);
+  return forHost;
+}
+
+/** Checks what every new game has in common, and lets both players start from it. */
+function checkFound(
+  host: Player,
+  friend: Player,
+  forHost: MatchSnapshot,
+  forFriend: MatchSnapshot,
+  format: MatchFormat,
+): void {
   const same = ["matchId", "mode", "format", "series", "rules", "state", "startsAt", "endsAt"];
   for (const field of same as (keyof MatchSnapshot)[]) {
     check(
@@ -442,7 +495,6 @@ async function startMatch(
     forHost.format === format,
     `the match has the format "${forHost.format}" instead of "${format}"`,
   );
-  check(forHost.series === null, "a match with only one game has a series");
   check(
     isDeepStrictEqual(forHost.rules, MATCH_RULES.friend),
     "the rules are not those of a friend match",
@@ -465,9 +517,31 @@ async function startMatch(
   }
   host.start(forHost.state);
   friend.start(forFriend.state);
-  ok("the friend joined with the code, and both got the same start, rules and times");
-  checkTimeLimit(forHost);
-  return [forHost, forFriend];
+}
+
+interface ExpectedSeries {
+  readonly gameNumber: number;
+  /** The host's and the friend's. */
+  readonly wins: readonly [number, number];
+  /** Null while the series is not over. */
+  readonly winner: "host" | null;
+}
+
+/** `found` is any of the host's snapshots from this series. */
+function checkSeries(
+  series: SeriesState,
+  { you, opponents, series: earlier }: MatchSnapshot,
+  { gameNumber, wins, winner }: ExpectedSeries,
+): void {
+  check(series.seriesId === earlier?.seriesId, "the seriesId changed");
+  check(series.gameNumber === gameNumber, `the series is not in game ${gameNumber}`);
+  const expected = [you, ...opponents].map(({ playerId }, index) => ({
+    playerId,
+    wins: wins[index],
+  }));
+  check(isDeepStrictEqual(series.wins, expected), `the score is not ${wins.join("-")}`);
+  const result = winner === null ? null : { winnerId: you.playerId, reason: "wins" };
+  check(isDeepStrictEqual(series.result, result), "the result of the series is wrong");
 }
 
 function checkTimeLimit({ format, startsAt, endsAt }: MatchSnapshot): void {
@@ -580,20 +654,30 @@ async function checkReconnect(friend: Player, host: Player, matchId: string): Pr
   ok("the friend is back with the same game, and the host sees it");
 }
 
-async function checkEnd(host: Player, friend: Player, found: MatchSnapshot): Promise<void> {
+/** The host wins by clearing the deal, or loses by resigning. */
+async function checkEnd(
+  host: Player,
+  friend: Player,
+  found: MatchSnapshot,
+  reason: "cleared" | "forfeit",
+): Promise<MatchEndMessage> {
+  const hostId = found.you.playerId;
+  const friendId = found.opponents[0]?.playerId;
   const end: MatchEndMessage = await host.next("matchEnd");
   check(
     isDeepStrictEqual(end, await friend.next("matchEnd")),
     "the players got a different matchEnd",
   );
   check(end.matchId === found.matchId, "matchEnd is about another match");
-  check(end.reason === "cleared", `the match ended with "${end.reason}" instead of "cleared"`);
-  check(end.winnerId === found.you.playerId, "the host cleared the deal but is not the winner");
-  check(end.forfeit === null && end.rating === null, "matchEnd has a forfeit or a rating");
+  check(end.reason === reason, `the match ended with "${end.reason}" instead of "${reason}"`);
+  check(end.winnerId === (reason === "cleared" ? hostId : friendId), "the wrong player won");
+  const forfeit = reason === "cleared" ? null : { playerId: hostId, kind: "quit" };
+  check(isDeepStrictEqual(end.forfeit, forfeit), "matchEnd has a wrong forfeit");
+  check(end.rating === null, "matchEnd has a rating");
   check(end.standings.length === 2, "matchEnd does not have two standings");
   for (const [player, playerId] of [
-    [host, found.you.playerId],
-    [friend, found.opponents[0]?.playerId],
+    [host, hostId],
+    [friend, friendId],
   ] as const) {
     const standing = end.standings.find((entry) => entry.playerId === playerId);
     const count = foundationCount(player.view);
@@ -610,54 +694,20 @@ async function checkEnd(host: Player, friend: Player, found: MatchSnapshot): Pro
     check(isDeepStrictEqual(result, end), "the snapshot after the match has another result");
     check(player.messages("matchEnd").length === 1, "matchEnd came more than once");
   }
-  ok("both got the same result: the host won by clearing the deal");
+  const how = reason === "cleared" ? "the host won by clearing the deal" : "the host resigned";
+  ok(`both got the same result: ${how}`);
+  return end;
 }
 
-async function run(
-  address: string,
-  format: MatchFormat,
+/** A whole game that the host wins. Returns its deal and result. */
+async function playFullGame(
   host: Player,
   friend: Player,
-): Promise<void> {
-  const pool = readPool();
-  await checkHealth(address);
-  await checkLoginRequired(address);
-  const [found] = await startMatch(host, friend, format);
-  const { matchId, startsAt } = found;
-
-  const { offsetMs, roundTripMs } = await host.syncClock();
-  await friend.syncClock();
-  ok(`clockSync is answered (${roundTripMs} ms there and back)`);
-
-  await checkEarlyMove(host, startsAt - (Date.now() + offsetMs));
-
-  let deals = findDeals(pool, found.state);
-  check(
-    deals.length > 0,
-    "the server's deal is not in packages/solver/pools/dev-draw-1.jsonl, so it is not a verified " +
-      "deal. Run this check on the server's computer, and restart the server if the file is newer",
-  );
-  ok("the deal is one of the verified deals from the pool");
-
-  // A little extra, because the offset is only as exact as the round trip.
-  await sleep(Math.max(startsAt - (Date.now() + offsetMs), 0) + roundTripMs + 50);
-  const playingSince = Date.now();
-
-  // A suit swap cannot be seen if none of those suits is face up. Drawing cards then tells, and
-  // undoing the draws leads back to the start.
-  const draws: Move[] = [];
-  while (deals.length > 1) {
-    draws.push({ type: "draw" });
-    await host.play({ type: "draw" });
-    await host.allAnswered();
-    deals = deals.filter(({ game }) =>
-      isDeepStrictEqual(toVisibleState(playOnDeal(game, draws)), host.view),
-    );
-  }
-  for (const _ of draws) host.undo();
-  await host.allAnswered();
-  const [deal] = deals;
-  check(deal !== undefined, "the server's deal is not the one from the pool after all");
+  found: MatchSnapshot,
+  pool: readonly PoolRecord[],
+): Promise<{ readonly deal: KnownDeal; readonly end: MatchEndMessage }> {
+  const { matchId } = found;
+  const { deal, playingSince } = await startPlaying(host, friend, found, pool);
   const line = findWin(deal);
 
   // The host stops one move before the win, so that the match still runs for the next steps.
@@ -687,13 +737,168 @@ async function run(
     isCleared(host.view) && foundationCount(host.view) === DECK_SIZE,
     "the host's last move did not clear the deal",
   );
-  await checkEnd(host, friend, found);
+  return { deal, end: await checkEnd(host, friend, found, "cleared") };
+}
 
-  for (const player of [host, friend]) {
-    const problem = findMessageProblem(player.received, player.actions, deal.game, deal.seed);
-    check(problem === null, `a message to the ${player.name}: ${problem}`);
+/** Waits for the start of a game and finds out which deal of the pool it is. */
+async function startPlaying(
+  host: Player,
+  friend: Player,
+  { state, startsAt }: MatchSnapshot,
+  pool: readonly PoolRecord[],
+): Promise<{ readonly deal: KnownDeal; readonly playingSince: number }> {
+  const { offsetMs, roundTripMs } = await host.syncClock();
+  await friend.syncClock();
+  ok(`clockSync is answered (${roundTripMs} ms there and back)`);
+
+  await checkEarlyMove(host, startsAt - (Date.now() + offsetMs));
+
+  let deals = findDeals(pool, state);
+  check(
+    deals.length > 0,
+    "the server's deal is not in packages/solver/pools/dev-draw-1.jsonl, so it is not a verified " +
+      "deal. Run this check on the server's computer, and restart the server if the file is newer",
+  );
+  ok("the deal is one of the verified deals from the pool");
+
+  // A little extra, because the offset is only as exact as the round trip.
+  await sleep(Math.max(startsAt - (Date.now() + offsetMs), 0) + roundTripMs + 50);
+  const playingSince = Date.now();
+
+  // A suit swap cannot be seen if none of those suits is face up. Drawing cards then tells, and
+  // undoing the draws leads back to the start.
+  const draws: Move[] = [];
+  while (deals.length > 1) {
+    draws.push({ type: "draw" });
+    await host.play({ type: "draw" });
+    await host.allAnswered();
+    deals = deals.filter(({ game }) =>
+      isDeepStrictEqual(toVisibleState(playOnDeal(game, draws)), host.view),
+    );
   }
-  const count = host.received.length + friend.received.length;
+  for (const _ of draws) host.undo();
+  await host.allAnswered();
+  const [deal] = deals;
+  check(deal !== undefined, "the server's deal is not the one from the pool after all");
+  return { deal, playingSince };
+}
+
+/** The rest of a best of 3 after the host won the first game. Returns the deals. */
+async function playSeries(
+  host: Player,
+  friend: Player,
+  first: MatchSnapshot,
+  firstEnd: MatchEndMessage,
+  pool: readonly PoolRecord[],
+): Promise<KnownDeal[]> {
+  checkBreak(firstEnd, first, { gameNumber: 1, wins: [1, 0], winner: null });
+  // Too late for the first game, and it must not cost the host the second one.
+  host.send("resign", {});
+  const second = await nextGame(host, friend, first, firstEnd);
+  const { deal: secondDeal } = await startPlaying(host, friend, second, pool);
+  await Promise.all(
+    [host, friend].map((player) => player.playAll(Array(5).fill({ type: "draw" }))),
+  );
+  await Promise.all([host.allAnswered(), friend.allAnswered()]);
+  host.send("resign", {});
+  const secondEnd = await checkEnd(host, friend, second, "forfeit");
+  checkBreak(secondEnd, first, { gameNumber: 2, wins: [1, 1], winner: null });
+
+  const token = await friend.drop();
+  friend.enter(await join(`${friend.name} (coming back)`, friend.client.reconnect(token)));
+  const { series } = await friend.compareWithSnapshot(second.matchId, first.matchId);
+  check(
+    isDeepStrictEqual(series, secondEnd.series),
+    "the snapshot between games is not up to date",
+  );
+  ok("between two games, the friend came back with the ID of the first game and got the last one");
+
+  const third = await nextGame(host, friend, first, secondEnd);
+  await host.compareWithSnapshot(third.matchId, first.matchId);
+  const { deal: thirdDeal, end } = await playFullGame(host, friend, third, pool);
+  check(end.series !== null, "matchEnd has no series");
+  checkSeries(end.series, first, { gameNumber: 3, wins: [2, 1], winner: "host" });
+  check(end.series.nextGameAt === null, "another game is due after the series");
+  ok("the host won the series 2-1");
+  return [secondDeal, thirdDeal];
+}
+
+function checkBreak(end: MatchEndMessage, found: MatchSnapshot, expected: ExpectedSeries): void {
+  check(end.series !== null, "matchEnd has no series");
+  checkSeries(end.series, found, expected);
+  const breakMs = (end.series.nextGameAt ?? 0) - end.endedAt;
+  check(
+    breakMs >= BREAK_MS && breakMs < BREAK_MS + TOLERANCE_MS,
+    `the break is not ${BREAK_MS / 1000} seconds long`,
+  );
+  ok(`the score is ${expected.wins.join("-")}, and the next game is due in 10 seconds`);
+}
+
+/** Waits for the next game of a series. Returns the host's view of it. */
+async function nextGame(
+  host: Player,
+  friend: Player,
+  first: MatchSnapshot,
+  { series: before, matchId }: MatchEndMessage,
+): Promise<MatchSnapshot> {
+  const { offsetMs } = await host.syncClock();
+  const find = (player: Player) =>
+    player.waitFor(
+      "matchFound for the next game",
+      () => player.messages("matchFound").find((found) => found.matchId !== matchId),
+      BREAK_MS + ANSWER_LIMIT_MS,
+    );
+  const [forHost, forFriend] = await Promise.all([find(host), find(friend)]);
+  const lateMs = Date.now() + offsetMs - (before?.nextGameAt ?? 0);
+  check(Math.abs(lateMs) < TOLERANCE_MS, "the next game did not come when it was due");
+  checkFound(host, friend, forHost, forFriend, first.format);
+  checkTimeLimit(forHost);
+  check(
+    isDeepStrictEqual(forHost.you, first.you) &&
+      isDeepStrictEqual(forHost.opponents, first.opponents),
+    "the next game has other players",
+  );
+  check(before !== null && forHost.series !== null, "the next game has no series");
+  const expected = { ...before, gameNumber: before.gameNumber + 1, nextGameAt: null };
+  check(isDeepStrictEqual(forHost.series, expected), "the next game has a wrong score or number");
+  ok(`game ${expected.gameNumber} came on time, with the same players and score`);
+  return forHost;
+}
+
+async function run(
+  address: string,
+  format: MatchFormat,
+  host: Player,
+  friend: Player,
+): Promise<void> {
+  const pool = readPool();
+  await checkHealth(address);
+  await checkLoginRequired(address);
+  const found = await startMatch(host, friend, format);
+  const { deal, end } = await playFullGame(host, friend, found, pool);
+  const deals = [deal];
+  if (format === "bestOf3") {
+    deals.push(...(await playSeries(host, friend, found, end, pool)));
+    check(new Set(deals.map(({ seed }) => seed)).size === 3, "a deal was played twice");
+    ok("all three games had different deals");
+  }
+  checkMessages([host, friend], deals);
+}
+
+/** Each message is compared with the deal of its own game, so it cannot be about a later one. */
+function checkMessages(players: readonly Player[], deals: readonly KnownDeal[]): void {
+  let count = 0;
+  for (const { name, logs } of players) {
+    check(logs.length === deals.length, `the ${name} did not get ${deals.length} games`);
+    const all = JSON.stringify(logs.map(({ received }) => received));
+    check(!deals.some(({ seed }) => all.includes(seed)), `a message to the ${name} has a seed`);
+    for (const [index, { received, actions }] of logs.entries()) {
+      const { game, seed } = deals[index] as KnownDeal;
+      const problem = findMessageProblem(received, actions, game, seed);
+      check(problem === null, `a message to the ${name} in game ${index + 1}: ${problem}`);
+      count += received.length;
+    }
+  }
   ok(`none of the ${count} messages gave away the seed or a hidden card`);
 }
 
@@ -717,13 +922,14 @@ async function main(): Promise<void> {
   const format = readFormat(process.argv[3]);
   const host = new Player("host", address);
   const friend = new Player("friend", address);
+  const limitMs = totalLimitMs(format);
   const limit = new AbortController();
   try {
     await Promise.race([
       run(address, format, host, friend),
-      sleep(TOTAL_LIMIT_MS, undefined, { signal: limit.signal }).then(() => {
+      sleep(limitMs, undefined, { signal: limit.signal }).then(() => {
         timeIsUp = true;
-        throw new Error(`the check took longer than ${TOTAL_LIMIT_MS / 1000} seconds`);
+        throw new Error(`the check took longer than ${limitMs / 1000} seconds`);
       }),
     ]);
   } finally {

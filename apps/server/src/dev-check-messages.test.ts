@@ -136,6 +136,26 @@ test("finds fields that are not in the contract, in every part of a message", ()
   expect(check({ type: "matchEnd", payload: end({}) })).toBeNull();
   expect(check({ type: "matchEnd", payload: end(leak) })).toContain("more or less");
   expect(found({ result: end(leak) })).toContain("more or less");
+  const seriesState = {
+    seriesId: "series",
+    gameNumber: 1,
+    wins: [{ playerId: "host", wins: 1 }],
+    nextGameAt: null,
+    result: { winnerId: "host", reason: "forfeit" },
+  } as const;
+  const inSeries = (field: object) => [
+    check({ type: "seriesUpdate", payload: { ...seriesState, ...field } }),
+    found({ series: { ...seriesState, ...field } }),
+    check({ type: "matchEnd", payload: { ...end({}), series: { ...seriesState, ...field } } }),
+  ];
+  expect(inSeries({})).toEqual([null, null, null]);
+  for (const field of [
+    leak,
+    { wins: [{ playerId: "host", wins: 1, ...leak }] },
+    { result: { ...seriesState.result, ...leak } },
+  ]) {
+    for (const problem of inSeries(field)) expect(problem).toContain("more or less");
+  }
   expect(check({ type: "queued", payload: { mode: "casual", since: 1 } })).toContain(
     "more or less",
   );
