@@ -1,11 +1,21 @@
 import { type Client, logger, Room } from "@colyseus/core";
-import {
-  type AccountClientMessages,
-  type AccountServerMessages,
-  DEFAULT_COSMETICS,
-} from "@solitaire-clash/shared";
+import type { AccountClientMessages, AccountServerMessages } from "@solitaire-clash/shared";
+import { EconomyError, type EconomyErrorCode } from "../economy/index.ts";
 import type { MatchConfig } from "../match/config.ts";
 import { checkLogin, type MatchServices, type PlayerIdentity } from "../match/services.ts";
+import { parseBuyProduct, parseEquip } from "./requests.ts";
+
+type RefusalReason = AccountServerMessages["accountError"]["reason"];
+
+/** The economy errors that a client can cause. Any other error is a problem of the server. */
+const REFUSALS: Readonly<Partial<Record<EconomyErrorCode, RefusalReason>>> = {
+  insufficientFunds: "insufficientFunds",
+  alreadyOwned: "alreadyOwned",
+  notOwned: "notOwned",
+  notFound: "notFound",
+  // A purchase id that was used for another product: there is no such purchase to repeat.
+  conflict: "notFound",
+};
 
 /**
  * The room for everything outside a match: coins, the daily reward, the shop. Each player gets a
@@ -37,12 +47,11 @@ export function createAccountRoom(
       this.onMessage("claimDaily", (client) => {
         void this.#claimDaily(client);
       });
-      // Nothing can be bought or equipped yet.
-      this.onMessage("buyProduct", (client) => {
-        this.#refuse(client, "buyProduct", "notFound");
+      this.onMessage("buyProduct", (client, payload: unknown) => {
+        void this.#buyProduct(client, payload);
       });
-      this.onMessage("equip", (client) => {
-        this.#refuse(client, "equip", "notFound");
+      this.onMessage("equip", (client, payload: unknown) => {
+        void this.#equip(client, payload);
       });
       // Anything else is ignored. Without this, Colyseus would disconnect the client.
       this.onMessage("*", () => {});
@@ -68,17 +77,18 @@ export function createAccountRoom(
         .then(async () => {
           // Read once, so that the daily reward belongs to the time that is sent with it.
           const serverTime = Date.now();
-          const [{ balances, items }, daily] = await Promise.all([
+          const [{ balances, items }, equipped, daily] = await Promise.all([
             economy.getAccount(playerId),
+            economy.getEquipped(playerId),
             economy.getDailyReward(playerId, serverTime),
           ]);
           this.#send(client, "account", {
             serverTime,
             balances,
             items,
-            equipped: DEFAULT_COSMETICS,
+            equipped,
             daily,
-            shop: [],
+            shop: economy.shop,
           });
         })
         .catch((error: unknown) => {
@@ -100,11 +110,40 @@ export function createAccountRoom(
       }
     }
 
-    #refuse(
-      client: Client,
-      request: keyof AccountClientMessages,
-      reason: AccountServerMessages["accountError"]["reason"],
-    ): void {
+    async #buyProduct(client: Client, payload: unknown): Promise<void> {
+      const { playerId } = client.auth as PlayerIdentity;
+      const request = parseBuyProduct(payload);
+      if (request === null) return this.#refuse(client, "buyProduct", "notFound");
+      try {
+        const { event, isNew } = await economy.buyCosmetic({ playerId, ...request });
+        this.#send(client, "economyEvent", event);
+        // A new purchase is a change, so its `account` follows by itself. A repeated one is not.
+        if (!isNew) this.#sendAccount(client);
+      } catch (error) {
+        this.#refuseAfter(client, "buyProduct", error);
+      }
+    }
+
+    /** Like for a claim, the new `account` follows by itself. */
+    async #equip(client: Client, payload: unknown): Promise<void> {
+      const { playerId } = client.auth as PlayerIdentity;
+      const request = parseEquip(payload);
+      if (request === null) return this.#refuse(client, "equip", "notFound");
+      try {
+        await economy.equipCosmetic({ playerId, ...request });
+      } catch (error) {
+        this.#refuseAfter(client, "equip", error);
+      }
+    }
+
+    /** Logs only what the client did not cause. */
+    #refuseAfter(client: Client, request: "buyProduct" | "equip", error: unknown): void {
+      const reason = error instanceof EconomyError ? REFUSALS[error.code] : undefined;
+      if (reason === undefined) logger.error(`Could not handle ${request}`, error);
+      this.#refuse(client, request, reason ?? "internal");
+    }
+
+    #refuse(client: Client, request: keyof AccountClientMessages, reason: RefusalReason): void {
       this.#send(client, "accountError", { request, reason });
     }
 

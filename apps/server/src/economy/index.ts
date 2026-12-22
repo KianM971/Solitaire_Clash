@@ -1,4 +1,4 @@
-import type { DailyReward } from "@solitaire-clash/shared";
+import type { CosmeticSlot, DailyReward, ShopProduct } from "@solitaire-clash/shared";
 import type { WatchAccount } from "./account-changes.ts";
 import {
   chargeEntryFees,
@@ -7,6 +7,13 @@ import {
   settleTableMatch,
 } from "./arcade-tables.ts";
 import type { EconomyConfig } from "./config.ts";
+import {
+  type EquipRequest,
+  equipCosmetic,
+  findCosmeticProducts,
+  getEquipped,
+  listShop,
+} from "./cosmetics.ts";
 import { claimDailyReward, type DailyClaimResult, getDailyReward } from "./daily-reward.ts";
 import { type FriendInvite, type FriendInviteResult, rewardFriendInvite } from "./friend-invite.ts";
 import type { Ledger, LedgerResult } from "./ledger.ts";
@@ -16,6 +23,7 @@ import type { Account, TableOutcome } from "./store.ts";
 
 export type { EntryFeeRequest, SettlementResult } from "./arcade-tables.ts";
 export * from "./config.ts";
+export type { EquipRequest } from "./cosmetics.ts";
 export type { DailyClaimResult } from "./daily-reward.ts";
 export * from "./errors.ts";
 export type { FriendInvite, FriendInviteResult } from "./friend-invite.ts";
@@ -43,12 +51,20 @@ export interface Economy {
   grantReward(request: RewardRequest): Promise<LedgerResult>;
   rewardFriendInvite(invite: FriendInvite): Promise<FriendInviteResult>;
   buyProduct(request: PurchaseRequest): Promise<LedgerResult>;
+  /** The cosmetics for sale. The same for every player. */
+  readonly shop: readonly ShopProduct[];
+  /** Like `buyProduct`, but for the products in `shop` only. */
+  buyCosmetic(request: PurchaseRequest): Promise<LedgerResult>;
+  /** What the player uses in every slot, the defaults included. */
+  getEquipped(playerId: string): Promise<Readonly<Record<CosmeticSlot, string>>>;
+  equipCosmetic(request: EquipRequest): Promise<void>;
   chargeEntryFees(request: EntryFeeRequest): Promise<readonly [LedgerResult, LedgerResult]>;
   settleTableMatch(matchId: string, outcome: TableOutcome): Promise<SettlementResult>;
 }
 
 /** `config` comes from `parseEconomyConfig`, `ledger` from `createLedger`. */
 export function createEconomy(config: EconomyConfig, ledger: Ledger): Economy {
+  const cosmeticProducts = findCosmeticProducts(config.products);
   return {
     getAccount: ledger.getAccount,
     watchAccount: ledger.watchAccount,
@@ -56,7 +72,11 @@ export function createEconomy(config: EconomyConfig, ledger: Ledger): Economy {
     claimDailyReward: (playerId, now) => claimDailyReward(config, ledger, playerId, now),
     grantReward: (request) => grantReward(config, ledger, request),
     rewardFriendInvite: (invite) => rewardFriendInvite(config, ledger, invite),
-    buyProduct: (request) => buyProduct(config, ledger, request),
+    buyProduct: (request) => buyProduct(config.products, ledger, request),
+    shop: listShop(cosmeticProducts),
+    buyCosmetic: (request) => buyProduct(cosmeticProducts, ledger, request),
+    getEquipped: (playerId) => getEquipped(ledger, playerId),
+    equipCosmetic: (request) => equipCosmetic(ledger, request),
     chargeEntryFees: (request) => chargeEntryFees(config, ledger, request),
     settleTableMatch: (matchId, outcome) => settleTableMatch(ledger, matchId, outcome),
   };

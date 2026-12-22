@@ -4,6 +4,7 @@ import type { Room } from "@colyseus/sdk";
 import {
   ACCOUNT_ROOM,
   type AccountServerMessages,
+  COSMETICS,
   DEFAULT_COSMETICS,
 } from "@solitaire-clash/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
@@ -93,7 +94,11 @@ test("sends the account after joining and when asked", async () => {
       nextClaimAt: expect.any(Number),
       days: expect.any(Array),
     },
-    shop: [],
+    shop: COSMETICS.filter(({ isDefault }) => !isDefault).map(({ itemId }) => ({
+      productId: itemId,
+      itemId,
+      price: { currency: "coins", amount: 500 },
+    })),
   });
   const { serverTime = 0, daily } = account ?? {};
   expect(Math.abs(serverTime - Date.now())).toBeLessThan(2_000);
@@ -183,25 +188,54 @@ test("nothing is left behind after a room closes", async () => {
   expect([left.accounts(), lost.accounts()].map(({ length }) => length)).toEqual([1, 1]);
 });
 
-test("junk messages change nothing, and nothing can be bought or equipped yet", async () => {
+test("junk messages change nothing, and bad requests are refused without an error in the log", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
   const anna = await open("junk");
+  await giveCoins(ledger, "guest-junk", 5_000);
+  await anna.waitForAccount(2);
   const garbage = [undefined, null, 1, "x", [], {}, { productId: 5 }, { slot: "table" }];
   for (const type of ["hack", "account", "economyEvent", "move", 7]) {
     for (const payload of garbage) anna.room.send(type, payload);
   }
-  for (const type of ["buyProduct", "equip"]) {
-    anna.room.send(type, null);
-    anna.room.send(type, { purchaseId: "p", productId: "back.felt", slot: "x", itemId: "y" });
+  const long = "x".repeat(101);
+  const badIds = [undefined, null, 5, "", long, ["back.felt"], { length: 1 }];
+  const names = ["constructor", "__proto__", "toString"];
+  const badRequests = {
+    buyProduct: [
+      ...garbage,
+      ...badIds.map((purchaseId) => ({ purchaseId, productId: "back.felt" })),
+      ...[...badIds, ...names, "back.brass", "unknown"].map((productId) => ({
+        purchaseId: "p",
+        productId,
+      })),
+    ],
+    equip: [
+      ...garbage,
+      ...[...badIds, ...names, "cardback"].map((slot) => ({ slot, itemId: "back.brass" })),
+      ...[...badIds, ...names, "unknown", "table.black", "table.felt"].map((itemId) => ({
+        slot: "cardBack",
+        itemId,
+      })),
+    ],
+  };
+  for (const [request, payloads] of Object.entries(badRequests)) {
+    const before = anna.received.length;
+    for (const payload of payloads) anna.room.send(request, payload);
+    await vi.waitFor(() => expect(anna.received).toHaveLength(before + payloads.length));
+    for (const answer of anna.received.slice(before)) {
+      expect(answer).toEqual({ type: "accountError", message: { request, reason: "notFound" } });
+    }
   }
   anna.room.send("getAccount", "junk");
-  const { balances, items } = await anna.waitForAccount(2);
-  expect({ balances, items }).toEqual({ balances: { coins: 0, gems: 0, xp: 0 }, items: [] });
-  const buy = { request: "buyProduct", reason: "notFound" };
-  const equip = { request: "equip", reason: "notFound" };
-  const errors = anna.received.filter(({ type }) => type === "accountError");
-  expect(errors.map(({ message }) => message)).toEqual([buy, buy, equip, equip]);
-  expect(anna.received).toHaveLength(errors.length + 2);
+  const { balances, items, equipped } = await anna.waitForAccount(3);
+  expect({ balances, items, equipped }).toEqual({
+    balances: { coins: 5_000, gems: 0, xp: 0 },
+    items: [],
+    equipped: DEFAULT_COSMETICS,
+  });
   expect(anna.closeCodes).toEqual([]);
+  expect(log).not.toHaveBeenCalled();
+  log.mockRestore();
 });
 
 test("a client that floods the server is disconnected", async () => {
@@ -356,4 +390,164 @@ describe("claiming the daily reward", () => {
     anna.room.send("claimDaily", {});
     expect((await anna.waitForAccount(2)).balances.coins).toBe(25);
   });
+});
+
+describe("buying and equipping cosmetics", () => {
+  let log: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    log = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    log.mockRestore();
+  });
+
+  const felt = { purchaseId: "p1", productId: "back.felt" };
+  const refusal = (request: string, reason: string) => ({
+    type: "accountError",
+    message: { request, reason },
+  });
+
+  /** Opens a room for a player with these coins. */
+  async function openWith(name: string, coins: number) {
+    await giveCoins(ledger, `guest-${name}`, coins);
+    return open(name);
+  }
+
+  /** Everything after the first account, once this many messages have arrived and no more follow. */
+  async function answers(device: Awaited<ReturnType<typeof open>>, count: number) {
+    await vi.waitFor(() => expect(device.received.length).toBeGreaterThan(count));
+    // Every answer to an earlier message would arrive before the answer to this one.
+    device.room.send("getAccount", {});
+    await vi.waitFor(() => expect(device.received.length).toBeGreaterThan(count + 1));
+    expect(device.received).toHaveLength(count + 2);
+    return device.received.slice(1, -1);
+  }
+  const typesOf = (list: Received[]) => list.map(({ type }) => type).sort();
+
+  test("a purchase sends the event and the new account, once each", async () => {
+    const anna = await openWith("buyer", 700);
+    anna.room.send("buyProduct", felt);
+    expect(typesOf(await answers(anna, 2))).toEqual(["account", "economyEvent"]);
+    expect(anna.accounts()[1]).toMatchObject({
+      balances: { coins: 200 },
+      items: [{ itemId: "back.felt", count: 1 }],
+      equipped: DEFAULT_COSMETICS,
+    });
+    // It stays in the list.
+    expect(anna.accounts()[1]?.shop).toEqual(anna.accounts()[0]?.shop);
+  });
+
+  test("too few coins", async () => {
+    const anna = await openWith("short", 499);
+    anna.room.send("buyProduct", felt);
+    expect(await answers(anna, 1)).toEqual([refusal("buyProduct", "insufficientFunds")]);
+    expect(anna.accounts().at(-1)).toMatchObject({ balances: { coins: 499 }, items: [] });
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  test("a repeated purchase gets the original event and an account, and costs nothing", async () => {
+    const anna = await openWith("repeat", 2_000);
+    anna.room.send("buyProduct", felt);
+    await answers(anna, 2);
+    const again = await open("repeat");
+    again.room.send("buyProduct", felt);
+    const answer = await answers(again, 2);
+    expect(typesOf(answer)).toEqual(["account", "economyEvent"]);
+    expect(answer.find(({ type }) => type === "economyEvent")).toEqual(
+      anna.received.find(({ type }) => type === "economyEvent"),
+    );
+    expect(again.accounts()[1]).toMatchObject({
+      balances: { coins: 1_500 },
+      items: [{ itemId: "back.felt", count: 1 }],
+    });
+  });
+
+  test("a double tap charges once and is answered twice with a success", async () => {
+    const anna = await openWith("tapper", 2_000);
+    anna.room.send("buyProduct", felt);
+    anna.room.send("buyProduct", felt);
+    const answer = await answers(anna, 4);
+    expect(typesOf(answer)).toEqual(["account", "account", "economyEvent", "economyEvent"]);
+    expect(
+      new Set(answer.flatMap((item) => (item.type === "economyEvent" ? item.message.id : []))).size,
+    ).toBe(1);
+    expect(anna.accounts().at(-1)?.balances.coins).toBe(1_500);
+  });
+
+  test("buying an owned item with a new purchase id is refused", async () => {
+    const anna = await openWith("again", 2_000);
+    anna.room.send("buyProduct", felt);
+    await anna.waitForAccount(2);
+    anna.room.send("buyProduct", { ...felt, purchaseId: "p2" });
+    expect(await answers(anna, 3)).toContainEqual(refusal("buyProduct", "alreadyOwned"));
+    expect(anna.accounts().at(-1)?.balances.coins).toBe(1_500);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  test("two devices buying the same item at once pay once, and both see it", async () => {
+    const devices = [await openWith("pair", 2_000), await open("pair")];
+    for (const [index, { room }] of devices.entries()) {
+      room.send("buyProduct", { ...felt, purchaseId: `device ${index}` });
+    }
+    const received: Received[] = [];
+    for (const device of devices) {
+      received.push(...(await answers(device, 2)));
+      expect(device.accounts()[1]).toMatchObject({
+        balances: { coins: 1_500 },
+        items: [{ itemId: "back.felt", count: 1 }],
+      });
+    }
+    expect(typesOf(received)).toEqual(["account", "account", "accountError", "economyEvent"]);
+    expect(received).toContainEqual(refusal("buyProduct", "alreadyOwned"));
+  });
+
+  test("a purchase id that was used for another product is refused", async () => {
+    const anna = await openWith("reuse", 2_000);
+    anna.room.send("buyProduct", felt);
+    await anna.waitForAccount(2);
+    anna.room.send("buyProduct", { ...felt, productId: "table.felt" });
+    expect(await answers(anna, 3)).toContainEqual(refusal("buyProduct", "notFound"));
+    expect(anna.accounts().at(-1)).toMatchObject({
+      balances: { coins: 1_500 },
+      items: [{ itemId: "back.felt", count: 1 }],
+    });
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  test("equipping is seen on every device, and the default can be equipped again", async () => {
+    const [phone, tablet] = [await openWith("dresser", 500), await open("dresser")];
+    phone.room.send("equip", { slot: "cardBack", itemId: "back.felt" });
+    await vi.waitFor(() => expect(phone.received.at(-1)).toEqual(refusal("equip", "notOwned")));
+    phone.room.send("buyProduct", felt);
+    await phone.waitForAccount(2);
+    phone.room.send("equip", { slot: "table", itemId: "back.felt" });
+    await vi.waitFor(() => expect(phone.received.at(-1)).toEqual(refusal("equip", "notFound")));
+    expect(log).not.toHaveBeenCalled();
+
+    phone.room.send("equip", { slot: "cardBack", itemId: "back.felt" });
+    for (const device of [phone, tablet]) {
+      const { equipped, balances } = await device.waitForAccount(3);
+      expect(equipped).toEqual({ ...DEFAULT_COSMETICS, cardBack: "back.felt" });
+      expect(balances.coins).toBe(0);
+    }
+    tablet.room.send("equip", { slot: "cardBack", itemId: "back.brass" });
+    for (const device of [phone, tablet]) {
+      expect((await device.waitForAccount(4)).equipped).toEqual(DEFAULT_COSMETICS);
+    }
+  });
+
+  test.each([
+    ["buyProduct", "buyCosmetic", felt],
+    ["equip", "equipCosmetic", { slot: "cardBack", itemId: "back.brass" }],
+  ] as const)(
+    "an unexpected problem with %s is logged and reported",
+    async (type, method, payload) => {
+      const anna = await open("trouble");
+      const broken = vi.spyOn(economy, method).mockRejectedValueOnce(new Error("No database"));
+      anna.room.send(type, payload);
+      await vi.waitFor(() => expect(anna.received.at(-1)).toEqual(refusal(type, "internal")));
+      expect(log).toHaveBeenCalledOnce();
+      broken.mockRestore();
+    },
+  );
 });

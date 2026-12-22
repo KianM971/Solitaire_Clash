@@ -3,12 +3,16 @@ import type { EconomyStore, EconomyTransaction } from "./store.ts";
 /** Must not throw: the change is already saved, and whoever made it would see an error. */
 export type AccountListener = () => void;
 
-/** Calls `listener` after every saved change of that player's account. Returns how to stop it. */
+/**
+ * Calls `listener` after every saved change of that player's balances, items or equipped cosmetics.
+ * Returns how to stop it.
+ */
 export type WatchAccount = (playerId: string, listener: AccountListener) => () => void;
 
 /**
  * Adds change notifications to a store. They come from the store and not from the code that makes
- * the change, so no reward or purchase can be forgotten. Works inside one server process only.
+ * the change, so no reward, purchase or equipped item can be forgotten. Works inside one server
+ * process only.
  */
 export function watchStore(inner: EconomyStore): {
   readonly store: EconomyStore;
@@ -51,6 +55,11 @@ function recordChanges(tx: EconomyTransaction, changed: Set<string>): EconomyTra
     appendEntry: async (entry) => {
       await tx.appendEntry(entry);
       changed.add(entry.playerId);
+    },
+    getEquipped: (playerId) => tx.getEquipped(playerId),
+    setEquipped: async (playerId, slot, itemId) => {
+      await tx.setEquipped(playerId, slot, itemId);
+      changed.add(playerId);
     },
     findTableMatch: (matchId) => tx.findTableMatch(matchId),
     saveTableMatch: (match) => tx.saveTableMatch(match),
