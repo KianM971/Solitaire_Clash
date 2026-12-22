@@ -11,6 +11,7 @@ import { Button } from "../../ui/Button.tsx";
 import { colors } from "../../ui/theme.ts";
 import { Board } from "../board/Board.tsx";
 import { feedbackForMove } from "../board/feedback.ts";
+import { CountdownOverlay } from "./CountdownOverlay.tsx";
 import { DevPanel } from "./DevPanel.tsx";
 import { MatchClock } from "./MatchClock.tsx";
 import { MatchEndOverlay } from "./MatchEndOverlay.tsx";
@@ -215,6 +216,7 @@ export function MatchView({
       </View>
       <DevPanel dev={session.dev} />
       <RejectionNotice session={session} />
+      <CountdownOverlay session={session} />
       <MatchEndOverlay session={session} onDone={goHome} />
     </View>
   );
