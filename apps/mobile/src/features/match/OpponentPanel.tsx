@@ -24,8 +24,8 @@ export function OpponentPanel({ session }: { session: MatchSession }) {
             {opponent.displayName}
           </Text>
           {opponent.isGhost && (
-            <Text style={styles.ghost} accessibilityLabel="Ghost: a replay of an earlier game">
-              GHOST · replay
+            <Text style={styles.ghost} accessibilityLabel="Ghost: not a live player">
+              GHOST
             </Text>
           )}
         </View>

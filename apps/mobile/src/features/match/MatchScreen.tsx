@@ -6,7 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { giveFeedback } from "../../lib/feedback.ts";
 import { haptic } from "../../lib/haptics.ts";
 import { preloadSounds } from "../../lib/sound.ts";
-import { type ConnectOptions, hasPublicQueue } from "../../net/connect.ts";
+import { type ConnectOptions, connectToMatch, hasPublicQueue } from "../../net/connect.ts";
 import { Button } from "../../ui/Button.tsx";
 import { colors } from "../../ui/theme.ts";
 import { Board } from "../board/Board.tsx";
@@ -42,7 +42,8 @@ export function MatchScreen() {
 }
 
 function QueueMatch() {
-  const session = useMatchSession(useFakeOptions());
+  const options = useFakeOptions();
+  const session = useMatchSession(() => connectToMatch(options), "ranked");
   return session === null ? <Searching /> : <MatchView session={session} />;
 }
 
@@ -70,8 +71,15 @@ export function MatchScreenFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** The match itself, for any session: the queue's (above) or a friend match's (invite screens). */
-export function MatchView({ session }: { session: MatchSession }) {
+/** The match itself, for any session: the queue's (above), a friend match's or the first race's. */
+export function MatchView({
+  session,
+  hint = null,
+}: {
+  session: MatchSession;
+  /** Shown in the bottom bar, next to Undo. */
+  hint?: ReactNode;
+}) {
   const router = useRouter();
   const phase = useMatchState(session, (state) => state.phase);
   const info = useMatchState(session, (state) => state.info);
@@ -173,6 +181,7 @@ export function MatchView({ session }: { session: MatchSession }) {
       </View>
       <View style={styles.toolbar}>
         <PlayOnBanner session={session} />
+        {hint}
         {undo && (
           <Button
             label={undoPenaltyMs === 0 ? "Undo" : `Undo (+${undoPenaltyMs / 1000} s)`}

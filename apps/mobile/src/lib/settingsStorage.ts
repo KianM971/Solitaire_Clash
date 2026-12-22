@@ -1,5 +1,6 @@
 import { Platform, Settings } from "react-native";
 import { useStore } from "zustand";
+import { createFirstRun } from "./firstRun";
 import { createSettingsStore, type SettingsState, type SettingsStorage } from "./settings";
 
 /**
@@ -15,6 +16,8 @@ const phoneStorage: SettingsStorage =
     : { read: () => undefined, write: () => {} };
 
 export const settingsStore = createSettingsStore(phoneStorage);
+
+export const firstRun = createFirstRun(phoneStorage);
 
 export function useSettings(): SettingsState {
   return useStore(settingsStore);

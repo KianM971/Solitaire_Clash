@@ -1,6 +1,6 @@
+import type { QueueMode } from "@solitaire-clash/shared";
 import { useEffect, useState } from "react";
 import { useStore } from "zustand";
-import { type ConnectOptions, connectToMatch } from "../../net/connect.ts";
 import type { MatchConnection, MatchDevHooks } from "../../net/transport.ts";
 import { createMatchClient, type MatchClient, type MatchState } from "./matchStore.ts";
 
@@ -24,17 +24,20 @@ export function openMatchSession(connection: MatchConnection): OpenMatchSession 
  * Opens a match connection for as long as the screen is mounted and joins the queue. Unmounting
  * leaves the match, which the server counts as a forfeit if it is still running.
  */
-export function useMatchSession(options: ConnectOptions): MatchSession | null {
+export function useMatchSession(
+  connect: () => MatchConnection,
+  mode: Exclude<QueueMode, "arcade">,
+): MatchSession | null {
   const [session, setSession] = useState<MatchSession | null>(null);
-  // The options are read once, when the screen opens.
-  const [initialOptions] = useState(options);
+  // Read once, when the screen opens.
+  const [initial] = useState({ connect, mode });
 
   useEffect(() => {
-    const opened = openMatchSession(connectToMatch(initialOptions));
-    opened.client.findMatch({ mode: "ranked" });
+    const opened = openMatchSession(initial.connect());
+    opened.client.findMatch({ mode: initial.mode });
     setSession(opened);
     return () => opened.close();
-  }, [initialOptions]);
+  }, [initial]);
 
   return session;
 }

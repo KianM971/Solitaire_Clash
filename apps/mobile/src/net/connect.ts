@@ -8,6 +8,7 @@ import { ColyseusInviteApi } from "./colyseus/colyseusInviteApi.ts";
 import { type ColyseusDeps, connectColyseus } from "./colyseus/connectColyseus.ts";
 import { FakeInviteApi, type FakeInviteOptions } from "./fake/fakeInviteApi.ts";
 import { createFakeConnection, type FakeConnectionOptions } from "./fake/fakeTransport.ts";
+import { ghostRaceOptions } from "./ghostRace.ts";
 import type { InviteApi } from "./invite/inviteApi.ts";
 import {
   parseServerUrl,
@@ -58,6 +59,15 @@ export function connectToMatch(options: ConnectOptions = {}): MatchConnection {
     );
   }
   const { transport, dev } = createFakeConnection(options.fake);
+  return { transport, dev };
+}
+
+/**
+ * A new player's first race. Always on the phone, whichever server is set: the real one has no
+ * ghosts yet, and this must work offline.
+ */
+export function connectToGhostRace(): MatchConnection {
+  const { transport, dev } = createFakeConnection(ghostRaceOptions());
   return { transport, dev };
 }
 
