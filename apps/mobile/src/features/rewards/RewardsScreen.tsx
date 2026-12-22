@@ -14,9 +14,9 @@ import { DayStrip } from "./DayStrip";
 import { countdownText, secondsLeft, todayRow } from "./daily";
 import { RewardsDevPanel } from "./RewardsDevPanel";
 
-// No numbers: the server does not send what a match pays.
+// No numbers: the server does not send what a match pays. Friend matches may pay XP only.
 const MATCH_REWARDS =
-  "A win pays the most coins, a draw less, and a loss the least. A loss never costs you coins, " +
+  "A win pays the most, a draw less, and a loss the least. A loss never costs you coins, " +
   "but with only a few moves it pays nothing. Leaving a match and solo games pay nothing.";
 
 /** The daily reward, and how matches pay. */
