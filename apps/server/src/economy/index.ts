@@ -7,7 +7,7 @@ import {
   settleTableMatch,
 } from "./arcade-tables.ts";
 import type { EconomyConfig } from "./config.ts";
-import { getDailyReward } from "./daily-reward.ts";
+import { claimDailyReward, type DailyClaimResult, getDailyReward } from "./daily-reward.ts";
 import { type FriendInvite, type FriendInviteResult, rewardFriendInvite } from "./friend-invite.ts";
 import type { Ledger, LedgerResult } from "./ledger.ts";
 import { buyProduct, type PurchaseRequest } from "./purchases.ts";
@@ -16,6 +16,7 @@ import type { Account, TableOutcome } from "./store.ts";
 
 export type { EntryFeeRequest, SettlementResult } from "./arcade-tables.ts";
 export * from "./config.ts";
+export type { DailyClaimResult } from "./daily-reward.ts";
 export * from "./errors.ts";
 export type { FriendInvite, FriendInviteResult } from "./friend-invite.ts";
 export * from "./ledger.ts";
@@ -33,7 +34,12 @@ export interface Economy {
   /** Reports every change, wherever in the server it was made. */
   readonly watchAccount: WatchAccount;
   /** `now` is the server time in ms. */
-  getDailyReward(now: number): DailyReward;
+  getDailyReward(playerId: string, now: number): Promise<DailyReward>;
+  /**
+   * Read the clock once per claim and pass it as `now`. A second call on the same day answers
+   * `notClaimable`, also if the answer to the first one was lost.
+   */
+  claimDailyReward(playerId: string, now: number): Promise<DailyClaimResult>;
   grantReward(request: RewardRequest): Promise<LedgerResult>;
   rewardFriendInvite(invite: FriendInvite): Promise<FriendInviteResult>;
   buyProduct(request: PurchaseRequest): Promise<LedgerResult>;
@@ -46,7 +52,8 @@ export function createEconomy(config: EconomyConfig, ledger: Ledger): Economy {
   return {
     getAccount: ledger.getAccount,
     watchAccount: ledger.watchAccount,
-    getDailyReward: (now) => getDailyReward(config, now),
+    getDailyReward: (playerId, now) => getDailyReward(config, ledger, playerId, now),
+    claimDailyReward: (playerId, now) => claimDailyReward(config, ledger, playerId, now),
     grantReward: (request) => grantReward(config, ledger, request),
     rewardFriendInvite: (invite) => rewardFriendInvite(config, ledger, invite),
     buyProduct: (request) => buyProduct(config, ledger, request),

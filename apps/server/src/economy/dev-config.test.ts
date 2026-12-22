@@ -24,19 +24,16 @@ test("every cosmetic except the defaults is for sale under its own id", () => {
   }
 });
 
-test("the daily reward cannot be claimed yet, and the next day starts at 00:00 UTC", () => {
+test("the daily login reward has 7 days of placeholder numbers", async () => {
   const economy = createEconomy(
     loadDevEconomyConfig(),
     createLedger({ store: createMemoryStore() }),
   );
-  const midnight = Date.UTC(2027, 0, 1);
-  const daily = economy.getDailyReward(midnight - 1);
-  expect(daily).toMatchObject({ day: 1, claimable: false, nextClaimAt: midnight });
+  const daily = await economy.getDailyReward("anna", Date.UTC(2027, 0, 1));
   expect(daily.days).toHaveLength(7);
   expect(daily.days[0]).toEqual([{ currency: "coins", amount: 25 }]);
   expect(daily.days[6]).toEqual([
     { currency: "coins", amount: 150 },
     { currency: "gems", amount: 5 },
   ]);
-  expect(economy.getDailyReward(midnight).nextClaimAt).toBe(Date.UTC(2027, 0, 2));
 });

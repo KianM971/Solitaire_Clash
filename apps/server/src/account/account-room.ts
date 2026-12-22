@@ -34,10 +34,10 @@ export function createAccountRoom(
       this.onMessage("getAccount", (client) => {
         this.#sendAccount(client, () => this.#refuse(client, "getAccount", "internal"));
       });
-      // Nothing can be claimed, bought or equipped yet.
       this.onMessage("claimDaily", (client) => {
-        this.#refuse(client, "claimDaily", "notClaimable");
+        void this.#claimDaily(client);
       });
+      // Nothing can be bought or equipped yet.
       this.onMessage("buyProduct", (client) => {
         this.#refuse(client, "buyProduct", "notFound");
       });
@@ -66,14 +66,18 @@ export function createAccountRoom(
       const { playerId } = client.auth as PlayerIdentity;
       this.#updates = this.#updates
         .then(async () => {
-          const { balances, items } = await economy.getAccount(playerId);
+          // Read once, so that the daily reward belongs to the time that is sent with it.
           const serverTime = Date.now();
+          const [{ balances, items }, daily] = await Promise.all([
+            economy.getAccount(playerId),
+            economy.getDailyReward(playerId, serverTime),
+          ]);
           this.#send(client, "account", {
             serverTime,
             balances,
             items,
             equipped: DEFAULT_COSMETICS,
-            daily: economy.getDailyReward(serverTime),
+            daily,
             shop: [],
           });
         })
@@ -81,6 +85,19 @@ export function createAccountRoom(
           logger.error("Could not send an account", error);
           onFailure();
         });
+    }
+
+    /** Does not send the new `account`, because that follows every change by itself. */
+    async #claimDaily(client: Client): Promise<void> {
+      const { playerId } = client.auth as PlayerIdentity;
+      try {
+        const claim = await economy.claimDailyReward(playerId, Date.now());
+        if (claim.status === "claimed") this.#send(client, "economyEvent", claim.result.event);
+        else this.#refuse(client, "claimDaily", "notClaimable");
+      } catch (error) {
+        logger.error("Could not claim a daily reward", error);
+        this.#refuse(client, "claimDaily", "internal");
+      }
     }
 
     #refuse(
