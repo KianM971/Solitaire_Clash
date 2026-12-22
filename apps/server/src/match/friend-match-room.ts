@@ -9,8 +9,10 @@ import {
   type PlayerInfo,
   type ServerMessages,
 } from "@solitaire-clash/shared";
+import type { RewardRequest } from "../economy/index.ts";
 import { type MatchConfig, timeLimitFor } from "./config.ts";
 import type { Match, PlayResult, UndoResult } from "./match.ts";
+import { findRewards } from "./rewards.ts";
 import { Series } from "./series.ts";
 import type { Deal, MatchServices, MoveRecord, PlayerIdentity } from "./services.ts";
 
@@ -53,6 +55,8 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
     #deadline: NodeJS.Timeout | undefined;
     #inviteEndsAt = 0;
     #writes: Promise<void> = Promise.resolve();
+    /** Never rejects. */
+    #rewards: Promise<unknown> = Promise.resolve();
 
     static override async onAuth(token: string | undefined): Promise<PlayerIdentity> {
       let identity: PlayerIdentity | null = null;
@@ -191,10 +195,10 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       super.onBeforeShutdown();
     }
 
-    override onDispose(): Promise<void> {
+    override async onDispose(): Promise<void> {
       clearTimeout(this.#deadline);
       for (const player of this.#players.values()) clearTimeout(player.progressTimer);
-      return this.#writes;
+      await Promise.all([this.#writes, this.#waitForRewards()]);
     }
 
     /** The running game, or the last one between games. Null until the first one starts. */
@@ -374,7 +378,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       for (const sessionId of this.#players.keys()) {
         if (message !== null) this.#send(sessionId, "matchEnd", message);
       }
-      if (series.result !== null) this.#closeSoon();
+      if (series.result !== null) this.#finishSeries();
       else {
         this.#setDeadline(config.seriesBreakMs, () => {
           this.#gameDue = true;
@@ -394,13 +398,43 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       if (wasBetweenGames) {
         this.#gameDue = false;
         this.#sendSeriesUpdate();
-        this.#closeSoon();
+        this.#finishSeries();
       }
     }
 
-    /** Stays open a little, so a player who is disconnected right now can still see the result. */
-    #closeSoon(): void {
+    /** Happens once, after the players got the result. */
+    #finishSeries(): void {
+      // Stays open a little, so a player who is disconnected right now can still see the result.
       this.#setDeadline(config.reconnectGraceMs, () => this.#close());
+      const finished = this.#series?.finished ?? null;
+      if (finished === null) return;
+      const rewards = findRewards(finished, config.minMovesForLoserReward);
+      // Side by side, so that a problem with one reward does not affect the other.
+      this.#rewards = Promise.all(rewards.map((reward) => this.#payReward(reward)));
+    }
+
+    /** The match never waits for this. Only a closed room does, for a moment. */
+    async #payReward(request: RewardRequest): Promise<void> {
+      const { playerId, matchId } = request;
+      try {
+        const { event } = await services.economy.grantReward(request);
+        const player = [...this.#players.values()].find(({ info }) => info.playerId === playerId);
+        if (player !== undefined) this.#send(player.sessionId, "economyEvent", event);
+      } catch (error) {
+        logger.error(`Could not reward player ${playerId} for match ${matchId}`, error);
+      }
+    }
+
+    async #waitForRewards(): Promise<void> {
+      let timer: NodeJS.Timeout | undefined;
+      const limit = new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          logger.error(`Stopped waiting for the rewards of match ${this.#match?.matchId}`);
+          resolve();
+        }, config.rewardWaitMs);
+      });
+      await Promise.race([this.#rewards, limit]);
+      clearTimeout(timer);
     }
 
     /** Tells the players if the next game is due but has to wait for someone. */

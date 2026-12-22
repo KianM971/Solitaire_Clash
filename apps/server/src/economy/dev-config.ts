@@ -1,6 +1,11 @@
 /** DEVELOPMENT ONLY. Refuses to load in production. */
 import { COSMETICS } from "@solitaire-clash/shared";
-import { type EconomyConfig, FRIEND_INVITE_REWARD, parseEconomyConfig } from "./config.ts";
+import {
+  type EconomyConfig,
+  type EconomyConfigInput,
+  FRIEND_INVITE_REWARD,
+  parseEconomyConfig,
+} from "./config.ts";
 
 /** What every cosmetic costs. */
 const COSMETIC_PRICE = { coins: 500 };
@@ -11,7 +16,7 @@ const COSMETIC_PRICE = { coins: 500 };
  */
 export function loadDevEconomyConfig(): EconomyConfig {
   if (process.env.NODE_ENV === "production") throw new Error("Development only");
-  return parseEconomyConfig({
+  const config: EconomyConfigInput = {
     rewards: {
       matchPlayed: {
         "friend.single.win": { coins: 50, xp: 20 },
@@ -48,5 +53,6 @@ export function loadDevEconomyConfig(): EconomyConfig {
       ]),
     ),
     tables: {},
-  });
+  };
+  return parseEconomyConfig(config, { allowFriendMatchCoins: true });
 }
