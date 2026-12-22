@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClientLike } from "./colyseus/connectColyseus.ts";
 import { MockRoom } from "./colyseus/mockRoom.ts";
-import { connectToMatch, createInviteApi, hasPublicQueue, resolveServerTarget } from "./connect.ts";
+import {
+  accountDevHooks,
+  connectToMatch,
+  createInviteApi,
+  hasPublicQueue,
+  openAccount,
+  resolveServerTarget,
+} from "./connect.ts";
 import { guestName } from "./guestLogin.ts";
 import { parseServerUrl, type ServerPlaceholders } from "./serverConfig.ts";
 
@@ -159,5 +166,21 @@ describe("fake or real server", () => {
     const { invite, connection } = await fake.createInvite();
     expect(invite.link).toBe(`solitaireclash://invite/${invite.code}`);
     connection.transport.leave();
+  });
+
+  it("picks the account room the same way", async () => {
+    const { client, calls } = mockClient();
+    const target = { kind: "colyseus", endpoint: ENDPOINT } as const;
+    const listener = { message: vi.fn(), closed: vi.fn() };
+    openAccount(listener, { target, colyseus: { createClient: () => client } }).close();
+    await settle();
+    expect(calls).toEqual([{ method: "create", roomName: "account", options: undefined }]);
+    expect(client.auth.token).toBe(`guest:${guestName()}`);
+    expect(accountDevHooks(target)).toBeNull();
+
+    const fake = openAccount(listener, { target: { kind: "fake" } });
+    await vi.waitFor(() => expect(listener.message).toHaveBeenCalled());
+    fake.close();
+    expect(accountDevHooks({ kind: "fake" })).not.toBeNull();
   });
 });

@@ -27,19 +27,27 @@ export function createSdkClient(endpoint: ServerEndpoint): ClientLike {
   return new Client({ ...endpoint });
 }
 
-/** Logs in and enters a room. `joined` rejects with the server's error if that fails. */
+/** Logs in and enters a room. Rejects with the server's error if that fails. */
+export async function enterRoom(
+  endpoint: ServerEndpoint,
+  config: Pick<ServerPlaceholders, "getAuthToken">,
+  enter: (client: ClientLike) => Promise<RoomLike>,
+  deps: ColyseusDeps = {},
+): Promise<RoomLike> {
+  const client = (deps.createClient ?? createSdkClient)(endpoint);
+  const token = await config.getAuthToken();
+  if (token !== null) client.auth.token = token;
+  return enter(client);
+}
+
+/** The same for a match. `joined` rejects with the server's error if that fails. */
 export function openRoom(
   endpoint: ServerEndpoint,
   config: Pick<ServerPlaceholders, "getAuthToken">,
   enter: (client: ClientLike) => Promise<RoomLike>,
   deps: ColyseusDeps = {},
 ): { readonly transport: MatchTransport; readonly joined: Promise<void> } {
-  const client = (deps.createClient ?? createSdkClient)(endpoint);
-  const joining = (async () => {
-    const token = await config.getAuthToken();
-    if (token !== null) client.auth.token = token;
-    return enter(client);
-  })();
+  const joining = enterRoom(endpoint, config, enter, deps);
   const options = deps.log === undefined ? {} : { log: deps.log };
   // The transport first, so it is connected by the time `joined` resolves.
   const transport = createColyseusTransport(joining, options);

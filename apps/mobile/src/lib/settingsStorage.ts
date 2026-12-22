@@ -8,7 +8,7 @@ import { createSoloStats, type SoloStats } from "./soloStats";
  * React Native's own key-value storage (NSUserDefaults). It is iOS only, like v1 of the app. On
  * other platforms settings last until the app closes.
  */
-const phoneStorage: SettingsStorage =
+export const phoneStorage: SettingsStorage =
   Platform.OS === "ios"
     ? {
         read: (key) => Settings.get(key),
