@@ -6,6 +6,7 @@ import invalid from "../../assets/sounds/invalid.wav";
 import pickup from "../../assets/sounds/pickup.wav";
 import win from "../../assets/sounds/win.wav";
 import type { SoundName } from "./feedbackNames";
+import { settingsStore } from "./settingsStorage";
 
 export type { SoundName } from "./feedbackNames";
 
@@ -45,8 +46,9 @@ export function preloadSounds(): void {
   }
 }
 
-/** Plays a sound from the start without waiting for it. Never throws. */
+/** Plays a sound from the start without waiting for it, unless sound is off. Never throws. */
 export function playSound(name: SoundName): void {
+  if (!settingsStore.getState().sound) return;
   const player = players?.[name];
   if (player === undefined) return;
   try {
