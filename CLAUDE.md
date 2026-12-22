@@ -260,7 +260,7 @@ Buying card faces, card backs and tables with coins was moved into v1 (§10).
 - **First match against a ghost within 30 seconds** for anyone who skips it: no sign-up, no tutorial wall. The player races a replay of a real game slightly below their level and probably wins. Ghosts are clearly labeled, never presented as live humans.
 - **Ask for an account after the first win.**
 - **Placement matches** (5 games) before full ranked.
-- **Teach only what's unique:** the race, the opponent progress bar, the rating. Everyone already knows solitaire.
+- **After the introduction, teach only what's unique:** the race, the opponent progress bar, the rating. Only the introduction may show the basic rules of solitaire.
 
 ---
 

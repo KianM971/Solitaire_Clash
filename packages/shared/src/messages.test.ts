@@ -52,6 +52,10 @@ test("the account room has every message", () => {
   >();
 });
 
+test("the account says when the server sent it, for countdowns", () => {
+  expectTypeOf<AccountServerMessages["account"]["serverTime"]>().toEqualTypeOf<number>();
+});
+
 test("every format can be decided, and only the 2-minute one has its own limit", () => {
   expect(shared.MATCH_FORMATS).toEqual({
     single: { winsNeeded: 1, maxGames: 1, timeLimitMs: null },

@@ -27,6 +27,11 @@ export interface ShopProduct {
 }
 
 export interface AccountSnapshot {
+  /**
+   * When the server sent this. Count down to `nextClaimAt` from here, because the phone's clock can
+   * be wrong.
+   */
+  readonly serverTime: ServerTime;
   readonly balances: Balances;
   /** Owned items. The default cosmetics are not listed, because everyone has them. */
   readonly items: readonly { readonly itemId: string; readonly count: number }[];
@@ -40,7 +45,11 @@ export interface AccountClientMessages {
   /** Asks for a fresh `account`, for example after coming back to the app. */
   readonly getAccount: Record<string, never>;
   readonly claimDaily: Record<string, never>;
-  /** Create `purchaseId` once per purchase and send the same one again when retrying. */
+  /**
+   * Create `purchaseId` once per purchase and send the same one again when retrying. If that
+   * purchase already went through, nothing is charged again and the answer is the same as for a
+   * success: the original `economyEvent`, and `account`. It is never an error.
+   */
   readonly buyProduct: { readonly purchaseId: string; readonly productId: string };
   readonly equip: { readonly slot: CosmeticSlot; readonly itemId: string };
 }
@@ -59,6 +68,7 @@ export interface AccountServerMessages {
     readonly reason:
       | "notClaimable"
       | "insufficientFunds"
+      /** Only for a new `purchaseId`. Repeating the purchase that bought the item is a success. */
       | "alreadyOwned"
       /** Equipping something the player does not have. */
       | "notOwned"
