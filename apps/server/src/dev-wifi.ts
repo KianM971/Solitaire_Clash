@@ -8,7 +8,7 @@ import { createGameServer } from "./index.ts";
 import { findLanAddresses } from "./lan-address.ts";
 import { readMatchConfig } from "./match/config.ts";
 import { readDevPoolSeeds } from "./match/dev-pool.ts";
-import { createDevDeals, createDevGuestLogin } from "./match/dev-services.ts";
+import { createDevDeals, createDevEconomy, createDevGuestLogin } from "./match/dev-services.ts";
 import { MemoryMatchStore } from "./match/services.ts";
 
 const POOL_FILE = new URL("../../../packages/solver/pools/dev-draw-1.jsonl", import.meta.url);
@@ -33,7 +33,13 @@ async function start(): Promise<void> {
   await checkPort(port, undefined);
   await checkPort(port, ALL_IPV4);
 
-  const server = createGameServer({ authenticate, deals, store: new MemoryMatchStore() }, config);
+  const services = {
+    authenticate,
+    deals,
+    store: new MemoryMatchStore(),
+    economy: createDevEconomy(),
+  };
+  const server = createGameServer(services, config);
   server.onShutdown(() => console.log("The test server has stopped."));
   await server.listen(port, ALL_IPV4);
   printInstructions(port);
