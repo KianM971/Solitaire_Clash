@@ -3,11 +3,11 @@ import { useState } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSoloStats } from "../../lib/settingsStorage";
-import { RoundButton } from "../../ui/RoundButton";
 import { colors, MAX_CONTENT_WIDTH, maxScale, space, type } from "../../ui/theme";
 import { ModeDock } from "./ModeDock";
 import { FIRST_SELECTED, type Mode } from "./modes";
 import { OpponentChoice } from "./OpponentChoice";
+import { TopBar } from "./TopBar";
 
 /** The start of the app. The ways to play are at the bottom, within thumb reach. */
 export function HomeScreen() {
@@ -41,18 +41,7 @@ export function HomeScreen() {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 8 }]}
       alwaysBounceVertical={false}
     >
-      <View style={styles.bar}>
-        {/* Equal sides, so what goes in the middle is centered: coins, and here the daily streak. */}
-        <View style={styles.side} />
-        <View style={styles.middle} />
-        <RoundButton label="Menu" onPress={() => router.push("/menu")}>
-          <View style={styles.menu}>
-            <View style={styles.menuLine} />
-            <View style={styles.menuLine} />
-            <View style={styles.menuLine} />
-          </View>
-        </RoundButton>
-      </View>
+      <TopBar />
       <View style={styles.hero}>
         <Text
           style={[styles.headline, streak === 0 && styles.sentence]}
@@ -82,18 +71,6 @@ export function HomeScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { flexGrow: 1 },
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    width: "100%",
-    maxWidth: MAX_CONTENT_WIDTH,
-    alignSelf: "center",
-    paddingHorizontal: space.side,
-  },
-  side: { width: 44 },
-  middle: { flex: 1, alignItems: "center" },
-  menu: { gap: 4 },
-  menuLine: { width: 16, height: 2, borderRadius: 1, backgroundColor: colors.text },
   hero: {
     flexGrow: 1,
     justifyContent: "center",

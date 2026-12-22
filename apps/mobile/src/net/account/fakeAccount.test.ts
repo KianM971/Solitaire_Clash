@@ -87,6 +87,27 @@ describe("fake account server", () => {
     expect(account().daily).toMatchObject({ day: 1, claimable: true });
   });
 
+  it("can move its clock and the daily reward for development", () => {
+    const fake = server(0);
+    const { ask, account } = join(fake);
+    fake.setDailyDay(7);
+    expect(account().daily).toMatchObject({ day: 7, claimable: true });
+    ask("claimDaily", {});
+    expect(account()).toMatchObject({ balances: { gems: 5 }, daily: { day: 1, claimable: false } });
+
+    fake.skipToNextDay(5000);
+    const { serverTime, daily } = account();
+    expect(daily.nextClaimAt - serverTime).toBeLessThanOrEqual(5000);
+    expect(daily.claimable).toBe(false);
+    vi.advanceTimersByTime(5000);
+    expect(account().daily).toMatchObject({ day: 1, claimable: true });
+
+    fake.setDailyDay(3);
+    fake.skipDays(1);
+    vi.advanceTimersByTime(100);
+    expect(account().daily).toMatchObject({ day: 1, claimable: true });
+  });
+
   it("can lose an answer, fail and be offline", () => {
     const fake = server();
     const first = join(fake);
