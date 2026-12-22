@@ -16,6 +16,6 @@ export const MENU_ITEMS: readonly MenuItem[] = [
   { icon: "backs", label: "Backs", href: null },
   { icon: "tables", label: "Tables", href: null },
   { icon: "stats", label: "Stats", href: "/stats" },
-  { icon: "howToPlay", label: "How to play", href: null },
+  { icon: "howToPlay", label: "How to play", href: "/how-to-play" },
   { icon: "settings", label: "Settings", href: "/settings" },
 ];
