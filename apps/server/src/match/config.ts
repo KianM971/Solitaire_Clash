@@ -7,6 +7,8 @@ export interface MatchConfig {
   readonly reconnectGraceMs: number;
   /** Time between showing the deal and accepting the first move. */
   readonly startDelayMs: number;
+  /** Time between the end of a game and showing the next deal, in formats with several games. */
+  readonly seriesBreakMs: number;
   /** How long an invite waits for the friend, and for a creator who lost the connection. */
   readonly inviteLifetimeMs: number;
   /** How often a player's progress is sent to the opponent. Faster gives away single moves. */
@@ -20,6 +22,7 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   timeLimitMs: 10 * 60_000,
   reconnectGraceMs: 30_000,
   startDelayMs: 3_000,
+  seriesBreakMs: 10_000,
   inviteLifetimeMs: 10 * 60_000,
   progressIntervalMs: 1_000,
   maxMessagesPerSecond: 100,

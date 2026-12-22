@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import type { Seed } from "@solitaire-clash/shared";
 import {
   type Authenticate,
+  type Deal,
   type DealSource,
   type MatchServices,
   MemoryMatchStore,
@@ -27,9 +28,12 @@ export function createDevServices(): MatchServices {
 export function createDevDeals(seeds: readonly Seed[] = DEV_ONLY_SEEDS): DealSource {
   refuseInProduction();
   return {
-    async take() {
-      const index = randomInt(seeds.length);
-      return { dealId: `dev-${index}`, seed: seeds[index] as Seed };
+    async take(excludedDealIds) {
+      const unused = seeds
+        .map((seed, index) => ({ dealId: `dev-${index}`, seed }))
+        .filter(({ dealId }) => !excludedDealIds.includes(dealId));
+      if (unused.length === 0) throw new Error("No unused deal left");
+      return unused[randomInt(unused.length)] as Deal;
     },
   };
 }

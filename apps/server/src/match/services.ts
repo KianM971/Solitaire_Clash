@@ -21,8 +21,11 @@ export interface Deal {
 }
 
 export interface DealSource {
-  /** Picks a verified-solvable deal from the pool for one match, and counts its use. */
-  take(): Promise<Deal>;
+  /**
+   * Picks a verified-solvable deal from the pool for one match, and counts its use. Never picks one
+   * of `excludedDealIds`, and rejects if no other deal is left.
+   */
+  take(excludedDealIds: readonly string[]): Promise<Deal>;
 }
 
 export interface PlayerIdentity {
