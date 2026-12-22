@@ -3,7 +3,8 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { giveFeedback } from "../../lib/feedback.ts";
 import { Button } from "../../ui/Button.tsx";
 import { colors, maxScale, radius, type } from "../../ui/theme.ts";
-import { endReasonText, OUTCOME_TITLE, ratingText, standingRows } from "./format.ts";
+import { RatingResult } from "../rating/RatingResult.tsx";
+import { endReasonText, OUTCOME_TITLE, standingRows } from "./format.ts";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
 
 /** The server's verdict. Everything here comes from matchEnd as sent. */
@@ -24,7 +25,6 @@ export function MatchEndOverlay({
 
   const you = info.you.playerId;
   const opponentName = info.opponents[0]?.displayName ?? "Your opponent";
-  const rating = ratingText(result.rating);
   const rows = standingRows(result, you, info.startsAt);
   return (
     // Scrolls only if it does not fit, for example with very large text.
@@ -73,7 +73,7 @@ export function MatchEndOverlay({
             ))}
           </View>
         )}
-        {rating !== null && <Text style={styles.rating}>{rating}</Text>}
+        <RatingResult rating={result.rating} />
         <Button label="Done" kind="primary" onPress={onDone} />
       </View>
     </ScrollView>
@@ -118,5 +118,4 @@ const styles = StyleSheet.create({
   },
   you: { color: colors.accent },
   opponent: { color: colors.opponent },
-  rating: { fontSize: 15, fontWeight: "500", color: colors.text, textAlign: "center" },
 });
