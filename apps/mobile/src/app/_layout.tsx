@@ -13,6 +13,7 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false, contentStyle: styles.content }}>
         <Stack.Screen name="look" options={sheetOptions} />
         <Stack.Screen name="menu" options={sheetOptions} />
+        <Stack.Screen name="rewards" options={sheetOptions} />
         <Stack.Screen name="customise/faces" options={sheetOptions} />
         <Stack.Screen name="customise/backs" options={sheetOptions} />
         <Stack.Screen name="customise/tables" options={sheetOptions} />
