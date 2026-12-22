@@ -3,7 +3,7 @@
  * which stands in for the friend. Nothing here is the real invite protocol: the contract has none.
  */
 
-import type { FriendMatchOptions } from "@solitaire-clash/shared";
+import { type FriendMatchOptions, MATCH_FORMATS } from "@solitaire-clash/shared";
 import { type CreatedInvite, type InviteApi, InviteError } from "../invite/inviteApi.ts";
 import { buildInviteLink, isInviteCode } from "../invite/inviteLink.ts";
 import type { MatchConnection } from "../transport.ts";
@@ -47,7 +47,9 @@ export class FakeInviteApi implements InviteApi {
     const connection = this.openFriendMatch(
       this.options.friendJoinDelayMs ?? 4000,
       // Like the real server, which plays anything else as a single game.
-      options?.format === "timeLimit" ? options.format : "single",
+      options !== undefined && Object.hasOwn(MATCH_FORMATS, options.format)
+        ? options.format
+        : "single",
     );
     return { invite: { code, link: buildInviteLink(code) }, connection };
   }

@@ -9,6 +9,7 @@ import {
   addToHistory,
   applyMove,
   type ClientMessages,
+  type Currency,
   compareAtTimeout,
   createDeal,
   createGame,
@@ -31,6 +32,7 @@ import {
   type OpponentProgress,
   type PlayerInfo,
   type Seed,
+  type SeriesState,
   type ServerMessages,
   SUITS,
   seedFromBytes,
@@ -42,12 +44,15 @@ import {
 } from "@solitaire-clash/shared";
 import type { DevRating } from "../transport.ts";
 import { type BotMemory, chooseBotMove } from "./bot.ts";
+import { matchReward } from "./rewards.ts";
 
 export interface FakeServerOptions {
   readonly mode: MatchMode;
-  /** One game only: the fake server cannot play a series yet. */
-  readonly format: Exclude<MatchFormat, "bestOf3">;
-  /** Random when not given. The fake server never sends it to the client. */
+  readonly format: MatchFormat;
+  /**
+   * For the first game, random when not given. The other games of a series always get a random one.
+   * The fake server never sends it to the client.
+   */
   readonly seed?: Seed;
   readonly transform?: DealTransform;
   /**
@@ -59,6 +64,8 @@ export interface FakeServerOptions {
   readonly matchmakingDelayMs: number;
   /** Time between `matchFound` and `startsAt`, for a countdown. */
   readonly startDelayMs: number;
+  /** Time between the end of a game and `matchFound` for the next one, in a series. */
+  readonly seriesBreakMs: number;
   /** How long a lost player has to come back before they forfeit. */
   readonly reconnectGraceMs: number;
   /** Added to Date.now() to get server time, so the client has a real clock offset to measure. */
@@ -83,7 +90,8 @@ export const DEFAULT_FAKE_SERVER_OPTIONS: FakeServerOptions = {
   timeLimitMs: 5 * 60_000,
   matchmakingDelayMs: 800,
   startDelayMs: 3000,
-  reconnectGraceMs: 15_000,
+  seriesBreakMs: 10_000,
+  reconnectGraceMs: 30_000,
   serverClockOffsetMs: 4321,
   bot: {
     enabled: true,
@@ -101,6 +109,10 @@ export type SendToClient = <K extends keyof ServerMessages>(
   payload: ServerMessages[K],
 ) => void;
 
+export const HUMAN_ID = "player-you";
+export const BOT_ID = "player-opponent";
+
+/** Of one game. */
 type Phase = "waiting" | "running" | "ended";
 
 interface PlayerRecord {
@@ -115,34 +127,43 @@ interface PlayerRecord {
   graceTimer: ReturnType<typeof setTimeout> | null;
 }
 
-export const HUMAN_ID = "player-you";
-export const BOT_ID = "player-opponent";
-
 export class FakeMatchServer {
   private readonly options: FakeServerOptions;
   private readonly sendToClient: SendToClient;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
-  private readonly botMemory: BotMemory = { idleRecycles: 0 };
-  private readonly seed: Seed;
+  private botMemory: BotMemory = { idleRecycles: 0 };
+  /** One for each game so far. The last one is the running game's. */
+  private readonly seeds: Seed[] = [];
+  private readonly matchIds: string[] = [];
   private phase: Phase = "waiting";
-  private matchId: string | null = null;
+  /** Null until somebody asked for a match. */
+  private seriesId: string | null = null;
   private human: PlayerRecord | null = null;
   private bot: PlayerRecord | null = null;
   private startsAt = 0;
   private endsAt: number | null = null;
   private ending: MatchEndMessage | null = null;
   private rejectNext = false;
+  /** Games won, by player. */
+  private readonly wins = { [HUMAN_ID]: 0, [BOT_ID]: 0 };
+  /** The player's moves that were not undone, in all finished games together. */
+  private keptMoves = 0;
+  private nextGameAt: number | null = null;
+  /** The break is over, but the next game may have to wait for someone. */
+  private gameDue = false;
+  private seriesResult: SeriesState["result"] = null;
   /** The player's own rating before this match. Null until the placement matches are done. */
   private rating: number | null;
   private placementMatchesLeft = 0;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private settleTimer: ReturnType<typeof setTimeout> | null = null;
+  private startTimer: ReturnType<typeof setTimeout> | null = null;
+  private breakTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: FakeServerOptions, sendToClient: SendToClient) {
     this.options = options;
     this.sendToClient = sendToClient;
     this.rating = options.fakeRating;
-    this.seed = options.seed ?? this.randomSeed();
   }
 
   now(): number {
@@ -157,13 +178,17 @@ export class FakeMatchServer {
         this.onJoinQueue();
         break;
       case "move":
-        this.onMove(payload as ClientMessages["move"]);
+        if (this.isForThisMatch(payload as ClientMessages["resign"]))
+          this.onMove(payload as ClientMessages["move"]);
         break;
       case "undo":
-        this.onUndo(payload as ClientMessages["undo"]);
+        if (this.isForThisMatch(payload as ClientMessages["resign"]))
+          this.onUndo(payload as ClientMessages["undo"]);
         break;
       case "resign":
-        if (this.human !== null) this.forfeit(this.human, "quit");
+        // Only the running game. Leaving loses the whole series.
+        if (this.human !== null && this.isForThisMatch(payload as ClientMessages["resign"]))
+          this.forfeit(this.human, "quit");
         break;
       case "clockSync":
         this.sendToClient("clockSync", {
@@ -184,11 +209,11 @@ export class FakeMatchServer {
     const human = this.human;
     if (human === null || !human.connected) return;
     human.connected = false;
-    if (this.phase === "ended") return;
+    if (this.isOver) return;
     human.graceEndsAt = this.now() + this.options.reconnectGraceMs;
     human.graceTimer = this.after(this.options.reconnectGraceMs, () => {
       human.graceTimer = null;
-      this.forfeit(human, "disconnect");
+      this.leaveSeries(human, "disconnect");
     });
   }
 
@@ -199,11 +224,14 @@ export class FakeMatchServer {
     human.graceEndsAt = null;
     this.cancel(human.graceTimer);
     human.graceTimer = null;
+    // `matchFound` may have been lost, and without it the client cannot send `reconnect`.
+    if (human.history.state.moveCount === 0) this.sendToClient("matchFound", this.snapshot());
+    this.startDueGame();
   }
 
   /** Leaving on purpose. A quit counts as a loss (CLAUDE.md §2.9). */
   clientLeft(): void {
-    if (this.human !== null) this.forfeit(this.human, "quit");
+    if (this.human !== null) this.leaveSeries(this.human, "quit");
     this.dispose();
   }
 
@@ -212,7 +240,7 @@ export class FakeMatchServer {
    * after `friendJoinsAfterMs`, then `matchFound` goes out as usual.
    */
   openFriendMatch(friendJoinsAfterMs: number): void {
-    if (this.matchId !== null) return;
+    if (this.seriesId !== null) return;
     this.openMatch(friendJoinsAfterMs);
   }
 
@@ -272,25 +300,50 @@ export class FakeMatchServer {
     this.settle();
   }
 
+  /** The opponent gives up the running game. */
+  giveUpOpponent(): void {
+    if (this.bot !== null) this.forfeit(this.bot, "quit");
+  }
+
+  /** The opponent leaves for good, which loses a whole series. */
+  leaveOpponent(): void {
+    if (this.bot !== null) this.leaveSeries(this.bot, "quit");
+  }
+
+  /** Ends the break between two games now. */
+  endBreak(): void {
+    if (this.nextGameAt === null || this.gameDue) return;
+    this.cancel(this.breakTimer);
+    this.gameDue = true;
+    this.startDueGame();
+  }
+
+  /** As if the server had to shut down. Nobody wins or loses. */
+  abort(): void {
+    if (this.human === null || this.isOver) return;
+    this.endSeries({ winnerId: null, reason: "aborted" }, () => this.endMatch(null, "aborted"));
+  }
+
   dropOpponent(durationMs: number): void {
     const bot = this.bot;
-    if (bot === null || !bot.connected || this.phase === "ended") return;
+    if (bot === null || !bot.connected || this.isOver) return;
     bot.connected = false;
     bot.graceEndsAt = this.now() + this.options.reconnectGraceMs;
     this.cancel(this.botTimer);
     this.sendProgress();
     bot.graceTimer = this.after(this.options.reconnectGraceMs, () => {
       bot.graceTimer = null;
-      this.forfeit(bot, "disconnect");
+      this.leaveSeries(bot, "disconnect");
     });
     this.after(durationMs, () => {
-      if (this.phase === "ended" || bot.connected) return;
+      if (this.isOver || bot.connected) return;
       bot.connected = true;
       bot.graceEndsAt = null;
       this.cancel(bot.graceTimer);
       bot.graceTimer = null;
       this.sendProgress();
       this.scheduleBot();
+      this.startDueGame();
     });
   }
 
@@ -303,8 +356,9 @@ export class FakeMatchServer {
     return this.ending;
   }
 
-  seedForTests(): Seed {
-    return this.seed;
+  /** One for each game so far. */
+  seedsForTests(): readonly Seed[] {
+    return this.seeds;
   }
 
   dispose(): void {
@@ -315,12 +369,12 @@ export class FakeMatchServer {
   // ---- Match flow --------------------------------------------------------------------------
 
   private onJoinQueue(): void {
-    if (this.matchId !== null) return;
+    if (this.seriesId !== null) return;
     this.openMatch(this.options.matchmakingDelayMs);
   }
 
   private openMatch(startAfterMs: number): void {
-    this.matchId = `fake-${Math.floor(this.options.random() * 1e9).toString(36)}`;
+    this.seriesId = `fake-${Math.floor(this.options.random() * 1e9).toString(36)}`;
     this.after(startAfterMs, () => this.startMatch());
   }
 
@@ -328,8 +382,16 @@ export class FakeMatchServer {
     const transform =
       this.options.transform ??
       DEAL_TRANSFORMS[Math.floor(this.options.random() * DEAL_TRANSFORMS.length)];
+    const seed = this.unusedSeed();
+    this.seeds.push(seed);
+    this.matchIds.push(`${this.seriesId}-${this.seeds.length}`);
+    this.phase = "waiting";
+    this.ending = null;
+    this.nextGameAt = null;
+    this.gameDue = false;
+    this.botMemory = { idleRecycles: 0 };
     // Both players get the same deal and the same transform (CLAUDE.md §2.1, §14.2).
-    const deal = createDeal(this.seed, transform);
+    const deal = createDeal(seed, transform);
     const rated = this.options.mode === "ranked" || this.options.mode === "bestOf3";
     const rating = rated ? this.options.fakeRating : null;
     this.startsAt = this.now() + this.options.startDelayMs;
@@ -361,12 +423,17 @@ export class FakeMatchServer {
     });
 
     this.sendToClient("matchFound", this.snapshot());
-    this.after(this.startsAt - this.now(), () => {
+    this.startTimer = this.after(this.startsAt - this.now(), () => {
       if (this.phase !== "waiting") return;
       this.phase = "running";
       this.scheduleBot();
     });
     this.settle();
+  }
+
+  /** False for a late message from an earlier game of the series. */
+  private isForThisMatch({ matchId }: ClientMessages["resign"]): boolean {
+    return matchId === undefined || matchId === this.matchIds.at(-1);
   }
 
   private onMove({ seq, move }: ClientMessages["move"]): void {
@@ -430,7 +497,8 @@ export class FakeMatchServer {
   }
 
   private onReconnect({ matchId }: ClientMessages["reconnect"]): void {
-    if (matchId !== this.matchId || this.human === null) return;
+    // A player who was away during a change of games only knows the id of an earlier one.
+    if (!this.matchIds.includes(matchId) || this.human === null) return;
     this.sendToClient("reconnect", this.snapshot());
   }
 
@@ -534,43 +602,141 @@ export class FakeMatchServer {
     this.endMatch(player === this.human ? BOT_ID : HUMAN_ID, "forfeit", { playerId, kind });
   }
 
+  /**
+   * The player left or did not come back. That loses the running game and the whole series. In a
+   * format with one game, the result of the game is all that matters.
+   */
+  private leaveSeries(player: PlayerRecord, kind: "quit" | "disconnect"): void {
+    this.settle(); // A game that was over before the player left still counts.
+    if (this.isOver) return;
+    const winnerId = player === this.human ? BOT_ID : HUMAN_ID;
+    this.endSeries({ winnerId, reason: "forfeit" }, () => this.forfeit(player, kind));
+  }
+
+  /** Ends a series early, in the running game or between two games. */
+  private endSeries(result: NonNullable<SeriesState["result"]>, endGame: () => void): void {
+    if (this.hasSeveralGames) this.seriesResult ??= result;
+    if (this.phase !== "ended") {
+      endGame();
+      return;
+    }
+    this.nextGameAt = null;
+    this.gameDue = false;
+    this.cancel(this.breakTimer);
+    this.cancelGrace();
+    const series = this.seriesState();
+    if (series !== null) this.sendToClient("seriesUpdate", series);
+    this.pay();
+  }
+
   private endMatch(
     winnerId: string | null,
     reason: MatchEndMessage["reason"],
     forfeit: MatchEndMessage["forfeit"] = null,
   ): void {
-    if (this.phase === "ended" || this.matchId === null) return;
+    const { human, bot } = this;
+    if (this.phase === "ended" || human === null || bot === null) return;
     this.phase = "ended";
+    this.cancel(this.startTimer);
     this.cancel(this.botTimer);
     this.cancel(this.settleTimer);
-    for (const player of [this.human, this.bot]) {
-      if (player !== null) this.cancel(player.graceTimer);
-    }
-    const ending: MatchEndMessage = {
-      matchId: this.matchId,
-      series: null,
+    this.keptMoves += human.history.past.length;
+    if (winnerId === HUMAN_ID || winnerId === BOT_ID) this.wins[winnerId]++;
+    if (this.hasSeveralGames) this.seriesResult ??= this.resultByScore();
+    const over = this.isOver;
+    if (!over) this.nextGameAt = this.now() + this.options.seriesBreakMs;
+    this.ending = {
+      matchId: this.matchIds.at(-1) as string,
+      series: this.seriesState(),
       winnerId,
       reason,
       forfeit,
       endedAt: this.now(),
-      standings: [this.human, this.bot].flatMap((player) =>
-        player === null ? [] : [finalStandingOf(player)],
-      ),
+      standings: [finalStandingOf(human), finalStandingOf(bot)],
       rating: MATCH_RULES[this.options.mode].rated ? this.rate(winnerId) : null,
     };
-    this.ending = ending;
-    this.sendToClient("matchEnd", ending);
-    // Display-only. Made-up balances: the real server's ledger decides these.
+    this.sendToClient("matchEnd", this.ending);
+    if (over) {
+      this.cancelGrace();
+      this.pay();
+    } else {
+      this.breakTimer = this.after(this.options.seriesBreakMs, () => this.endBreak());
+    }
+  }
+
+  /** Starts the next game, or says how long it waits for whoever is disconnected. */
+  private startDueGame(): void {
+    if (!this.gameDue) return;
+    const waitUntil = Math.max(this.human?.graceEndsAt ?? 0, this.bot?.graceEndsAt ?? 0);
+    if (waitUntil === 0) {
+      this.startMatch();
+    } else if (waitUntil !== this.nextGameAt) {
+      this.nextGameAt = waitUntil;
+      const series = this.seriesState();
+      if (series !== null) this.sendToClient("seriesUpdate", series);
+    }
+  }
+
+  /** Once, when everything is over. */
+  private pay(): void {
+    const matchId = this.matchIds.at(-1);
+    if (matchId === undefined || this.ending === null) return;
+    // A ghost race runs on the phone, so it is never paid.
+    if (this.options.bot.isGhost) return;
+    const { reason, winnerId } = this.seriesResult ?? this.ending;
+    if (reason === "aborted" || (reason === "forfeit" && winnerId !== HUMAN_ID)) return;
+    const outcome = winnerId === null ? "draw" : winnerId === HUMAN_ID ? "win" : "loss";
+    const changes = matchReward(this.options.format, outcome, this.keptMoves);
+    if (changes.length === 0) return;
+    const amount = (currency: Currency) =>
+      changes.find((change) => change.currency === currency)?.amount ?? 0;
     this.sendToClient("economyEvent", {
       type: "rewardGranted",
-      id: `${this.matchId}-reward`,
+      id: `${matchId}-reward`,
       createdAt: this.now(),
       reason: "matchPlayed",
-      matchId: this.matchId,
-      changes: [{ currency: "xp", amount: 10 }],
+      matchId,
+      changes,
       items: [],
-      balances: { coins: 0, gems: 0, xp: 10 },
+      // Made up: this server has no ledger.
+      balances: { coins: amount("coins"), gems: amount("gems"), xp: amount("xp") },
     });
+  }
+
+  private get hasSeveralGames(): boolean {
+    return MATCH_FORMATS[this.options.format].maxGames > 1;
+  }
+
+  /** The last game is over, and there is no other. */
+  private get isOver(): boolean {
+    return this.phase === "ended" && (!this.hasSeveralGames || this.seriesResult !== null);
+  }
+
+  /** Null if another game is needed. */
+  private resultByScore(): SeriesState["result"] {
+    const { winsNeeded, maxGames } = MATCH_FORMATS[this.options.format];
+    const { [HUMAN_ID]: human, [BOT_ID]: bot } = this.wins;
+    const winnerId = human === bot ? null : human > bot ? HUMAN_ID : BOT_ID;
+    if (Math.max(human, bot) >= winsNeeded) return { winnerId, reason: "wins" };
+    return this.matchIds.length === maxGames ? { winnerId, reason: "gamesPlayed" } : null;
+  }
+
+  private seriesState(): SeriesState | null {
+    if (!this.hasSeveralGames || this.seriesId === null) return null;
+    return {
+      seriesId: this.seriesId,
+      gameNumber: this.matchIds.length,
+      wins: ([HUMAN_ID, BOT_ID] as const).map((playerId) => ({
+        playerId,
+        wins: this.wins[playerId],
+      })),
+      nextGameAt: this.nextGameAt,
+      result: this.seriesResult,
+    };
+  }
+
+  private cancelGrace(): void {
+    for (const player of [this.human, this.bot]) this.cancel(player?.graceTimer ?? null);
   }
 
   private rate(winnerId: string | null): NonNullable<MatchEndMessage["rating"]> {
@@ -584,14 +750,14 @@ export class FakeMatchServer {
   private snapshot(): MatchSnapshot {
     const human = this.human;
     const bot = this.bot;
-    if (human === null || bot === null || this.matchId === null) {
-      throw new Error("No match yet");
-    }
+    const matchId = this.matchIds.at(-1);
+    if (human === null || bot === null || matchId === undefined) throw new Error("No match yet");
+    const series = this.seriesState();
     return {
-      matchId: this.matchId,
+      matchId,
       mode: this.options.mode,
       format: this.options.format,
-      series: null,
+      series,
       you: human.info,
       opponents: [bot.info],
       rules: MATCH_RULES[this.options.mode],
@@ -599,7 +765,7 @@ export class FakeMatchServer {
       ...gameOf(human),
       startsAt: this.startsAt,
       endsAt: this.endsAt,
-      result: this.ending,
+      result: this.ending === null ? null : { ...this.ending, series },
     };
   }
 
@@ -621,6 +787,16 @@ export class FakeMatchServer {
     if (timer === null) return;
     clearTimeout(timer);
     this.timers.delete(timer);
+  }
+
+  /** A series never repeats a deal. */
+  private unusedSeed(): Seed {
+    const { seed } = this.options;
+    if (this.seeds.length === 0 && seed !== undefined) return seed;
+    for (;;) {
+      const random = this.randomSeed();
+      if (!this.seeds.includes(random)) return random;
+    }
   }
 
   private randomSeed(): Seed {

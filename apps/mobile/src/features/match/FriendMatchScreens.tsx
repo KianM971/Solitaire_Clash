@@ -164,13 +164,11 @@ function FriendMatch({
 function ReadyFriendMatch({
   session,
   invite,
-  format,
   chosen,
   waitingText,
 }: {
   session: MatchSession;
   invite: Invite | null;
-  format: MatchFormat | null;
   chosen: MatchFormat | null;
   waitingText: string;
 }) {
@@ -178,7 +176,7 @@ function ReadyFriendMatch({
   const connection = useMatchState(session, (state) => state.connection);
   const serverError = useMatchState(session, (state) => state.serverError);
   if (phase === "playing" || phase === "ended") {
-    return <MatchView session={session} format={format} />;
+    return <MatchView session={session} />;
   }
   if (connection === "closed") {
     const lost = "The connection to the game server was lost. Please try again.";

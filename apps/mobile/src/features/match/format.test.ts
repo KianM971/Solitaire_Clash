@@ -35,9 +35,10 @@ const end = (more: Partial<MatchEndMessage>): MatchEndMessage => ({
 const text = (more: Partial<MatchEndMessage>) => endReasonText(end(more), YOU, "Kim");
 
 describe("formatFromRoute", () => {
-  it("takes the 2-minute format, and plays everything else as a single game", () => {
+  it("takes every format, and plays everything else as a single game", () => {
     expect(formatFromRoute("timeLimit")).toBe("timeLimit");
-    for (const other of [undefined, "", "single", "bestOf3", "toString", ["timeLimit"]]) {
+    expect(formatFromRoute("bestOf3")).toBe("bestOf3");
+    for (const other of [undefined, "", "single", "toString", ["bestOf3"]]) {
       expect(formatFromRoute(other)).toBe("single");
     }
   });

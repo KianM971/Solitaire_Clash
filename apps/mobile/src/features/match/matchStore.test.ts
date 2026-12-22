@@ -282,7 +282,12 @@ describe("match client", () => {
     match.dev.forceTimeout();
     vi.advanceTimersByTime(LATENCY);
     const id = `${match.state().info?.matchId}-reward`;
-    expect(match.state().rewards).toEqual([{ id, changes: [{ currency: "xp", amount: 10 }] }]);
+    // A draw, because nobody has a card on the foundations.
+    const changes = [
+      { currency: "coins", amount: 25 },
+      { currency: "xp", amount: 15 },
+    ];
+    expect(match.state().rewards).toEqual([{ id, changes }]);
     expect(match.logged).toEqual([]);
     expect(JSON.stringify(match.state())).not.toMatch(/balances/);
   });
@@ -410,9 +415,9 @@ describe("match client", () => {
 
   it("resigns: the server answers with the result and the connection stays", () => {
     const match = setup();
-    expect(match.client.resign()).toBe(false);
+    expect(match.client.resign(match.state().info?.matchId ?? "")).toBe(false);
     match.start();
-    expect(match.client.resign()).toBe(true);
+    expect(match.client.resign(match.state().info?.matchId ?? "")).toBe(true);
     vi.advanceTimersByTime(ROUND_TRIP);
     expect(match.state().outcome).toBe("loss");
     const you = match.state().info?.you.playerId;
@@ -421,7 +426,7 @@ describe("match client", () => {
       forfeit: { playerId: you, kind: "quit" },
     });
     expect(match.state().connection).toBe("connected");
-    expect(match.client.resign()).toBe(false);
+    expect(match.client.resign(match.state().info?.matchId ?? "")).toBe(false);
   });
 
   it("does not start over when the server repeats matchFound after a reconnect", () => {
