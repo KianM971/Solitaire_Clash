@@ -3,7 +3,11 @@
  * `inviteCreated`; the friend joins the room with that code. Then the server sends `matchFound`
  * to both, so nobody sends `joinQueue`.
  */
-import { FRIEND_MATCH_ROOM, type InviteCreatedMessage } from "@solitaire-clash/shared";
+import {
+  FRIEND_MATCH_ROOM,
+  type FriendMatchOptions,
+  type InviteCreatedMessage,
+} from "@solitaire-clash/shared";
 import {
   type CreatedInvite,
   type InviteApi,
@@ -36,11 +40,11 @@ export class ColyseusInviteApi implements InviteApi {
     this.deps = deps;
   }
 
-  async createInvite(): Promise<CreatedInvite> {
+  async createInvite(options: FriendMatchOptions = { format: "single" }): Promise<CreatedInvite> {
     const { transport, joined } = openRoom(
       this.endpoint,
       this.config,
-      (client) => client.create(FRIEND_MATCH_ROOM),
+      (client) => client.create(FRIEND_MATCH_ROOM, options),
       this.deps,
     );
     // Listen before the room is there, so the message cannot be missed.

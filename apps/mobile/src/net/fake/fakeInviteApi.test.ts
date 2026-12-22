@@ -77,6 +77,46 @@ describe("fake invite API", () => {
     connection.transport.leave();
   });
 
+  it("plays the format the host chose, with its time limit", async () => {
+    const invites = new FakeInviteApi({
+      friendJoinDelayMs: 0,
+      joinDelayMs: 0,
+      connection: {
+        server: { transform: NO_TRANSFORM, bot: { enabled: false } },
+        link: { latencyMs: LATENCY, jitterMs: 0 },
+      },
+    });
+    const play = async (connection: { transport: MatchTransport }) => {
+      const found = listen(connection.transport);
+      vi.advanceTimersByTime(LATENCY);
+      const [snapshot] = found;
+      if (snapshot === undefined) throw new Error("No matchFound");
+      const { format, mode, startsAt, endsAt } = snapshot;
+      return { connection, played: { format, mode, limitMs: (endsAt ?? 0) - startsAt } };
+    };
+    const single = { format: "single", mode: "friend", limitMs: 600_000 };
+    for (const options of [undefined, { format: "single" }, { format: "bestOf3" }] as const) {
+      const { connection } = await invites.createInvite(options);
+      expect((await play(connection)).played).toEqual(single);
+      connection.transport.leave();
+    }
+    expect((await play(await invites.joinInvite("K7QX2M"))).played).toEqual(single);
+
+    const { connection } = await invites.createInvite({ format: "timeLimit" });
+    const ended: ServerMessages["matchEnd"][] = [];
+    connection.transport.onMessage("matchEnd", (message) => ended.push(message));
+    expect((await play(connection)).played).toEqual({
+      format: "timeLimit",
+      mode: "friend",
+      limitMs: 120_000,
+    });
+    vi.advanceTimersByTime(3000 + 120_000 - 1);
+    expect(ended).toEqual([]);
+    vi.advanceTimersByTime(LATENCY + 1);
+    expect(ended[0]).toMatchObject({ reason: "timeout", winnerId: null });
+    connection.transport.leave();
+  });
+
   it("does not need joinQueue for a friend match", async () => {
     const connection = await api().joinInvite("K7QX2M");
     const found = listen(connection.transport);
