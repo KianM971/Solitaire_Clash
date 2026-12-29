@@ -31,7 +31,7 @@ it("explains the race, then the bar, then the time limit, then nothing", () => {
   }
   expect(hints).toEqual([
     expect.stringContaining("before the ghost"),
-    expect.stringContaining("orange bar"),
+    expect.stringContaining("blue bar"),
     expect.stringContaining("time runs out"),
     null,
   ]);

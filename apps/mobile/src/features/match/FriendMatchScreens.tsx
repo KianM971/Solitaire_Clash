@@ -9,6 +9,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   ScrollView,
   Share,
   StyleSheet,
@@ -53,6 +54,14 @@ export function FriendStartScreen({ format }: { format: MatchFormat }) {
         automaticallyAdjustKeyboardInsets
       >
         <View style={styles.heading}>
+          <Image
+            source={require("../../../assets/club/duel.png")}
+            style={{ height: 92, width: "100%", borderRadius: 18 }}
+          />
+          <Image
+            source={require("../../../assets/club/vs.png")}
+            style={{ width: 74, height: 74, alignSelf: "center", marginTop: -86, marginBottom: 15 }}
+          />
           <Text style={styles.title} accessibilityRole="header">
             Play a friend
           </Text>
@@ -213,6 +222,10 @@ function Waiting({
     <ScrollView contentContainerStyle={styles.center} alwaysBounceVertical={false}>
       {invite !== null && (
         <View style={styles.inviteCard}>
+          <Image
+            source={require("../../../assets/club/hearts.png")}
+            style={{ width: 104, height: 139, marginTop: -12 }}
+          />
           {format !== null && <Text style={styles.format}>{FORMAT_TEXT[format].name}</Text>}
           <Text style={styles.label}>Invite code</Text>
           <Text
@@ -257,7 +270,9 @@ function goHome(router: ReturnType<typeof useRouter>) {
 const styles = StyleSheet.create({
   center: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 14, padding: 24 },
   inviteCard: {
-    backgroundColor: colors.surface,
+    backgroundColor: "#123e39",
+    borderWidth: 2,
+    borderColor: "#bb8d50",
     borderRadius: radius.large,
     padding: 20,
     alignItems: "center",
@@ -272,10 +287,10 @@ const styles = StyleSheet.create({
     maxWidth: MAX_CONTENT_WIDTH,
     alignSelf: "center",
     padding: 24,
-    gap: 28,
+    gap: 18,
   },
   heading: { gap: 4 },
-  title: { ...type.title, color: colors.text },
+  title: { ...type.title, color: colors.text, fontSize: 32 },
   format: { ...type.heading, color: colors.text },
   detail: { ...type.body, color: colors.textDim },
   section: { gap: 10 },

@@ -10,17 +10,17 @@ import { type Portrait, portraits } from "./club";
 const room = require("../../../assets/club/room-jack.png");
 
 interface PlayerCardProps {
-  openRoom: boolean;
+  onRooms: () => void;
   avatar: Portrait;
   onAvatar: (portrait: Portrait) => void;
   onClose: () => void;
 }
 
 /** Home has no server rating or room progression yet. Show the real Solo record instead. */
-export function PlayerCard({ openRoom, avatar, onAvatar, onClose }: PlayerCardProps) {
+export function PlayerCard({ onRooms, avatar, onAvatar, onClose }: PlayerCardProps) {
   const router = useRouter();
   const stats = useSoloStats();
-  const [page, setPage] = useState<"profile" | "avatars" | "room">(openRoom ? "room" : "profile");
+  const [page, setPage] = useState<"profile" | "avatars">("profile");
   const visit = (path: "/stats" | "/menu" | "/rewards") => {
     onClose();
     router.push(path);
@@ -30,7 +30,7 @@ export function PlayerCard({ openRoom, avatar, onAvatar, onClose }: PlayerCardPr
     <Animated.View entering={FadeInDown.duration(290)} style={styles.card}>
       <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.content}>
         <Text style={styles.heading} accessibilityRole="header" maxFontSizeMultiplier={1.4}>
-          {page === "room" ? "Club Room" : page === "avatars" ? "Change avatar" : "Player profile"}
+          {page === "avatars" ? "Change avatar" : "Player profile"}
         </Text>
         <PressableScale
           accessibilityLabel="Close profile"
@@ -52,12 +52,7 @@ export function PlayerCard({ openRoom, avatar, onAvatar, onClose }: PlayerCardPr
               </View>
             </View>
             <Row label="Change avatar" icon={avatar.source} onPress={() => setPage("avatars")} />
-            <Row
-              label="View rooms"
-              icon={room}
-              detail="Club Room"
-              onPress={() => setPage("room")}
-            />
+            <Row label="View rooms" icon={room} detail="Club Room" onPress={onRooms} />
             <Row
               label="Stats and ranks"
               icon={require("../../../assets/club/shield.png")}
@@ -97,16 +92,6 @@ export function PlayerCard({ openRoom, avatar, onAvatar, onClose }: PlayerCardPr
               </PressableScale>
             ))}
           </View>
-        )}
-        {page === "room" && (
-          <>
-            <Image source={room} style={styles.room} />
-            <Row
-              label="Stats and ranks"
-              icon={require("../../../assets/club/shield.png")}
-              onPress={() => visit("/stats")}
-            />
-          </>
         )}
       </ScrollView>
     </Animated.View>
@@ -245,5 +230,4 @@ const styles = StyleSheet.create({
     borderColor: "#ad8b75",
   },
   chosen: { borderWidth: 4, borderColor: "#ad293c" },
-  room: { width: "100%", height: undefined, aspectRatio: 390 / 270, borderRadius: 15 },
 });

@@ -1,14 +1,12 @@
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "../../ui/Button";
-import { Chip } from "../../ui/Chip";
+
 import { colors, MAX_CONTENT_WIDTH, maxScale, space, type } from "../../ui/theme";
 import { MODE_PAGES } from "./modes";
 import { StepHeader } from "./StepHeader";
 import { useAnnouncement } from "./screenReader";
-
-const CHIP = 112;
 
 /** One short page for each mode. */
 export function ModePages({ onClose }: { onClose: () => void }) {
@@ -25,11 +23,15 @@ export function ModePages({ onClose }: { onClose: () => void }) {
       {/* A new page starts at the top again. */}
       <ScrollView key={index} contentContainerStyle={styles.content} alwaysBounceVertical={false}>
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Chip color={page.color} size={CHIP}>
-            <Text style={styles.mark} allowFontScaling={false}>
-              {page.mark}
-            </Text>
-          </Chip>
+          <Image
+            style={{ width: 144, height: 174 }}
+            resizeMode="contain"
+            source={
+              index % 2 === 0
+                ? require("../../../assets/club/spades.png")
+                : require("../../../assets/club/cool.png")
+            }
+          />
         </View>
         <View style={styles.heading}>
           <Text
@@ -65,7 +67,11 @@ export function ModePages({ onClose }: { onClose: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+    backgroundImage: "radial-gradient(ellipse at 50% 30%, #793039,#140e10 75%)",
+  },
   content: {
     flexGrow: 1,
     width: "100%",

@@ -1,9 +1,10 @@
-import { useRouter } from "expo-router";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { useAccount } from "../../lib/accountHooks";
 import { haptic } from "../../lib/haptics";
+import { Badge } from "../../ui/Badge";
 import { PressableScale } from "../../ui/PressableScale";
+import { type ClubPage, tabFor } from "../club/pages";
 import { canClaim, progressOf } from "../rewards/daily";
 import type { StageLayout } from "./stage";
 
@@ -11,12 +12,14 @@ interface ControlsProps {
   layout: StageLayout;
   onPlay: () => void;
   onRoom: () => void;
-  onShop: () => void;
+  page: ClubPage;
+  open: (page: ClubPage) => void;
+  newItem: boolean;
 }
 
-export function HomeControls({ layout, onPlay, onRoom, onShop }: ControlsProps) {
+export function HomeControls({ layout, onPlay, onRoom, page, open, newItem }: ControlsProps) {
   const { y, inset, nav } = layout;
-  const router = useRouter();
+
   const reduce = useReducedMotion();
   const ready = useAccount(canClaim);
   const daily = useAccount((state) => state.account?.daily);
@@ -25,89 +28,100 @@ export function HomeControls({ layout, onPlay, onRoom, onShop }: ControlsProps) 
     ? `Quests. Daily reward. Day ${progress.today} of ${progress.length}.${ready ? " Ready to claim." : ""}`
     : "Quests. Daily reward";
   const tabs = [
-    { label: "Shop", icon: require("../../../assets/club/shop.png"), onPress: onShop },
-    {
-      label: "Quests",
-      icon: require("../../../assets/club/quests.png"),
-      onPress: () => router.push("/rewards"),
-    },
-    { label: "Play", icon: require("../../../assets/club/play.png"), onPress: onPlay },
-    {
-      label: "Vault",
-      icon: require("../../../assets/club/vault.png"),
-      onPress: () => router.push({ pathname: "/customise/backs", params: { filter: "owned" } }),
-    },
-    {
-      label: "Social",
-      icon: require("../../../assets/club/social.png"),
-      onPress: () => router.push({ pathname: "/invite", params: { format: "single" } }),
-    },
-  ];
+    { label: "Shop", icon: require("../../../assets/club/shop.png") },
+    { label: "Quests", icon: require("../../../assets/club/quests.png") },
+    { label: "Play", icon: require("../../../assets/club/play.png") },
+    { label: "Vault", icon: require("../../../assets/club/vault.png") },
+    { label: "Social", icon: require("../../../assets/club/social.png") },
+  ] as const;
+  const selected = tabFor(page);
 
   return (
     <>
-      <PressableScale
-        accessibilityLabel="Club Room"
-        onPress={onRoom}
-        outerStyle={[styles.roomHit, { top: inset + 494.5 * y - 26 }]}
-        style={styles.room}
-      >
-        <View style={styles.pip} />
-        <Text style={styles.roomText} maxFontSizeMultiplier={1.25}>
-          Club Room
-        </Text>
-        <View style={styles.pip} />
-      </PressableScale>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Find a match"
-        accessibilityHint="Choose a mode, including solo play"
-        onPress={() => {
-          haptic("pickup");
-          onPlay();
-        }}
-        style={({ pressed }) => [
-          styles.find,
-          { top: inset + 600 * y, height: 76 * y },
-          pressed && styles.pressed,
-          pressed && !reduce && styles.down,
-        ]}
-      >
-        <View style={styles.trim} />
-        <View style={styles.ornament} />
-        <Text
-          style={styles.title}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          maxFontSizeMultiplier={1.25}
-        >
-          Find a match
-        </Text>
-        <View style={styles.ornament} />
-      </Pressable>
+      {page === "Play" && (
+        <>
+          <PressableScale
+            accessibilityLabel="Club Room"
+            onPress={onRoom}
+            outerStyle={[styles.roomHit, { top: inset + 494.5 * y - 26 }]}
+            style={styles.room}
+          >
+            <View style={styles.pip} />
+            <Text style={styles.roomText} maxFontSizeMultiplier={1.25}>
+              Club Room
+            </Text>
+            <View style={styles.pip} />
+          </PressableScale>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Find a match"
+            accessibilityHint="Choose a mode, including solo play"
+            onPress={() => {
+              haptic("pickup");
+              onPlay();
+            }}
+            style={({ pressed }) => [
+              styles.find,
+              { top: inset + 600 * y, height: 76 * y },
+              pressed && styles.pressed,
+              pressed && !reduce && styles.down,
+            ]}
+          >
+            <View style={styles.trim} />
+            <View style={styles.ornament} />
+            <Text
+              style={styles.title}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1.25}
+            >
+              Find a match
+            </Text>
+            <View style={styles.ornament} />
+          </Pressable>
+        </>
+      )}
       {/* The whole raised button must be inside the parent's touch bounds. */}
       <View style={[styles.tabs, { height: nav + 26 }]} pointerEvents="box-none">
         <View style={styles.bar} />
-        {tabs.map(({ label, icon, onPress }) => {
+        {tabs.map(({ label, icon }) => {
           const play = label === "Play";
           return (
             <PressableScale
               key={label}
-              onPress={onPress}
-              accessibilityLabel={label === "Quests" ? quests : label}
-              accessibilityState={{ selected: play }}
+              onPress={() => (play && page === "Play" ? onPlay() : open(label))}
+              accessibilityLabel={
+                label === "Vault" && newItem
+                  ? "Vault. New item"
+                  : label === "Quests"
+                    ? quests
+                    : label
+              }
+              accessibilityState={{ selected: label === selected }}
               outerStyle={play ? styles.center : styles.side}
-              style={play ? styles.play : styles.link}
+              style={
+                play
+                  ? [styles.play, page !== "Play" && { backgroundColor: "#f9e8d4" }]
+                  : [styles.link, label === selected && styles.active]
+              }
             >
               <View>
-                <Image source={icon} style={play ? styles.cards : styles.icon} />
-                {label === "Quests" && ready && <View style={styles.dot} />}
+                <Image
+                  tintColor={!play && label === selected ? "#ffcf77" : undefined}
+                  source={icon}
+                  style={play ? styles.cards : styles.icon}
+                />
+                {((label === "Quests" && ready) || (label === "Vault" && newItem)) && <Badge />}
               </View>
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 maxFontSizeMultiplier={1.2}
-                style={play ? styles.playLabel : styles.label}
+                style={
+                  play
+                    ? [styles.playLabel, page !== "Play" && { color: "#321820" }]
+                    : [styles.label, label === selected && { color: "#ffcf77" }]
+                }
               >
                 {label}
               </Text>
@@ -203,15 +217,10 @@ const styles = StyleSheet.create({
   link: { height: 52, alignItems: "center", justifyContent: "flex-end", gap: 3 },
   icon: { width: 27, height: 27 },
   label: { fontFamily: "FredokaSemiBold", fontSize: 14, color: "#bfae9f" },
-  dot: {
-    position: "absolute",
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    right: -4,
-    top: -2,
-    backgroundColor: "#ffcf77",
-    boxShadow: "0 0 0 2px #211519",
+  active: {
+    backgroundImage: "linear-gradient(to bottom,#eba74435,transparent)",
+    borderTopWidth: 2,
+    borderTopColor: "#ffcf77",
   },
   play: {
     width: 76,

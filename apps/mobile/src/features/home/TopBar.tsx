@@ -23,7 +23,7 @@ const tokens = {
 interface TopBarProps {
   avatar: Portrait;
   onProfile: () => void;
-  onShop: () => void;
+  onShop: (kind: "coins" | "gems") => void;
   top: number;
 }
 
@@ -45,22 +45,29 @@ export function TopBar({ avatar, onProfile, onShop, top }: TopBarProps) {
       >
         Soli<Text style={styles.gold}>Clash</Text>
       </Text>
-      <View style={styles.wallet}>
-        {(["coins", "gems"] as const).map((kind) => (
-          <PressableScale
-            key={kind}
-            onPress={onShop}
-            outerStyle={styles.hit}
-            accessibilityLabel={`${balances ? balances[kind] : "Unknown"} ${kind}. Open shop`}
-          >
-            <Counter kind={kind} amount={balances?.[kind]} compact={compact} />
-          </PressableScale>
-        ))}
-      </View>
+      <Wallet onShop={onShop} />
     </View>
   );
 }
 
+export function Wallet({ onShop }: { onShop: (kind: "coins" | "gems") => void }) {
+  const balances = useAccount((state) => state.account?.balances);
+  const compact = balances && String(balances.coins).length + String(balances.gems).length > 7;
+  return (
+    <View style={styles.wallet}>
+      {(["coins", "gems"] as const).map((kind) => (
+        <PressableScale
+          key={kind}
+          onPress={() => onShop(kind)}
+          outerStyle={styles.hit}
+          accessibilityLabel={`${balances ? balances[kind] : "Unknown"} ${kind}. Open shop`}
+        >
+          <Counter kind={kind} amount={balances?.[kind]} compact={compact} />
+        </PressableScale>
+      ))}
+    </View>
+  );
+}
 /** Let the count-up start when the player gets back from a reward or purchase. */
 function Counter({
   kind,

@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSoloStats } from "../../lib/settingsStorage";
 import { winRate } from "../../lib/soloStats";
@@ -20,6 +20,11 @@ export function StatsScreen() {
     <SafeAreaView style={styles.screen}>
       <ScrollView contentContainerStyle={[styles.column, styles.content]}>
         <View style={styles.heading}>
+          <Image
+            source={require("../../../assets/club/shield.png")}
+            resizeMode="contain"
+            style={{ width: 56, height: 56 }}
+          />
           <Text style={styles.title} accessibilityRole="header">
             Your stats
           </Text>
@@ -73,9 +78,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, padding: 24 },
   column: { width: "100%", maxWidth: MAX_CONTENT_WIDTH, alignSelf: "center" },
   content: { gap: 24, paddingBottom: 24 },
-  heading: { gap: 8 },
+  heading: { alignItems: "center", gap: 8 },
   title: { ...type.title, color: colors.text },
-  note: { color: colors.textDim, fontSize: 15, lineHeight: 21 },
+  note: { ...type.body, textAlign: "center", color: colors.textDim, fontSize: 15, lineHeight: 21 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   /** Two in a row: each takes at least 40% and they share the rest. */
   tile: {
@@ -84,13 +89,16 @@ const styles = StyleSheet.create({
     gap: 4,
     padding: 18,
     borderRadius: radius.large,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.primary,
+    borderColor: "#a87a3c",
+    borderWidth: 2,
+    boxShadow: "0 4px #b58b6a",
   },
   value: {
-    color: colors.text,
+    ...type.title,
+    color: "#8c2132",
     fontSize: 30,
-    fontWeight: "400",
     fontVariant: ["tabular-nums"],
   },
-  label: { ...type.small, color: colors.textDim },
+  label: { ...type.small, color: "#291c24" },
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { COUNT_UP_MS, countUp } from "./countUp";
 import { colors, maxScale, type } from "./theme";
@@ -16,7 +16,10 @@ export function CoinAmount({ amount, size = "heading" }: CoinAmountProps) {
   const coin = Math.round(type[size].fontSize * 0.8);
   return (
     <View style={styles.row} accessible accessibilityLabel={`${amount} coins`}>
-      <View style={[styles.coin, { width: coin, height: coin, borderRadius: coin / 2 }]} />
+      <Image
+        source={require("../../assets/club/coins.png")}
+        style={{ width: coin + 5, height: coin + 5 }}
+      />
       <Text style={[type[size], styles.amount]} maxFontSizeMultiplier={maxScale.label}>
         {shown}
       </Text>
@@ -53,9 +56,6 @@ export function useCountUp(amount: number): number {
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 6 },
-  coin: {
-    backgroundColor: colors.warning,
-    boxShadow: "inset 0 0 0 1.5px rgba(255,255,255,0.45), inset 0 -2px 3px rgba(90,50,0,0.45)",
-  },
+
   amount: { color: colors.text, fontVariant: ["tabular-nums"] },
 });

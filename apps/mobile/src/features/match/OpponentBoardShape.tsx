@@ -34,7 +34,7 @@ const styles = StyleSheet.create({
     height: 5,
     marginBottom: 1,
     borderRadius: 1,
-    backgroundColor: colors.cardBack,
+    backgroundColor: "#ca4353",
   },
   cleared: { width: 12, height: 5, borderRadius: 1, backgroundColor: colors.opponent },
 });

@@ -79,7 +79,7 @@ export const CardBack = memo(function CardBack({
     <View
       style={[
         StyleSheet.absoluteFill,
-        { borderRadius: cardRadius(width), backgroundColor: look.fill },
+        { borderRadius: cardRadius(width), overflow: "hidden", backgroundColor: look.fill },
       ]}
     >
       <Image source={look.image} resizeMode="stretch" fadeDuration={0} style={{ width, height }} />
@@ -89,6 +89,7 @@ export const CardBack = memo(function CardBack({
 
 const styles = StyleSheet.create({
   front: {
+    boxShadow: "0 2px 3px #0004",
     borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
@@ -98,7 +99,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   rank: {
-    fontWeight: "700",
+    fontFamily: "FredokaBold",
     letterSpacing: -1,
   },
   suit: {

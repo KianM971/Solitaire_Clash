@@ -1,10 +1,6 @@
-/**
- * How each cosmetic looks, by item id. The only place with colors of the art, which is dark casino
- * classic whatever the app around it looks like (see src/ui/theme.ts for that).
- */
+/** Native artwork by stable cosmetic ID. The default back and table use the Club Edition design. */
 import { DEFAULT_COSMETICS } from "@solitaire-clash/shared";
-// Made by scripts/make-placeholder-art.mjs.
-import brassBack from "../../../assets/cosmetics/back.brass.png";
+import royalBack from "../../../assets/club/royal.png";
 import lockedBurgundyBack from "../../../assets/cosmetics/back.burgundy.locked.png";
 import burgundyBack from "../../../assets/cosmetics/back.burgundy.png";
 import lockedFeltBack from "../../../assets/cosmetics/back.felt.locked.png";
@@ -57,6 +53,7 @@ export interface TableLook {
 export const FACE_LOOKS: Readonly<Record<string, FaceLook>> = {
   "face.modern": {
     paper: colors.cardFace,
+    rankFont: "FredokaBold",
     edge: colors.cardEdge,
     red: colors.suitRed,
     black: colors.suitBlack,
@@ -71,14 +68,18 @@ export const FACE_LOOKS: Readonly<Record<string, FaceLook>> = {
 };
 
 export const BACK_LOOKS: Readonly<Record<string, BackLook>> = {
-  "back.brass": { image: brassBack, fill: art.lacquer },
+  "back.brass": { image: royalBack, fill: art.lacquer },
   "back.burgundy": { image: burgundyBack, lockedImage: lockedBurgundyBack, fill: art.burgundy },
   "back.felt": { image: feltBack, lockedImage: lockedFeltBack, fill: art.deepFelt },
   "back.ivory": { image: ivoryBack, lockedImage: lockedIvoryBack, fill: art.ivory },
 };
 
 export const TABLE_LOOKS: Readonly<Record<string, TableLook>> = {
-  "table.black": { color: colors.background, slot: "#626266" },
+  "table.black": {
+    color: "#22575A",
+    slot: "#D5B997",
+    shade: "radial-gradient(ellipse at 50% 43%, #22575a, #103436 68%, #0a262a)",
+  },
   "table.felt": {
     color: art.felt,
     shade: shade(art.felt, art.deepFelt),

@@ -1,5 +1,4 @@
-import { useFonts } from "expo-font";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   BackHandler,
@@ -12,11 +11,16 @@ import {
 } from "react-native";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAccount } from "../../lib/accountHooks";
 import { PressableScale } from "../../ui/PressableScale";
-import { clubFonts, type Portrait, portraits } from "./club";
+import { ClubPages } from "../club/ClubPages";
+import { MatchPosters } from "../club/MatchPosters";
+import { type ClubPage, previousPage } from "../club/pages";
+import { Rooms } from "../club/Rooms";
+import { type Portrait, portraits } from "./club";
 import { HomeControls } from "./HomeControls";
-import { ModeDock } from "./ModeDock";
-import { FIRST_SELECTED, type Mode } from "./modes";
+
+import type { Mode } from "./modes";
 import { OpponentChoice } from "./OpponentChoice";
 import { PlayerCard } from "./PlayerCard";
 import { stageLayout } from "./stage";
@@ -27,32 +31,41 @@ type Panel = "profile" | "room" | "modes";
 
 export function HomeScreen() {
   const router = useRouter();
+  const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const layout = stageLayout(width, height, insets.top, insets.bottom);
-  const [loaded, error] = useFonts(clubFonts);
+  const [page, setPage] = useState<ClubPage>("Play");
+  const event = useAccount((state) => state.lastEvent);
+  const [newItem, setNewItem] = useState(false);
+  useEffect(() => {
+    if (!event) setNewItem(false);
+    else if (event.items.some((item) => item.quantity > 0)) setNewItem(true);
+  }, [event]);
+  useEffect(() => {
+    if (page === "Vault" && newItem) setNewItem(false);
+  }, [page, newItem]);
   const [panel, setPanel] = useState<Panel | null>(null);
   // A local portrait only. This never equips an item or changes the player's identity.
   const [avatar, setAvatar] = useState<Portrait>(portraits[0]);
-  const [selected, setSelected] = useState(FIRST_SELECTED);
+
   const [opponentFor, setOpponentFor] = useState<Mode | null>(null);
 
   useEffect(() => {
-    if (!panel) return;
+    if (!focused || (!panel && page === "Play")) return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (opponentFor) setOpponentFor(null);
-      else setPanel(null);
+      else if (panel) setPanel(null);
+      else setPage(previousPage(page));
       return true;
     });
     return () => subscription.remove();
-  }, [panel, opponentFor]);
+  }, [panel, opponentFor, page, focused]);
 
   const close = () => {
     setPanel(null);
     setOpponentFor(null);
   };
-  // The current shop lives in the menu's Faces, Backs and Tables tiles.
-  const shop = () => router.push("/menu");
   const play = (mode: Mode) => {
     if (mode.format === null) {
       close();
@@ -68,7 +81,6 @@ export function HomeScreen() {
     if (screen !== undefined) router.push(screen);
   };
 
-  if (!loaded && !error) return <View style={styles.screen} />;
   return (
     <View style={styles.screen}>
       <View
@@ -76,18 +88,32 @@ export function HomeScreen() {
         accessibilityElementsHidden={panel !== null}
         importantForAccessibility={panel ? "no-hide-descendants" : "auto"}
       >
-        <Theatre layout={layout} covered={panel !== null} />
-        <TopBar
-          top={layout.header}
-          avatar={avatar}
-          onProfile={() => setPanel("profile")}
-          onShop={shop}
-        />
+        {page === "Play" ? (
+          <>
+            <Theatre layout={layout} covered={panel !== null} />
+            <TopBar
+              top={layout.header}
+              avatar={avatar}
+              onProfile={() => setPanel("profile")}
+              onShop={setPage}
+            />
+          </>
+        ) : (
+          <ClubPages
+            page={page}
+            open={setPage}
+            avatar={avatar}
+            onAvatar={setAvatar}
+            layout={layout}
+          />
+        )}
         <HomeControls
           layout={layout}
           onPlay={() => setPanel("modes")}
           onRoom={() => setPanel("room")}
-          onShop={shop}
+          page={page}
+          open={setPage}
+          newItem={newItem}
         />
         <View pointerEvents="none" style={styles.shade} />
       </View>
@@ -98,24 +124,32 @@ export function HomeScreen() {
           onAccessibilityEscape={close}
           style={[
             styles.mask,
-            { paddingTop: insets.top + 10 },
-            panel !== "modes" && [styles.center, { paddingBottom: insets.bottom + 16 }],
+            { paddingTop: insets.top + 4 },
+            panel === "profile" && [styles.center, { paddingBottom: insets.bottom + 16 }],
           ]}
         >
           <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={close} />
-          {panel === "modes" ? (
+          {panel === "room" ? (
+            <Rooms onClose={close} onPlay={() => setPanel("modes")} />
+          ) : panel === "modes" ? (
             <Animated.View entering={FadeInDown.duration(290)} style={styles.picker}>
               <ScrollView
                 alwaysBounceVertical={false}
-                contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 18 }]}
+                contentContainerStyle={[
+                  styles.content,
+                  opponentFor && { justifyContent: "center" },
+                  { paddingBottom: insets.bottom + 18 },
+                ]}
               >
                 {opponentFor === null ? (
-                  <>
-                    <Text accessibilityRole="header" style={styles.heading}>
-                      Pick your match
-                    </Text>
-                    <ModeDock selected={selected} onSelect={setSelected} onPlay={play} />
-                  </>
+                  <MatchPosters
+                    onPlay={play}
+                    onClose={close}
+                    onInvite={() => {
+                      close();
+                      router.push("/invite");
+                    }}
+                  />
                 ) : (
                   <OpponentChoice
                     mode={opponentFor}
@@ -132,7 +166,7 @@ export function HomeScreen() {
             </Animated.View>
           ) : (
             <PlayerCard
-              openRoom={panel === "room"}
+              onRooms={() => setPanel("room")}
               avatar={avatar}
               onAvatar={setAvatar}
               onClose={close}
@@ -158,16 +192,16 @@ const styles = StyleSheet.create({
   picker: {
     width: "100%",
     maxWidth: 520,
-    maxHeight: "100%",
-    backgroundColor: "#1f1219",
+    flex: 1,
+    backgroundColor: "#140e10",
+    backgroundImage: "radial-gradient(ellipse at 50% 34%,#402129,#140e10 72%)",
     borderTopWidth: 2,
     borderTopColor: "#eaba6c",
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
     overflow: "hidden",
   },
-  content: { paddingTop: 24, gap: 16 },
-  heading: { fontFamily: "LilitaOne", fontSize: 30, textAlign: "center", color: "#fff0d9" },
+  content: { flexGrow: 1, paddingTop: 12, gap: 14 },
   close: { minHeight: 44, justifyContent: "center", alignItems: "center" },
   label: { fontFamily: "FredokaSemiBold", fontSize: 17, color: "#faded0" },
 });
