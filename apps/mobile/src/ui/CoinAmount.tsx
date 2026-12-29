@@ -24,7 +24,7 @@ export function CoinAmount({ amount, size = "heading" }: CoinAmountProps) {
   );
 }
 
-function useCountUp(amount: number): number {
+export function useCountUp(amount: number): number {
   const reduceMotion = useReducedMotion();
   const [shown, setShown] = useState(amount);
   const latest = useRef(amount);
