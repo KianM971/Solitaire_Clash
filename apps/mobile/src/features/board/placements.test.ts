@@ -2,7 +2,7 @@ import { createDeal, createGame, toVisibleState } from "@solitaire-clash/shared"
 import { describe, expect, test } from "vitest";
 import { position, testSeed } from "../../test/positions";
 import { computeLayout } from "./layout";
-import { computePlacements } from "./placements";
+import { computePlacements, touchAt } from "./placements";
 
 const layout = computeLayout(390, 700);
 
@@ -58,13 +58,48 @@ describe("computePlacements", () => {
     ]);
   });
 
-  test("foundations show their top two cards, or all of them for the win", () => {
+  test("foundations show their top three cards, or all of them for the win", () => {
     const view = toVisibleState(position({ foundations: { hearts: 5 } }));
-    expect(computePlacements(view, layout).map((p) => p.key)).toEqual(["h4", "h5"]);
+    expect(computePlacements(view, layout).map((p) => p.key)).toEqual(["h3", "h4", "h5"]);
     expect(computePlacements(view, layout, { allFoundationCards: true })).toHaveLength(5);
     const top = computePlacements(view, layout).find((p) => p.key === "h5");
     expect(top?.source).toEqual({ pile: "foundation", suit: "hearts" });
     expect(top?.x).toBe(layout.foundationX.hearts);
+    expect(top?.home).toBe(true);
     expect(computePlacements(view, layout).find((p) => p.key === "h4")?.source).toBeNull();
+  });
+});
+
+describe("touchAt", () => {
+  const state = position({
+    stock: "2D",
+    waste: "3D 4D",
+    columns: ["1C|13S 12H", "5C 6C|9H"],
+    foundations: { clubs: 0, hearts: 2 },
+  });
+  const placements = computePlacements(toVisibleState(state), layout);
+  const middle = layout.cardWidth / 2;
+  const at = (x: number, y: number) => touchAt(placements, layout, x + middle, y + 2);
+  const placeOf = (key: string) => {
+    const placement = placements.find((p) => p.key === key);
+    if (placement === undefined) throw new Error(key);
+    return at(placement.x, placement.y);
+  };
+
+  test("finds the topmost card at a point", () => {
+    expect(placeOf("s13")).toEqual({ pile: "tableau", column: 0, index: 0 });
+    expect(placeOf("h12")).toEqual({ pile: "tableau", column: 0, index: 1 });
+    expect(placeOf("d4")).toEqual({ pile: "waste" });
+    expect(placeOf("h2")).toEqual({ pile: "foundation", suit: "hearts" });
+  });
+
+  test("finds the stock", () => {
+    expect(at(layout.stockX, layout.topRowY)).toBe("stock");
+  });
+
+  test("finds nothing on a face-down card, an empty pile or the table", () => {
+    expect(placeOf("down-1-0")).toBeNull();
+    expect(at(layout.foundationX.clubs, layout.topRowY)).toBeNull();
+    expect(at(0, layout.height - 10)).toBeNull();
   });
 });

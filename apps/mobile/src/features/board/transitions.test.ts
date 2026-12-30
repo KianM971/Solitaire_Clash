@@ -10,6 +10,7 @@ import {
 } from "@solitaire-clash/shared";
 import { describe, expect, test } from "vitest";
 import { card, position, testSeed } from "../../test/positions";
+import { COUNTDOWN_MS } from "../time-limit/clock";
 import { cardId } from "./cardFace";
 import { computeLayout } from "./layout";
 import { computePlacements } from "./placements";
@@ -17,8 +18,11 @@ import {
   celebrationOrder,
   computeEntrances,
   computeExits,
+  DEAL_FLIGHT_MS,
   DEAL_STEP_MS,
+  dealMs,
   dealOrder,
+  dealStep,
 } from "./transitions";
 
 const layout = computeLayout(390, 700);
@@ -49,6 +53,44 @@ describe("dealOrder", () => {
   });
 });
 
+describe("the deal", () => {
+  const deal = (seed: number, step?: number | null) => {
+    const view = toVisibleState(createGame(createDeal(testSeed(seed))));
+    const placements = computePlacements(view, layout);
+    return { placements, entrances: computeEntrances(null, view, placements, layout, {}, step) };
+  };
+
+  test("is quicker when the cards can be played at once, and only for untouched cards", () => {
+    const locked = dealStep(0, false) ?? Number.NaN;
+    const playable = dealStep(0, true) ?? Number.NaN;
+    expect(playable).toBeLessThan(locked);
+    expect(dealMs(playable)).toBeLessThanOrEqual(500);
+    expect(dealStep(1, false)).toBeNull();
+    expect(dealStep(1, true)).toBeNull();
+  });
+
+  test("is over long before the countdown", () => {
+    const { entrances } = deal(1);
+    const last = Math.max(...[...entrances.values()].map(({ delay }) => delay));
+    expect(last + DEAL_FLIGHT_MS).toBe(dealMs(DEAL_STEP_MS));
+    expect(dealMs(DEAL_STEP_MS)).toBeLessThan(COUNTDOWN_MS / 3);
+  });
+
+  test("leaves every card in its place without a step", () => {
+    expect(deal(1, null).entrances.size).toBe(0);
+  });
+
+  test("moves the cards the same way whatever they are", () => {
+    const byPlace = (seed: number) => {
+      const { placements, entrances } = deal(seed);
+      return placements
+        .filter((p) => p.tableau !== null)
+        .map((p) => [p.tableau, p.x, p.y, p.z, entrances.get(p.key)]);
+    };
+    expect(byPlace(3)).toEqual(byPlace(4));
+  });
+});
+
 describe("computeEntrances", () => {
   test("a new deal flies every tableau card in from the stock, face-up ones turning over", () => {
     const deal = createGame(createDeal(testSeed(2)));
@@ -60,6 +102,7 @@ describe("computeEntrances", () => {
       fromY: layout.topRowY,
       delay: 27 * DEAL_STEP_MS,
       flip: true,
+      dealt: true,
     });
     expect(result.get("down-6-0")?.flip).toBe(false);
   });
@@ -72,6 +115,7 @@ describe("computeEntrances", () => {
       fromY: layout.topRowY,
       delay: 0,
       flip: true,
+      dealt: false,
     });
   });
 
@@ -137,6 +181,7 @@ describe("pending cards", () => {
       fromY: layout.topRowY,
       delay: 0,
       flip: false,
+      dealt: false,
     });
   });
 

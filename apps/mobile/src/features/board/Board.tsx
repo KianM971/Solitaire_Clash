@@ -1,7 +1,13 @@
 import type { Move, PredictedState } from "@solitaire-clash/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type LayoutChangeEvent, Pressable, StyleSheet, View } from "react-native";
-import { useSharedValue } from "react-native-reanimated";
+import {
+  type GestureResponderEvent,
+  type LayoutChangeEvent,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
+import { useReducedMotion, useSharedValue } from "react-native-reanimated";
 import { giveFeedback } from "../../lib/feedback";
 import { NO_VIEW_KEYS, type ViewKeys } from "./cardFace";
 import { INVALID_FEEDBACK, PICKUP_FEEDBACK } from "./feedback";
@@ -9,9 +15,17 @@ import { type BoardLayout, cardRect, computeLayout, stockRect } from "./layout";
 import { type DropTarget, dropMoves, dropTargetsAt, stockTapMoves, tapMoves } from "./moveIntents";
 import { PileSlots } from "./PileSlots";
 import { type DragValues, PlayingCard } from "./PlayingCard";
-import { type CardSource, computePlacements, type Placement } from "./placements";
+import { type CardSource, computePlacements, type Placement, touchAt } from "./placements";
 import { TableBackground } from "./TableBackground";
-import { celebrationOrder, computeEntrances, computeExits, type Entrance } from "./transitions";
+import {
+  celebrationOrder,
+  computeEntrances,
+  computeExits,
+  DEAL_STEP_MS,
+  dealMs,
+  dealStep,
+  type Entrance,
+} from "./transitions";
 
 export interface BoardProps {
   /**
@@ -60,6 +74,8 @@ export function Board(props: BoardProps) {
 }
 
 const EXIT_MS = 380;
+/** A touch that moves further than this is not a tap. */
+const TAP_SLOP = 8;
 
 interface Transition {
   readonly state: PredictedState;
@@ -89,7 +105,8 @@ function BoardLayer({
     () => computePlacements(state, layout, { allFoundationCards: celebrate, viewKeys }),
     [state, layout, celebrate, viewKeys],
   );
-  const transition = useTransition(state, viewKeys, placements, layout);
+  const [step] = useState(() => dealStep(state.moveCount, !disabled));
+  const transition = useTransition(state, viewKeys, placements, layout, step);
 
   // Cards that leave (back to the stock, or face down again) stay a moment to animate out.
   const [settledExits, setSettledExits] = useState<readonly Placement[] | null>(null);
@@ -105,8 +122,8 @@ function BoardLayer({
     if (disabled) setReleaseToken((token) => token + 1);
   }, [disabled]);
 
-  const latest = useRef({ state, layout, onMove, disabled });
-  latest.current = { state, layout, onMove, disabled };
+  const latest = useRef({ state, layout, placements, onMove, disabled });
+  latest.current = { state, layout, placements, onMove, disabled };
 
   const handleTap = useCallback((source: CardSource) => {
     const { state, onMove, disabled } = latest.current;
@@ -139,6 +156,12 @@ function BoardLayer({
     if (move !== undefined) onMove(move, []);
   }, []);
 
+  const deal = useDeal(step, disabled, (x, y) => {
+    const touched = touchAt(latest.current.placements, latest.current.layout, x, y);
+    if (touched === "stock") handleStock();
+    else if (touched !== null) handleTap(touched);
+  });
+
   const stock = stockRect(layout);
   const cards = [
     ...placements.map((placement) => ({ placement, faceUp: placement.card !== null })),
@@ -160,6 +183,8 @@ function BoardLayer({
           width={layout.cardWidth}
           height={layout.cardHeight}
           entrance={transition.entrances.get(placement.key) ?? null}
+          hurry={deal.hurried}
+          home={placement.home}
           source={disabled ? null : placement.source}
           group={placement.group}
           releaseToken={releaseToken}
@@ -183,8 +208,51 @@ function BoardLayer({
           { left: stock.x, top: stock.y, width: stock.width, height: stock.height },
         ]}
       />
+      {deal.touches !== null && <View style={styles.dealTouches} {...deal.touches} />}
     </View>
   );
+}
+
+/**
+ * While the cards are dealt they are not yet where the player sees their places. If the board can
+ * already be played, a touch ends the deal at once and a tap counts for the place it is on.
+ */
+function useDeal(step: number | null, disabled: boolean, onTapAt: (x: number, y: number) => void) {
+  const reduced = useReducedMotion();
+  const [dealing, setDealing] = useState(step !== null && !reduced);
+  const [hurried, setHurried] = useState(false);
+  const touch = useRef<GestureResponderEvent["nativeEvent"] | null>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: there is one deal per mounted board.
+  useEffect(() => {
+    if (step === null || !dealing) return;
+    // A finger that is already down ends it itself.
+    const timer = setTimeout(() => touch.current === null && setDealing(false), dealMs(step));
+    return () => clearTimeout(timer);
+  }, []);
+
+  // The match started before the deal was over, for example because the screen opened late.
+  const startedMeanwhile = dealing && !disabled && step === DEAL_STEP_MS;
+  useEffect(() => {
+    if (startedMeanwhile) setHurried(true);
+  }, [startedMeanwhile]);
+
+  const touches = {
+    onStartShouldSetResponder: () => true,
+    onResponderGrant: ({ nativeEvent }: GestureResponderEvent) => {
+      touch.current = nativeEvent;
+      setHurried(true);
+    },
+    onResponderRelease: ({ nativeEvent }: GestureResponderEvent) => {
+      const start = touch.current;
+      setDealing(false);
+      if (start === null) return;
+      const moved = Math.hypot(nativeEvent.pageX - start.pageX, nativeEvent.pageY - start.pageY);
+      if (moved <= TAP_SLOP) onTapAt(start.locationX, start.locationY);
+    },
+    onResponderTerminate: () => setDealing(false),
+  };
+  return { hurried, touches: dealing && !disabled ? touches : null };
 }
 
 /**
@@ -196,6 +264,7 @@ function useTransition(
   viewKeys: ViewKeys,
   placements: readonly Placement[],
   layout: BoardLayout,
+  step: number | null,
 ): Transition {
   const ref = useRef<Transition | null>(null);
   const previous = ref.current;
@@ -203,7 +272,7 @@ function useTransition(
     ref.current = {
       state,
       placements,
-      entrances: computeEntrances(null, state, placements, layout, viewKeys),
+      entrances: computeEntrances(null, state, placements, layout, viewKeys, step),
       exits: [],
     };
   } else if (previous.state !== state) {
@@ -232,5 +301,10 @@ const styles = StyleSheet.create({
   stock: {
     position: "absolute",
     zIndex: 500,
+  },
+  /** Above every card, also one in flight. */
+  dealTouches: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 3900,
   },
 });
