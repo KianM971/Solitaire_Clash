@@ -42,11 +42,11 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 0, marginHorizontal: -space.side },
   row: { paddingHorizontal: space.side, gap: 8 },
   pill: {
-    minHeight: 42,
+    minHeight: 44,
     minWidth: 44,
     justifyContent: "center",
     paddingHorizontal: 18,
-    borderRadius: 21,
+    borderRadius: 22,
   },
   selected: { backgroundColor: colors.surfaceRaised },
   label: { ...type.body, color: colors.text },

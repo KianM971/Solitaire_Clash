@@ -47,7 +47,11 @@ export function TopBar({ avatar, onProfile, onMenu, onShop, top }: TopBarProps) 
         accessibilityRole="header"
         allowFontScaling={false}
       >
-        Soli<Text style={styles.gold}>Clash</Text>
+        Soli
+        {/* Does not take it over from the text around it. */}
+        <Text style={styles.gold} allowFontScaling={false}>
+          Clash
+        </Text>
       </Text>
       <Wallet onShop={onShop} coinsOnly />
     </View>

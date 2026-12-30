@@ -37,9 +37,13 @@ export function PlayerCard({ onRooms, avatar, onAvatar, onMenu, onClose }: Playe
 
         <View style={styles.member}>
           <Image source={avatar.source} style={styles.face} />
-          <View style={styles.details}>
-            <Text style={styles.caption}>Best of 3 rating</Text>
-            <Text style={styles.streak}>—</Text>
+          <View style={styles.details} accessible accessibilityLabel="Best of 3 rating: none yet">
+            <Text style={styles.caption} maxFontSizeMultiplier={1.4}>
+              Best of 3 rating
+            </Text>
+            <Text style={styles.streak} maxFontSizeMultiplier={1.4}>
+              —
+            </Text>
           </View>
         </View>
         <Row label="Change avatar" icon={avatar.source} onPress={onAvatar} />

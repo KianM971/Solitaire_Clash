@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 import Animated, { css, FadeInDown, useReducedMotion, ZoomIn } from "react-native-reanimated";
 import { PressableScale } from "../../ui/PressableScale";
-import { colors, type } from "../../ui/theme";
+import { colors, maxScale, type } from "../../ui/theme";
 import type { ClubPage } from "./pages";
 
 const categories = [
@@ -104,7 +104,7 @@ export function Shop({
             style={styles.clerk}
             resizeMode="contain"
           />
-          <Text style={styles.speech}>
+          <Text style={styles.speech} maxFontSizeMultiplier={maxScale.tight}>
             {page === "Designs"
               ? "Dress to win."
               : page === "coins"
@@ -120,12 +120,14 @@ export function Shop({
               <PressableScale
                 key={name}
                 onPress={() => setSelected(i)}
+                accessibilityLabel={`${name}. ${detail} ${price} coins, preview`}
+                accessibilityState={{ selected: selected === i }}
                 style={[styles.row, selected === i && styles.chosen]}
               >
                 <Image source={icon} style={{ width: 54, height: 54 }} />
                 <View style={{ flex: 1, gap: 6, marginLeft: 14 }}>
                   <Text style={styles.title}>{name}</Text>
-                  <Text style={styles.setName}>{detail}</Text>
+                  <Text style={styles.detail}>{detail}</Text>
                   <View style={styles.price}>
                     <Image
                       source={require("../../../assets/club/coins.png")}
@@ -141,8 +143,12 @@ export function Shop({
         ) : page === "Designs" ? (
           <>
             <View style={styles.section}>
-              <Text style={styles.subtitle}>Full sets</Text>
-              <Text style={styles.badge}>6 pieces each</Text>
+              <Text style={styles.subtitle} maxFontSizeMultiplier={maxScale.tight}>
+                Full sets
+              </Text>
+              <Text style={styles.badge} maxFontSizeMultiplier={maxScale.tight}>
+                6 pieces each
+              </Text>
             </View>
             <View style={styles.grid}>
               {sets.map(({ name, back, table }, index) => (
@@ -162,13 +168,20 @@ export function Shop({
                     style={[styles.back, selected === index && styles.zoom]}
                     resizeMode="contain"
                   />
-                  <Text style={styles.setName} numberOfLines={1} adjustsFontSizeToFit>
+                  <Text
+                    style={styles.setName}
+                    numberOfLines={2}
+                    adjustsFontSizeToFit
+                    maxFontSizeMultiplier={maxScale.tight}
+                  >
                     {name}
                   </Text>
                 </PressableScale>
               ))}
             </View>
-            <Text style={styles.subtitle}>Card backs</Text>
+            <Text style={styles.subtitle} maxFontSizeMultiplier={maxScale.tight}>
+              Card backs
+            </Text>
             <View style={styles.grid}>
               {backs.map(({ name, image }, index) => (
                 <PressableScale
@@ -179,7 +192,12 @@ export function Shop({
                   style={[styles.pack, selected === index + 2 && styles.chosen]}
                 >
                   <Image source={image} resizeMode="contain" style={styles.pile} />
-                  <Text style={styles.setName} adjustsFontSizeToFit numberOfLines={1}>
+                  <Text
+                    style={[styles.setName, styles.wide]}
+                    adjustsFontSizeToFit
+                    numberOfLines={2}
+                    maxFontSizeMultiplier={maxScale.bar}
+                  >
                     {name}
                   </Text>
                 </PressableScale>
@@ -209,9 +227,21 @@ export function Shop({
                   accessibilityState={{ selected: selected === index }}
                   style={[styles.pack, selected === index && styles.chosen]}
                 >
-                  <Text style={styles.amount}>{quantities[page][index]}</Text>
+                  <Text
+                    style={styles.amount}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    maxFontSizeMultiplier={maxScale.tight}
+                  >
+                    {quantities[page][index]}
+                  </Text>
                   <Image source={image} style={styles.pile} resizeMode="contain" />
-                  <Text style={styles.title}>
+                  <Text
+                    style={styles.title}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    maxFontSizeMultiplier={maxScale.tight}
+                  >
                     {selected === index || page === "gems"
                       ? "Preview"
                       : `${[10, 25, 60, 140][index]} gems`}
@@ -250,7 +280,9 @@ export function Shop({
         style={styles.counter}
         resizeMode="stretch"
       />
-      <Text style={styles.prompt}>What’ll{"\n"}it be?</Text>
+      <Text style={styles.prompt} maxFontSizeMultiplier={maxScale.tight}>
+        What’ll{"\n"}it be?
+      </Text>
       {categories.map(({ label, image, page: next, color }, i) => (
         <Animated.View
           entering={ZoomIn.delay(500 + i * 80).duration(280)}
@@ -268,6 +300,7 @@ export function Shop({
             <Image source={image} style={styles.icon} resizeMode="contain" />
             <Text
               style={[styles.caption, i > 1 && { color: "#231a22" }]}
+              maxFontSizeMultiplier={maxScale.tight}
               numberOfLines={1}
               adjustsFontSizeToFit
             >
@@ -361,9 +394,9 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   amount: { ...type.title, color: "#291c24" },
-  section: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  section: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   subtitle: { ...type.title, color: colors.text },
-  badge: { ...type.small, color: colors.warning },
+  badge: { ...type.small, color: colors.warning, flexShrink: 1 },
   set: {
     alignItems: "center",
     backgroundColor: "#f9e8d4",
@@ -375,6 +408,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   setName: { ...type.small, color: "#361f29", textAlign: "center" },
+  /** Up to the edge of the tile, because the names are long for a third of the row. */
+  wide: { marginHorizontal: -8 },
+  detail: { ...type.small, color: "#361f29" },
   table: { width: "100%", height: 116 },
   back: {
     position: "absolute",
@@ -395,7 +431,8 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: "#a87a3c",
   },
-  chosen: { backgroundColor: "#ffcf77" },
+  /** A ring as well, so it is not shown by color alone. */
+  chosen: { backgroundColor: "#ffcf77", boxShadow: "0 0 0 3px #b82c3b" },
   pile: { width: "100%", height: 90 },
   row: {
     flexDirection: "row",
@@ -410,7 +447,7 @@ const styles = StyleSheet.create({
   price: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "center",
+    alignSelf: "flex-start",
     gap: 6,
     backgroundColor: "#e8ba64",
     padding: 8,
