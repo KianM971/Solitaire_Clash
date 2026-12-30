@@ -49,7 +49,7 @@ plus an Arcade side with power-ups, coins and gems.
 - @shopify/react-native-skia (optional, custom card rendering)
 - Zustand (local state)
 - @colyseus/sdk 0.18 (realtime connection; the successor of colyseus.js)
-- @supabase/supabase-js (auth)
+- @supabase/supabase-js (auth), expo-secure-store (keeps the login safe), expo-apple-authentication
 - EAS Build + EAS Submit → TestFlight → App Store
 
 ### Game server
@@ -104,8 +104,8 @@ Before parallel work starts, both halves agree on and commit in `/packages/share
 1. Card, pile and game-state types (full state for server, **partial/visible** state for client).
 2. The move type and the validation API.
 3. Network message types between client and server, at minimum:
-   `joinQueue`, `matchFound`, `move`, `moveAccepted`, `moveRejected`, `undo`, `opponentProgress`, `clockSync`, `powerUpUsed`, `matchEnd`, `seriesUpdate`, `reconnect`.
-   Everything outside a match (balances, daily reward, shop, equipping) uses its own room, `account`.
+   `joinQueue`, `matchFound`, `move`, `moveAccepted`, `moveRejected`, `undo`, `opponentProgress`, `clockSync`, `powerUpUsed`, `matchEnd`, `seriesUpdate`, `rematch`, `rematchUpdate`, `reconnect`.
+   Everything outside a match (profile, balances, daily reward, shop, equipping) uses its own room, `account`.
 4. Economy event types (reward granted, purchase, entry fee, payout).
 
 After that, each half builds against the contract. Mock the other half (fake server for the client, scripted client for the server) instead of waiting.
@@ -130,7 +130,8 @@ After that, each half builds against the contract. Mock the other half (fake ser
 - Same deal for all players in a match; different deal per game in multi-game formats.
 
 ### Feel (Half A)
-- Style: the app around the game is **modern and dark**: black, quiet, one bright thing at a time. The art inside it (card backs, faces, tables) is **dark casino classic**.
+- Style: the whole app follows the **SoliClash design**. The approved prototype `SoliClash.html` (not in the repo) is the only reference. Artwork is in `apps/mobile/assets/club/`, colors and text styles in `apps/mobile/src/ui/theme.ts`. Do not add things that are not in the design without a decision.
+- A "More" row in the player profile opens the menu with Settings, Stats, How to play and the daily login reward.
 - Tap-to-move **and** drag, also for moving a card back from a foundation. If both cannot work there, dragging only.
 - Snap and cascade animations.
 - Auto-complete at the end is a **button**; it never starts by itself.
@@ -166,6 +167,12 @@ After that, each half builds against the contract. Mock the other half (fake ser
 - 10 seconds between games. Against a friend, each game has the 10-minute limit.
 - A drawn game gives nobody a win. There are never more than 3 games; after the third, more wins takes the series and equal wins is a draw.
 - Resigning gives up only the running game. Leaving the room, or not coming back within the grace period, loses the series.
+- Ranked Best of 3 needs the public queue. Until then the Best of 3 poster starts one against a friend, tagged "Friendly", with the text "First to two wins. Free undo."
+
+**Rematch:**
+- In every mode against another person **except the ranked ones**. One player asks and waits for the other to accept.
+- Accepted: same format, new deal, back to 0:0.
+- Declined, or no answer within 60 seconds after the result (placeholder): the player who asked goes back to Home.
 
 Ratings and leagues are **per mode** (see §8).
 
@@ -179,6 +186,7 @@ Ratings and leagues are **per mode** (see §8).
 - **Seasons (~6–8 weeks):** ranked reset and season-exclusive rewards by final rank. Season rewards can only be earned, never bought (e.g. a "Diamond Season 3" card back).
 - **Rating names:** Bronze (below 1200), Silver (1200), Gold (1400), Platinum (1600), Diamond (1800), Master (2000), Grandmaster (2200 and above). The name follows the current rating, up and down, and there is none during placement. Names and limits live only in `packages/shared/src/tiers.ts`.
 - **Titles** like chess (e.g. "Grandmaster" at a rating threshold), shown next to player names.
+- **Player names:** 3 to 20 characters, duplicates allowed (`parsePlayerName` in `packages/shared`). Guests start as "Player-1234". Every player can change the name **once**, guest or not, and signing in with Apple later does not give another change.
 - **Rank-up rewards:** reaching a higher rank grants coins or gems (amounts in the economy model).
 
 ---
@@ -210,6 +218,8 @@ Ratings and leagues are **per mode** (see §8).
 ### Cosmetics
 - Card faces, card backs and tables, bought with coins. They change only the look, never the game, so they are fine in every mode.
 - Every face-down card must look identical, whatever the card back.
+- For sale: the 5 card backs and 5 tables of the SoliClash design. The older ones (burgundy, felt and ivory backs; felt and burgundy tables) are no longer sold online or shown, but their ids stay valid.
+- "Full sets" are only a preview.
 
 ### Match rewards
 - The server pays coins and XP after a match, once per match. A Best of 3 pays once, at the end of the series.
@@ -217,6 +227,7 @@ Ratings and leagues are **per mode** (see §8).
 - No reward for the player who forfeits, and none for a loser with fewer than 10 moves. Moves that were undone do not count. In a Best of 3 all games count together, and resigning one game is not a forfeit of the series.
 - An aborted match pays nobody. Solo games never pay, because the phone decides their result.
 - Friend matches pay coins only on the development server. In production they pay XP only, because two friends could farm coins.
+- A rematch pays again, like any other friend match.
 
 ### Arcade coin tables
 - Tiers of tables with rising coin entry fees; the winner takes most of the pot (a house cut is the main coin sink).
@@ -258,7 +269,8 @@ Buying card faces, card backs and tables with coins was moved into v1 (§10).
 
 - **Short introduction before the first race:** under 60 seconds, played on a practice board. It can always be skipped in one tap.
 - **First match against a ghost within 30 seconds** for anyone who skips it: no sign-up, no tutorial wall. The player races a replay of a real game slightly below their level and probably wins. Ghosts are clearly labeled, never presented as live humans.
-- **Ask for an account after the first win.**
+- **Playing without an account is allowed, as a guest.** The guest gets a hidden account at once, so coins and items are kept.
+- **Ask for an account after the first win.** For now, Sign in with Apple is the only way to sign in. Adding it to a guest keeps everything. If that Apple ID already has an account, the app switches to it and warns first that the guest's progress is not carried over.
 - **Placement matches** (5 games) before full ranked.
 - **After the introduction, teach only what's unique:** the race, the opponent progress bar, the rating. Only the introduction may show the basic rules of solitaire.
 
@@ -297,6 +309,7 @@ The server verifies the Supabase JWT on room join.
 ### Hosting
 - Game server: Fly.io Frankfurt, single instance at launch (add Redis presence only when scaling to multiple processes).
 - Supabase EU region.
+- Before the launch the online server is only for us and invited friends. Prices and rewards are placeholders, and balances may be reset. Testers are told so.
 
 ### Dev workflow (one dev is on Windows, one on macOS — nothing may depend on a Mac)
 - Daily testing: Expo Go on a physical iPhone (`npx expo start`, scan QR).
@@ -344,14 +357,14 @@ The server verifies the Supabase JWT on room join.
 | Power-ups in Casual and friend matches | Not allowed; Arcade only | §7 |
 | Guest (anonymous) accounts in Ranked | Not allowed; an account is required | §8 |
 | Matchmaking rating range | Within 100 points, widening by 10 for every second of waiting | §8 |
-| Player names | 3 to 20 characters; duplicates allowed | §8 |
+| Player names | 3 to 20 characters; duplicates allowed; one change per player, guest or not | §8 |
 | Undo | Allowed in every mode for now, Ranked included; stays a setting per mode | §6 |
 | Undo penalty | 2 seconds on the player's own clock per undo, in Ranked modes only | §6 |
 | Visual style | App: modern and dark. Art inside it: dark casino classic | §6 |
 | Match rewards | A loss pays less than a win and never takes coins. Forfeits, losers under 10 moves and aborted matches get nothing | §10 |
 | Coins for friend matches | Development server only; XP only in production | §10 |
 | Daily login reward | 7-day cycle, claimed with a tap, a missed day restarts, days in UTC | §9 |
-| Cosmetics in v1 | Card faces, card backs and tables for coins; looks only | §10 |
+| Cosmetics in v1 | Card faces, card backs and tables for coins; looks only. The 5 backs and 5 tables of the design replace the older ones | §10 |
 | Time limit mode | 2 minutes, unrated, no power-ups, free undo; against a friend or alone | §7 |
 | Best of 3 with a friend | Unrated, 10 minutes per game, 10 seconds between games | §7 |
 | Draws in Best of 3 | Count for nobody; never more than 3 games; equal wins is a draw | §7 |
@@ -360,6 +373,15 @@ The server verifies the Supabase JWT on room join.
 | Moving a card back from a foundation | By tap and by drag; if both are not possible, by drag | §6 |
 | Auto-complete | A button, never by itself | §6 |
 | Live opponent view | Foundation total and face-down cards per column only, about once a second | §6 |
+| SoliClash design | The whole app follows it. This replaces the outcome of "Visual style" above | §6 |
+| Rematch | In every mode against another person except ranked ones; the other player must accept; 60 seconds (placeholder) | §7 |
+| Rewards for a rematch | Like any other friend match | §10 |
+| Playing without an account | Yes, as a guest with a hidden account; adding Apple keeps everything | §13 |
+| Ways to sign in | Sign in with Apple only, for now | §13 |
+| Online server before the launch | For us and invited friends; placeholder values; balances may be reset | §15 |
+| "Best of 3" poster without ranked matches | Starts Best of 3 against a friend, tagged "Friendly" | §7 |
+| New packages | App: `@supabase/supabase-js`, `expo-secure-store`, `expo-apple-authentication`. Server: our own `@solitaire-clash/db` | §3 |
+| Settings, Stats, How to play and daily login reward | Reached by a "More" row in the player profile | §6 |
 
 ---
 
