@@ -1,17 +1,23 @@
-# Fly.io settings for the game server. Deploy from the top folder of the repo:
-#   fly deploy . --config apps/server/fly.toml --ha=false
-# Matches live in the memory of one process, so there must be exactly one machine. "--ha=false"
-# stops Fly from adding a second one. A deploy restarts the server and interrupts running matches.
-app = "solitaire-clash-server" # Placeholder: no Fly app has been created yet.
+# Fly.io settings for the game server. docs/GO_ONLINE.md explains the first deploy. The app's name is
+# not here, because everyone who sets this up needs their own. From the top folder of the repo:
+#   fly deploy . --config apps/server/fly.toml --app <name> --ha=false
+#
+# Matches live in the memory of one process, so there must be exactly one machine. "--ha=false" stops
+# Fly from adding a second one. A deploy restarts the server and interrupts running matches.
 primary_region = "fra"
 kill_signal = "SIGTERM"
+# The server needs up to 25 seconds to save the running matches, see src/main.ts.
 kill_timeout = "30s"
 
 [build]
 dockerfile = "Dockerfile"
 
 [deploy]
-strategy = "immediate"
+# Runs in the new version while the old one still plays. If it fails, the deploy stops there.
+release_command = "node src/release.ts"
+# Replaces the one machine and then waits until it is healthy, so a deploy that broke the server
+# fails visibly. "canary" and "bluegreen" would run two servers at once.
+strategy = "rolling"
 
 [env]
 PORT = "2567"
