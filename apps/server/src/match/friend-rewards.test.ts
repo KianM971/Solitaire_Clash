@@ -29,7 +29,7 @@ const ROOMS = {
   shortGrace: { reconnectGraceMs: 200 },
   longBreak: { seriesBreakMs: 1_000 },
   timed: { timeLimitMs: 500 },
-  impatient: { reconnectGraceMs: 100, rematchWindowMs: 100, rewardWaitMs: 100 },
+  impatient: { reconnectGraceMs: 100, rematchWindowMs: 100, saveWaitMs: 100 },
 };
 
 /** Every reward that a room asked for, also if it was refused. */
