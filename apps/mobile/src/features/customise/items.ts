@@ -10,12 +10,22 @@ import type { ItemState } from "../../ui/ItemFrame.tsx";
 
 export const ITEM_NAMES: Readonly<Record<string, string>> = {
   "back.brass": "Royal Flush",
+  "back.candy": "Candy Kingdom",
+  "back.midnight": "Midnight Casino",
+  "back.sakura": "Sakura Palace",
+  "back.winter": "Winter Royals",
+  "back.pirate": "Pirate’s Fortune",
   "back.burgundy": "Burgundy",
   "back.felt": "Felt",
   "back.ivory": "Ivory",
   "face.modern": "Modern",
   "face.ivory": "Ivory",
   "table.black": "Club Room",
+  "table.velvet": "Royal Velvet",
+  "table.throne": "Throne Room",
+  "table.midnight": "Midnight Gold",
+  "table.lounge": "Lucky Lounge",
+  "table.harbour": "Harbour Den",
   "table.felt": "Felt",
   "table.burgundy": "Burgundy",
 };
