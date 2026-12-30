@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { databaseOptions } from "./client.ts";
+import { migrationsFolder } from "./migrator.ts";
 import {
   deals,
   inventory,
@@ -19,18 +20,7 @@ import {
 type LedgerRow = typeof ledger.$inferInsert;
 
 /** The parts of a Supabase project that the migrations and the security tests rely on. */
-const SUPABASE_SETUP = `
-  create role anon;
-  create role authenticated;
-  create role supabase_auth_admin;
-  create schema auth authorization supabase_auth_admin;
-  create table auth.users (id uuid primary key);
-  alter table auth.users owner to supabase_auth_admin;
-  grant usage on schema public to anon, authenticated;
-  alter default privileges in schema public grant all on tables to anon, authenticated;
-`;
-
-export const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
+export const SUPABASE_SETUP = readFileSync(new URL("./test-supabase.sql", import.meta.url), "utf8");
 
 /** A real Postgres running in this process, before any migration. */
 export async function createEmptyDatabase() {

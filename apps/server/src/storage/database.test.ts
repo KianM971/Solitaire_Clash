@@ -174,7 +174,9 @@ test("connections that went silent are given up, and new ones are opened", async
   });
   await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
   const { port } = silent.address() as AddressInfo;
-  const db = createDatabase(`postgres://someone:secret@127.0.0.1:${port}/clash?sslmode=disable`);
+  const db = createDatabase({
+    connectionString: `postgres://someone:secret@127.0.0.1:${port}/clash?sslmode=disable`,
+  });
   try {
     for (const round of [1, 2]) {
       const attempts = Array.from({ length: 10 }, (_, index) =>
@@ -228,7 +230,7 @@ describe("errors never show the values of a query", () => {
 
   test("nor the address of a database that cannot be reached", async () => {
     // Nothing listens on port 1.
-    const db = createDatabase("postgres://someone:secret@127.0.0.1:1/clash");
+    const db = createDatabase({ connectionString: "postgres://someone:secret@127.0.0.1:1/clash" });
     for (const error of [
       await errorOf(safely(() => insertWrong(db))),
       await errorOf(inTransaction(db, async (tx) => void (await insertWrong(tx)))),
