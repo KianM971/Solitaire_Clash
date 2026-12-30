@@ -1,5 +1,7 @@
+import { isCleared } from "@solitaire-clash/shared";
 import { StyleSheet, Text, View } from "react-native";
 import { colors, maxScale } from "../../ui/theme.ts";
+import { CountdownClock, clockStyles } from "../time-limit/CountdownClock.tsx";
 import { formatClock } from "./format.ts";
 import { shownPenaltyMs } from "./optimistic.ts";
 import { type MatchSession, useMatchState, useOwnNow, useServerNow } from "./useMatch.ts";
@@ -11,8 +13,14 @@ import { type MatchSession, useMatchState, useOwnNow, useServerNow } from "./use
 export function MatchClock({ session }: { session: MatchSession }) {
   const info = useMatchState(session, (state) => state.info);
   const phase = useMatchState(session, (state) => state.phase);
+  /** This player's game is over, but the opponent may still be playing. */
+  const done = useMatchState(
+    session,
+    ({ finished, game }) => finished || (game !== null && isCleared(game.history.state)),
+  );
   const now = useServerNow(session);
-  const ownNow = useOwnNow(session);
+  // Often enough for the last seconds to pulse on time.
+  const ownNow = useOwnNow(session, 100);
   const penaltyMs = useMatchState(session, ({ game }) =>
     game === null || info === null ? 0 : shownPenaltyMs(game, info.rules.undoPenaltyMs),
   );
@@ -20,11 +28,11 @@ export function MatchClock({ session }: { session: MatchSession }) {
 
   if (now < info.startsAt && phase === "playing") {
     return (
-      <View style={styles.box}>
-        <Text style={styles.label} maxFontSizeMultiplier={maxScale.tight}>
+      <View style={clockStyles.box}>
+        <Text style={clockStyles.label} maxFontSizeMultiplier={maxScale.tight}>
           Starts in
         </Text>
-        <Text style={styles.time} maxFontSizeMultiplier={maxScale.tight}>
+        <Text style={clockStyles.time} maxFontSizeMultiplier={maxScale.tight}>
           {Math.ceil((info.startsAt - now) / 1000)}
         </Text>
       </View>
@@ -34,31 +42,21 @@ export function MatchClock({ session }: { session: MatchSession }) {
   const ended = phase === "ended";
   if (info.endsAt === null) {
     return (
-      <View style={styles.box}>
-        <Text style={styles.label} maxFontSizeMultiplier={maxScale.tight}>
+      <View style={clockStyles.box}>
+        <Text style={clockStyles.label} maxFontSizeMultiplier={maxScale.tight}>
           Time
         </Text>
-        <Text style={styles.time} maxFontSizeMultiplier={maxScale.tight}>
+        <Text style={clockStyles.time} maxFontSizeMultiplier={maxScale.tight}>
           {ended ? "–" : formatClock(ownNow - info.startsAt, false)}
         </Text>
         <Penalty ms={penaltyMs} />
       </View>
     );
   }
-  const left = info.endsAt - ownNow;
   return (
-    <View style={styles.box}>
-      <Text style={styles.label} maxFontSizeMultiplier={maxScale.tight}>
-        Time left
-      </Text>
-      <Text
-        style={[styles.time, left < 30_000 && !ended && styles.urgent]}
-        maxFontSizeMultiplier={maxScale.tight}
-      >
-        {formatClock(ended ? 0 : left, true)}
-      </Text>
+    <CountdownClock leftMs={ended ? 0 : info.endsAt - ownNow} running={!ended && !done}>
       <Penalty ms={penaltyMs} />
-    </View>
+    </CountdownClock>
   );
 }
 
@@ -78,9 +76,5 @@ function Penalty({ ms }: { ms: number }) {
 }
 
 const styles = StyleSheet.create({
-  box: { alignItems: "center", minWidth: 72 },
-  label: { fontSize: 11, color: colors.textDim, textTransform: "uppercase" },
-  time: { fontSize: 22, fontWeight: "500", color: colors.text, fontVariant: ["tabular-nums"] },
   penalty: { fontSize: 11, fontWeight: "500", color: colors.warning },
-  urgent: { color: colors.negative },
 });

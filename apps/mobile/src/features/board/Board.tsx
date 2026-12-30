@@ -36,6 +36,7 @@ export interface BoardProps {
   readonly disabled?: boolean;
   /** Plays the win cascade. */
   readonly celebrate?: boolean;
+  readonly continuousTable?: boolean;
 }
 
 /**
@@ -52,7 +53,7 @@ export function Board(props: BoardProps) {
 
   return (
     <View style={styles.board} onLayout={onLayout}>
-      <TableBackground />
+      {!props.continuousTable && <TableBackground />}
       {layout !== null && <BoardLayer key={props.dealKey} layout={layout} {...props} />}
     </View>
   );

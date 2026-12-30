@@ -1,114 +1,169 @@
-import { useRouter } from "expo-router";
-import { useState } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useIsFocused, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
+import {
+  BackHandler,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useSoloStats } from "../../lib/settingsStorage";
-import { RoundButton } from "../../ui/RoundButton";
-import { colors, MAX_CONTENT_WIDTH, maxScale, space, type } from "../../ui/theme";
-import { ModeDock } from "./ModeDock";
-import { FIRST_SELECTED, type Mode } from "./modes";
-import { OpponentChoice } from "./OpponentChoice";
+import { ClubPages } from "../club/ClubPages";
+import { MatchPosters } from "../club/MatchPosters";
+import { type ClubPage, previousPage } from "../club/pages";
+import { Rooms } from "../club/Rooms";
+import { type Portrait, portraits } from "./club";
+import { HomeControls } from "./HomeControls";
 
-/** The start of the app. The ways to play are at the bottom, within thumb reach. */
+import { PlayerCard } from "./PlayerCard";
+import { stageLayout } from "./stage";
+import { Theatre } from "./Theatre";
+import { TopBar } from "./TopBar";
+
+type Panel = "profile" | "room" | "modes";
+
 export function HomeScreen() {
-  // Navigates with router.push rather than <Link asChild>: Link's asChild drops a Pressable's
-  // function style, which once left the button white on white.
   const router = useRouter();
+  const focused = useIsFocused();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
-  const { streak } = useSoloStats();
-  const [selected, setSelected] = useState(FIRST_SELECTED);
-  const [opponentFor, setOpponentFor] = useState<Mode | null>(null);
-
-  const play = (mode: Mode) => {
-    if (mode.format === null) router.push("/play");
-    else setOpponentFor(mode);
+  const { width, height } = useWindowDimensions();
+  const layout = stageLayout(width, height, insets.top, insets.bottom);
+  const [page, setPage] = useState<ClubPage>("Play");
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [vaultStart, setVaultStart] = useState<string | null>(null);
+  const open = (target: ClubPage) => {
+    setVaultStart(null);
+    setPage(target);
   };
-  /** The screen after this one needs to know what was chosen here, so nobody is asked twice. */
-  const race = (pathname: "/invite" | "/match", { format }: Mode) => {
-    setOpponentFor(null);
-    router.push({ pathname, params: { format } });
-  };
+  // A local portrait only. This never equips an item or changes the player's identity.
+  const [avatar, setAvatar] = useState<Portrait>(portraits[0]);
 
+  useEffect(() => {
+    if (!focused || (!panel && page === "Play")) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (panel) setPanel(null);
+      else setPage(previousPage(page));
+      return true;
+    });
+    return () => subscription.remove();
+  }, [panel, page, focused]);
+
+  const close = () => setPanel(null);
+  const visit = (path: "/match" | "/invite" | "/time-limit" | "/play" | "/menu") => {
+    close();
+    router.push(path);
+  };
   return (
-    // Scrolls only if it does not fit, for example with very large text.
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingTop: insets.top + 8 }]}
-      alwaysBounceVertical={false}
-    >
-      <View style={styles.bar}>
-        {/* Equal sides, so what goes in the middle is centered: coins, and here the daily streak. */}
-        <View style={styles.side} />
-        <View style={styles.middle} />
-        <RoundButton label="Menu" onPress={() => router.push("/menu")}>
-          <View style={styles.menu}>
-            <View style={styles.menuLine} />
-            <View style={styles.menuLine} />
-            <View style={styles.menuLine} />
-          </View>
-        </RoundButton>
-      </View>
-      <View style={styles.hero}>
-        <Text
-          style={[styles.headline, streak === 0 && styles.sentence]}
-          maxFontSizeMultiplier={maxScale.large}
-          accessibilityRole="header"
-        >
-          {streak > 0 ? `${streak} win streak` : "Same deal. First to clear it wins."}
-        </Text>
-      </View>
-      <View style={[styles.dock, { minHeight: height * 0.4, paddingBottom: insets.bottom + 16 }]}>
-        {opponentFor === null ? (
-          <ModeDock selected={selected} onSelect={setSelected} onPlay={play} />
+    <View style={styles.screen}>
+      <View
+        style={[styles.stage, { width: layout.width }]}
+        accessibilityElementsHidden={panel !== null}
+        importantForAccessibility={panel ? "no-hide-descendants" : "auto"}
+      >
+        {page === "Play" ? (
+          <>
+            <Theatre layout={layout} covered={panel !== null} />
+            <TopBar
+              top={layout.header}
+              avatar={avatar}
+              onProfile={() => setPanel("profile")}
+              onMenu={() => visit("/menu")}
+              onShop={setPage}
+            />
+          </>
         ) : (
-          <OpponentChoice
-            title={opponentFor.name}
-            onFriend={() => race("/invite", opponentFor)}
-            onFindMatch={() => race("/match", opponentFor)}
-            onBack={() => setOpponentFor(null)}
+          <ClubPages
+            vaultStart={vaultStart}
+            preview={(name) => {
+              setVaultStart(name);
+              setPage("Vault");
+            }}
+            page={page}
+            open={open}
+            avatar={avatar}
+            onAvatar={setAvatar}
+            layout={layout}
           />
         )}
+        <HomeControls
+          layout={layout}
+          onPlay={() => setPanel("modes")}
+          onRoom={() => setPanel("room")}
+          page={page}
+          open={open}
+        />
+        <View pointerEvents="none" style={styles.shade} />
       </View>
-    </ScrollView>
+      {panel && (
+        <Animated.View
+          entering={FadeIn.duration(210)}
+          accessibilityViewIsModal
+          onAccessibilityEscape={close}
+          style={[
+            styles.mask,
+            { paddingTop: insets.top + 4 },
+            panel === "profile" && [styles.center, { paddingBottom: insets.bottom + 16 }],
+          ]}
+        >
+          <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={close} />
+          {panel === "room" ? (
+            <Rooms onClose={close} onPlay={() => setPanel("modes")} />
+          ) : panel === "modes" ? (
+            <Animated.View entering={FadeInDown.duration(290)} style={styles.picker}>
+              <ScrollView
+                alwaysBounceVertical={false}
+                contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 18 }]}
+              >
+                <MatchPosters
+                  onClose={close}
+                  onRace={() => visit("/match")}
+                  onSpeed={() => visit("/time-limit")}
+                  onInvite={() => {
+                    close();
+                    setPage("Social");
+                  }}
+                />
+              </ScrollView>
+            </Animated.View>
+          ) : (
+            <PlayerCard
+              onRooms={() => setPanel("room")}
+              avatar={avatar}
+              onAvatar={() => {
+                close();
+                setVaultStart("avatar");
+                setPage("Vault");
+              }}
+              onClose={close}
+            />
+          )}
+        </Animated.View>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { flexGrow: 1 },
-  bar: {
-    flexDirection: "row",
+  screen: { flex: 1, backgroundColor: "#100a0d", alignItems: "center" },
+  stage: { flex: 1, backgroundColor: "#7e1822", overflow: "hidden", isolation: "isolate" },
+  shade: { ...StyleSheet.absoluteFill, boxShadow: "inset 0 0 58px #1c030f2b" },
+  mask: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: "flex-end",
     alignItems: "center",
-    width: "100%",
-    maxWidth: MAX_CONTENT_WIDTH,
-    alignSelf: "center",
-    paddingHorizontal: space.side,
+    backgroundColor: "#130b0fd4",
   },
-  side: { width: 44 },
-  middle: { flex: 1, alignItems: "center" },
-  menu: { gap: 4 },
-  menuLine: { width: 16, height: 2, borderRadius: 1, backgroundColor: colors.text },
-  hero: {
-    flexGrow: 1,
-    justifyContent: "center",
+  center: { justifyContent: "center", paddingHorizontal: 20 },
+  picker: {
     width: "100%",
-    maxWidth: MAX_CONTENT_WIDTH,
-    alignSelf: "center",
-    paddingHorizontal: space.side,
-    paddingVertical: 24,
-  },
-  headline: { ...type.display, color: colors.text, textAlign: "center" },
-  /** A little smaller than the style, because it is a whole sentence. */
-  sentence: { fontSize: 40, lineHeight: 48 },
-  dock: {
-    justifyContent: "center",
-    paddingTop: 28,
-    borderTopLeftRadius: 84,
-    borderTopRightRadius: 84,
-    borderCurve: "continuous",
-    backgroundColor: colors.surface,
-    // The chips at the sides leave the screen on small phones.
+    maxWidth: 520,
+    flex: 1,
+    backgroundColor: "#140e10",
+    backgroundImage: "radial-gradient(ellipse at 50% 34%,#2a1c1f,#140e10 72%)",
+
     overflow: "hidden",
   },
+  content: { flexGrow: 1, paddingTop: 12, gap: 14 },
 });

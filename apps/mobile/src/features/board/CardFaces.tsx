@@ -4,13 +4,15 @@ import { Image, StyleSheet, Text, View } from "react-native";
 import { useEquipped } from "../../lib/cosmeticsStorage";
 import { rankLabel, suitSymbol } from "./cardFace";
 import { cardRadius } from "./layout";
-import { backLook, faceLook } from "./looks";
+import { backLook, faceLook, lockedBack, lockedFace } from "./looks";
 
 interface FaceProps {
   readonly width: number;
   readonly height: number;
   /** Shows this cosmetic instead of the equipped one, for previews. */
   readonly itemId?: string;
+  /** In grey, for a preview of something the player does not have. Never on the board. */
+  readonly locked?: boolean;
 }
 
 /** The face of a card, drawn with plain views and text. */
@@ -18,11 +20,13 @@ export const CardFront = memo(function CardFront({
   card,
   width,
   itemId,
+  locked = false,
 }: FaceProps & { card: Card }) {
   const equipped = useEquipped("cardFace");
-  const look = faceLook(itemId ?? equipped);
+  const itsLook = faceLook(itemId ?? equipped);
+  const look = locked ? lockedFace(itsLook) : itsLook;
   const color = isRed(card.suit) ? look.red : look.black;
-  const corner = Math.round(width * 0.34);
+  const corner = Math.round(width * (card.rank === 10 ? 0.34 : 0.41));
   return (
     <View
       style={[
@@ -40,7 +44,7 @@ export const CardFront = memo(function CardFront({
         </Text>
         <Text
           allowFontScaling={false}
-          style={[styles.suit, { color, fontSize: corner * 0.78, marginLeft: width * 0.02 }]}
+          style={[styles.suit, { color, fontSize: width * 0.26, marginLeft: width * 0.02 }]}
         >
           {suitSymbol(card.suit)}
         </Text>
@@ -62,14 +66,20 @@ export const CardFront = memo(function CardFront({
  * The back of a card. Every face-down card looks the same, so it gives nothing away: it must never
  * depend on the card, its place or the time.
  */
-export const CardBack = memo(function CardBack({ width, height, itemId }: FaceProps) {
+export const CardBack = memo(function CardBack({
+  width,
+  height,
+  itemId,
+  locked = false,
+}: FaceProps) {
   const equipped = useEquipped("cardBack");
-  const look = backLook(itemId ?? equipped);
+  const itsLook = backLook(itemId ?? equipped);
+  const look = locked ? lockedBack(itsLook) : itsLook;
   return (
     <View
       style={[
         StyleSheet.absoluteFill,
-        { borderRadius: cardRadius(width), backgroundColor: look.fill },
+        { borderRadius: cardRadius(width), overflow: "hidden", backgroundColor: look.fill },
       ]}
     >
       <Image source={look.image} resizeMode="stretch" fadeDuration={0} style={{ width, height }} />
@@ -79,6 +89,7 @@ export const CardBack = memo(function CardBack({ width, height, itemId }: FacePr
 
 const styles = StyleSheet.create({
   front: {
+    boxShadow: "0 2px 3px #0004",
     borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
@@ -88,7 +99,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   rank: {
-    fontWeight: "700",
+    fontFamily: "FredokaBold",
     letterSpacing: -1,
   },
   suit: {

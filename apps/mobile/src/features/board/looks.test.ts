@@ -26,6 +26,13 @@ describe("looks", () => {
   });
 });
 
+test("every back that is for sale has a grey picture of its own", () => {
+  const forSale = COSMETICS.filter((item) => item.slot === "cardBack" && !item.isDefault);
+  const pictures = forSale.map(({ itemId }) => BACK_LOOKS[itemId]?.lockedImage);
+  expect(pictures).not.toContain(undefined);
+  expect(new Set(pictures).size).toBe(forSale.length);
+});
+
 describe("contrast", () => {
   test.each(Object.entries(FACE_LOOKS))("ranks and suits are readable on %s", (_, look) => {
     expect(contrast(look.red, look.paper)).toBeGreaterThanOrEqual(4.5);

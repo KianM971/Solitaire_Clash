@@ -22,8 +22,10 @@ import {
   isCleared,
   isMove,
   KING,
+  MATCH_FORMATS,
   MATCH_RULES,
   type MatchEndMessage,
+  type MatchFormat,
   type MatchMode,
   type MatchSnapshot,
   type OpponentProgress,
@@ -43,10 +45,15 @@ import { type BotMemory, chooseBotMove } from "./bot.ts";
 
 export interface FakeServerOptions {
   readonly mode: MatchMode;
+  /** One game only: the fake server cannot play a series yet. */
+  readonly format: Exclude<MatchFormat, "bestOf3">;
   /** Random when not given. The fake server never sends it to the client. */
   readonly seed?: Seed;
   readonly transform?: DealTransform;
-  /** Null for a match without a time limit. Real time controls are not decided yet (§16). */
+  /**
+   * For formats without a limit of their own. Null for a match without a time limit. Real time
+   * controls are not decided yet (§16).
+   */
   readonly timeLimitMs: number | null;
   /** Time between `joinQueue` and `matchFound`. */
   readonly matchmakingDelayMs: number;
@@ -72,6 +79,7 @@ export interface FakeServerOptions {
 
 export const DEFAULT_FAKE_SERVER_OPTIONS: FakeServerOptions = {
   mode: "ranked",
+  format: "single",
   timeLimitMs: 5 * 60_000,
   matchmakingDelayMs: 800,
   startDelayMs: 3000,
@@ -325,8 +333,8 @@ export class FakeMatchServer {
     const rated = this.options.mode === "ranked" || this.options.mode === "bestOf3";
     const rating = rated ? this.options.fakeRating : null;
     this.startsAt = this.now() + this.options.startDelayMs;
-    this.endsAt =
-      this.options.timeLimitMs === null ? null : this.startsAt + this.options.timeLimitMs;
+    const timeLimitMs = MATCH_FORMATS[this.options.format].timeLimitMs ?? this.options.timeLimitMs;
+    this.endsAt = timeLimitMs === null ? null : this.startsAt + timeLimitMs;
 
     const record = (info: PlayerInfo): PlayerRecord => ({
       info,
@@ -582,7 +590,7 @@ export class FakeMatchServer {
     return {
       matchId: this.matchId,
       mode: this.options.mode,
-      format: "single",
+      format: this.options.format,
       series: null,
       you: human.info,
       opponents: [bot.info],

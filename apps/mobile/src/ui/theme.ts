@@ -1,37 +1,33 @@
-/**
- * The app's one palette and type scale: black, quiet, one bright thing at a time. Every screen takes
- * its colors from here. In a match you are always `accent` and the opponent is always `opponent`, so
- * a glance at a color says whose progress it is. Nothing else uses those two.
- */
+/** Club Edition palette. Gold circles mark the player and blue squares mark the opponent. */
 export const colors = {
   /** Every full screen. */
-  background: "#000000",
+  background: "#140E10",
   /** Quiet areas on the background: round buttons, the opponent panel, a toolbar. */
-  surface: "#141414",
-  surfaceRaised: "#333237",
-  sheet: "#242328",
-  tileTop: "#353439",
-  tileBottom: "#313035",
-  line: "rgba(255,255,255,0.08)",
+  surface: "#2A191E",
+  surfaceRaised: "#56313A",
+  sheet: "#21151B",
+  tileTop: "#482531",
+  tileBottom: "#301B24",
+  line: "#865938",
   /** Behind a panel that covers the screen. */
   scrim: "rgba(0,0,0,0.72)",
 
-  text: "#FBFBFB",
-  textDim: "#9BA1A6",
+  text: "#FFF0D9",
+  textDim: "#E8CDB5",
   /** Text and icons on `primary`, `opponent`, `warning` and the other bright fills. */
-  onBright: "#101114",
+  onBright: "#21161B",
 
   /** The one main button on a screen. */
-  primary: "#F7F7F9",
+  primary: "#F9E8D4",
   /** You, in matches only. */
-  accent: "#8FA2FF",
+  accent: "#E8BA64",
   /** The opponent, in matches only. */
-  opponent: "#FF9F70",
+  opponent: "#6BC2DA",
   /** Selected, claimable, won. */
-  positive: "#57EEA7",
+  positive: "#88E7BC",
   negative: "#FF7A70",
   /** Coins, today's reward, and notices. */
-  warning: "#F5BA60",
+  warning: "#FFCF77",
   badge: "#F84C42",
 
   ownedLine: "#3C6756",
@@ -41,32 +37,32 @@ export const colors = {
 
   slot: "rgba(255,255,255,0.18)",
   slotText: "rgba(255,255,255,0.32)",
-  cardFace: "#F6F7FA",
+  cardFace: "#F9E8D4",
   cardEdge: "rgba(9,12,18,0.45)",
   cardBack: "#3B4A86",
   cardBackInner: "#2C3868",
   cardBackLine: "rgba(143,162,255,0.55)",
-  suitRed: "#D42F4C",
-  suitBlack: "#1A2130",
+  suitRed: "#B82C3B",
+  suitBlack: "#140E10",
 } as const;
 
 /** The round mode buttons. Their names stand below them, because white on them is too weak for text. */
 export const modeColors = {
-  oneVsOne: "#C46F2B",
-  bestOf3: "#D44386",
-  timeLimit: "#2F8F65",
-  solo: "#5A5FF9",
+  oneVsOne: "#AB283D",
+  bestOf3: "#8E2235",
+  timeLimit: "#1D5459",
+  solo: "#986326",
 } as const;
 
 export const radius = { small: 8, medium: 14, large: 26, sheet: 44 } as const;
 
 /** Hierarchy comes from size, not from heavy weights. */
 export const type = {
-  display: { fontSize: 48, fontWeight: "400", letterSpacing: -1 },
-  title: { fontSize: 24, fontWeight: "400" },
-  heading: { fontSize: 17, fontWeight: "500" },
-  body: { fontSize: 15, fontWeight: "400" },
-  small: { fontSize: 13, fontWeight: "500" },
+  display: { fontSize: 46, fontFamily: "FredokaBold" },
+  title: { fontSize: 29, fontFamily: "FredokaBold" },
+  heading: { fontSize: 18, fontFamily: "FredokaSemiBold" },
+  body: { fontSize: 16, fontFamily: "FredokaMedium" },
+  small: { fontSize: 14, fontFamily: "FredokaMedium" },
 } as const;
 
 /**

@@ -38,7 +38,6 @@ export const MODE_PAGES: readonly ModePage[] = [
     name: "2-minute",
     color: modeColors.timeLimit,
     mark: "2:00",
-    comingSoon: true,
     lines: [
       "Two minutes, against a friend or alone.",
       "Few players clear a deal that fast, so the most cards on the foundations usually wins.",

@@ -10,6 +10,10 @@ export interface Mode {
   readonly detail: string;
   /** Against someone else. Null for a game alone. */
   readonly format: MatchFormat | null;
+  /** The screen for playing it alone, if there is one next to playing someone else. */
+  readonly alone?: "/time-limit";
+  /** Whether a public queue for it exists. Without one it is only for friends. */
+  readonly queue?: true;
   /** False shows "Coming soon": the mode can be selected and read about, but not played. */
   readonly ready: boolean;
 }
@@ -28,6 +32,7 @@ export const MODES: readonly Mode[] = [
     name: "1v1",
     detail: "Race someone on the same deal",
     format: "single",
+    queue: true,
     ready: true,
   },
   {
@@ -35,7 +40,8 @@ export const MODES: readonly Mode[] = [
     name: "2-minute",
     detail: "Get the most cards home in time",
     format: "timeLimit",
-    ready: false,
+    alone: "/time-limit",
+    ready: true,
   },
   {
     id: "solo",

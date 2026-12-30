@@ -1,7 +1,9 @@
 import {
+  type BalanceChange,
   DECK_SIZE,
   type FinalStanding,
   type MatchEndMessage,
+  type MatchFormat,
   type MoveRejectedMessage,
 } from "@solitaire-clash/shared";
 import type { MatchOutcome } from "./matchStore.ts";
@@ -12,6 +14,19 @@ export function formatClock(ms: number, roundUp: boolean): string {
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+}
+
+export const FORMAT_TEXT: Readonly<
+  Record<MatchFormat, { readonly name: string; readonly detail: string }>
+> = {
+  single: { name: "1v1", detail: "First to clear the deal wins. You have 10 minutes." },
+  bestOf3: { name: "Best of 3", detail: "First to win 2 games." },
+  timeLimit: { name: "2-minute", detail: "The most cards home after 2 minutes wins." },
+};
+
+/** From `/invite?format=`. Anything else, also a format that cannot be played yet, is "single". */
+export function formatFromRoute(value: unknown): MatchFormat {
+  return value === "timeLimit" ? value : "single";
 }
 
 export const REJECTION_TEXT: Record<MoveRejectedMessage["reason"], string> = {
@@ -49,7 +64,7 @@ export function endReasonText(result: MatchEndMessage, you: string, opponentName
           : "Time ran out with both players level.";
       }
       if (sameCount) {
-        return `Time ran out. You had the same number of cards, but ${won ? "you" : opponentName} got there first.`;
+        return `Time ran out. You both had the same number of cards, but ${won ? "you" : opponentName} got there first.`;
       }
       return `Time ran out. ${won ? "You" : opponentName} had more cards on the foundations.`;
     case "forfeit": {
@@ -95,6 +110,12 @@ export function standingRows(
       : []),
     row("Moves and undos", (entry) => String(entry.moveCount)),
   ];
+}
+
+/** "50 coins", with the server's number. */
+export function rewardText({ currency, amount }: BalanceChange): string {
+  if (currency === "xp") return `${amount} XP`;
+  return `${amount} ${amount === 1 ? currency.slice(0, -1) : currency}`;
 }
 
 /** "4:05.3": with tenths, because close matches are decided by less than a second. */

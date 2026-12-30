@@ -1,7 +1,8 @@
 /**
  * Makes the placeholder card backs: `node scripts/make-placeholder-art.mjs` in apps/mobile. They are
  * drawn here, so there is no licence to follow. Always gives the same files. To use final art
- * instead, replace the three files in assets/cosmetics and delete the entry below.
+ * instead, replace the three files in assets/cosmetics (and the three `.locked` ones, which are the
+ * same in grey) and delete the entry below.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
@@ -23,6 +24,9 @@ const FELT = [0x0e, 0x3b, 0x2e];
 const DEEP_FELT = [0x08, 0x24, 0x1c];
 const IVORY = [0xf3, 0xeb, 0xd8];
 const LACQUER = [0x0b, 0x0b, 0x0d];
+/** `lockedArt` and `lockedGlyph` in src/ui/theme.ts. */
+const LOCKED_DARK = [0x38, 0x38, 0x3a];
+const LOCKED_LIGHT = [0x64, 0x64, 0x66];
 
 const mix = (from, to, amount) => from.map((value, i) => value + (to[i] - value) * amount);
 const within = (value, from, to) => value >= from && value < to;
@@ -127,6 +131,29 @@ const BACKS = {
   },
 };
 
+/** Everyone has this one, so it is never shown as locked. */
+const DEFAULT_BACK = "back.brass";
+
+/** The same design in the two greys of a locked item: its darkest color and its brightest. */
+function inGrey(design) {
+  const brightness = ([red, green, blue]) => 0.3 * red + 0.59 * green + 0.11 * blue;
+  let darkest = 255;
+  let brightest = 0;
+  for (let x = -WIDTH / 2; x < WIDTH / 2; x++) {
+    for (let y = -HEIGHT / 2; y < HEIGHT / 2; y++) {
+      const d = depth(x, y);
+      if (d < 0) continue;
+      const value = brightness(design(x, y, d));
+      darkest = Math.min(darkest, value);
+      brightest = Math.max(brightest, value);
+    }
+  }
+  return (x, y, d) => {
+    const part = (brightness(design(x, y, d)) - darkest) / (brightest - darkest);
+    return mix(LOCKED_DARK, LOCKED_LIGHT, Math.min(1, Math.max(0, part)));
+  };
+}
+
 function draw(design, scale) {
   const width = WIDTH * scale;
   const height = HEIGHT * scale;
@@ -182,9 +209,13 @@ function toPng(width, height, rows) {
 
 const folder = new URL("../assets/cosmetics/", import.meta.url);
 mkdirSync(folder, { recursive: true });
-for (const [itemId, design] of Object.entries(BACKS)) {
+const save = (name, design) => {
   for (const scale of [1, 2, 3]) {
-    const name = scale === 1 ? `${itemId}.png` : `${itemId}@${scale}x.png`;
-    writeFileSync(new URL(name, folder), draw(design, scale));
+    const file = scale === 1 ? `${name}.png` : `${name}@${scale}x.png`;
+    writeFileSync(new URL(file, folder), draw(design, scale));
   }
+};
+for (const [itemId, design] of Object.entries(BACKS)) {
+  save(itemId, design);
+  if (itemId !== DEFAULT_BACK) save(`${itemId}.locked`, inGrey(design));
 }
