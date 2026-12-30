@@ -68,7 +68,7 @@ function makeToken(
   return `${text}.${signature.toString("base64url")}`;
 }
 
-const accepted = { ok: true, playerId: PLAYER_ID };
+const accepted = { ok: true, playerId: PLAYER_ID, isGuest: false };
 const invalid = { ok: false, reason: "invalidToken" };
 const expired = { ok: false, reason: "expiredToken" };
 const unavailable = { ok: false, reason: "keysUnavailable" };
@@ -90,6 +90,14 @@ describe("accepted tokens", () => {
   test("the audience may be a list", async () => {
     const token = makeToken({ claims: { aud: ["other", "authenticated"] } });
     expect(await checkLogin(token)).toEqual(accepted);
+  });
+
+  test("only a token that says so belongs to a guest", async () => {
+    const guest = { ...accepted, isGuest: true };
+    expect(await checkLogin(makeToken({ claims: { is_anonymous: true } }))).toEqual(guest);
+    for (const is_anonymous of [false, undefined, "true", 1]) {
+      expect(await checkLogin(makeToken({ claims: { is_anonymous } }))).toEqual(accepted);
+    }
   });
 
   test("a slash at the end of the project URL does not matter", async () => {
@@ -117,6 +125,7 @@ describe("refused claims", () => {
     ["a start in the future", { nbf: START / 1000 + 60 }],
     ["no player id", { sub: undefined }],
     ["an empty player id", { sub: "" }],
+    ["a player id that is not a UUID", { sub: "anna" }],
   ])("%s", async (_name, claims) => {
     expect(await checkLogin(makeToken({ claims }))).toEqual(invalid);
   });
