@@ -111,6 +111,10 @@ describe("a single match", () => {
       [anna, "loss"],
       [ben, "win"],
     ]);
+    // The store has forgotten the match, so nothing can change the result.
+    await expect(
+      store.matchEnded({ matchId, winnerId: anna, reason: "forfeit", endedAt: START }),
+    ).rejects.toThrow("No running match");
   });
 
   test("without a winner is a draw for both, and without a time limit has no deadline", async () => {
@@ -194,6 +198,7 @@ describe("a Best of 3", () => {
     await end(ben, "wins");
     const result = { endedAt: new Date(START + 7), endReason: "wins", winnerSeat: 1 };
     expect(await seriesRow(seriesId)).toEqual({ id: seriesId, ...result });
+    await expect(end(anna, "wins")).rejects.toThrow("No running match or series");
   });
 
   test("can end in a draw", async () => {

@@ -80,12 +80,18 @@ function toSafeError(error: unknown): unknown {
   const source = isQueryError ? error.cause : error;
   const fields = typeof source === "object" && source !== null ? source : {};
   // Only the errors that Postgres itself sends have a severity.
-  if (!isQueryError && !("severity" in fields)) return error;
+  if (!isQueryError && !("severity" in fields) && !isConnectionError(source)) return error;
   // postgres.js and PGlite name the constraint differently.
   return new StorageError(
     textIn(fields, "code"),
     textIn(fields, "constraint_name") ?? textIn(fields, "constraint"),
   );
+}
+
+/** Starting or committing a transaction fails with the driver's error, which names the server. */
+function isConnectionError(error: unknown): boolean {
+  // Node tries all addresses of a server and throws one error for them together.
+  return error instanceof Error && "code" in error && ("errno" in error || "errors" in error);
 }
 
 function textIn(fields: object, name: string): string | null {

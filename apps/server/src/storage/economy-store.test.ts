@@ -163,6 +163,22 @@ describe("a transaction that lost against a simultaneous one", () => {
   });
 });
 
+test("entries are listed in the order they were added, even if the clock goes back", async () => {
+  const playerId = await t.addPlayer();
+  const store = createPostgresEconomyStore(t.db);
+  const times = [NEW_YEAR + DAY_MS, NEW_YEAR];
+  const ledgerOf = createLedger({ store, now: () => times.shift() as number });
+  const economy = createEconomy(config, ledgerOf);
+  const matchIds = [];
+  for (const other of [await t.addPlayer(), await t.addPlayer()]) {
+    const matchId = await t.addMatch(playerId, other);
+    matchIds.push(matchId);
+    await economy.grantReward(winOf(playerId, matchId));
+  }
+  const entries = await store.transaction((tx) => tx.listEntries(playerId));
+  expect(entries.map(({ event }) => "matchId" in event && event.matchId)).toEqual(matchIds);
+});
+
 test("Arcade matches with an entry fee are refused, and charge nobody", async () => {
   const playerIds = [await t.addPlayer(), await t.addPlayer()] as const;
   const matchId = await t.addMatch(...playerIds);

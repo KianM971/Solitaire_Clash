@@ -1,5 +1,5 @@
 import { inspect } from "node:util";
-import { type Database, deals, profiles, sql } from "@solitaire-clash/db";
+import { createDatabase, type Database, deals, profiles, sql } from "@solitaire-clash/db";
 import { createTestDatabase } from "@solitaire-clash/db/test-database";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { EconomyError } from "../economy/index.ts";
@@ -142,5 +142,36 @@ describe("errors never show the values of a query", () => {
       expect(error).toMatchObject({ constraint });
       expect(everythingIn(error)).not.toContain(SEED.slice(0, 8));
     }
+  });
+
+  test("nor the address of a database that cannot be reached", async () => {
+    // Nothing listens on port 1.
+    const db = createDatabase("postgres://someone:secret@127.0.0.1:1/clash");
+    for (const error of [
+      await errorOf(safely(() => insertWrong(db))),
+      await errorOf(inTransaction(db, async (tx) => void (await insertWrong(tx)))),
+    ]) {
+      expect(error).toBeInstanceOf(StorageError);
+      expect(error).toMatchObject({ code: "ECONNREFUSED" });
+      expect(everythingIn(error)).not.toMatch(/127\.0\.0\.1|secret/);
+    }
+    await db.$client.end();
+  });
+
+  test("nor the address when the connection breaks while a transaction ends", async () => {
+    // What postgres.js throws then.
+    const lost = Object.assign(new Error("write CONNECTION_CLOSED db.example:5432"), {
+      code: "CONNECTION_CLOSED",
+      errno: "CONNECTION_CLOSED",
+      address: "db.example",
+      port: 5432,
+    });
+    const db = { transaction: () => Promise.reject(lost) } as Pick<
+      Database,
+      "transaction"
+    > as Database;
+    const error = await errorOf(inTransaction(db, async () => {}));
+    expect(error).toMatchObject({ name: "StorageError", code: "CONNECTION_CLOSED" });
+    expect(everythingIn(error)).not.toContain("db.example");
   });
 });

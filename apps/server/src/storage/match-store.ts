@@ -117,7 +117,7 @@ export class PostgresMatchStore implements MatchStore {
 
   #seatOf(playerId: string, id: string): number {
     const seat = this.#seatsOf(id).indexOf(playerId);
-    if (seat === -1) throw new Error(`Player ${playerId} has no seat in ${id}`);
+    if (seat === -1) throw new Error(`Somebody without a seat in ${id} is named`);
     return seat;
   }
 }
