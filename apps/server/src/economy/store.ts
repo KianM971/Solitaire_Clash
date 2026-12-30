@@ -52,6 +52,8 @@ export interface TableMatch {
  * - Transactions are serializable: the result is as if they had run one after another.
  * - A transaction that lost against a simultaneous one is run again, not reported as an error.
  *   `work` can therefore run more than once and must have no effects outside of `tx`.
+ * - A lost connection rejects with an error that `isTemporary` recognizes. It is not run again here,
+ *   and nobody knows whether it was saved.
  *
  * In Postgres: isolation level SERIALIZABLE, run again on serialization failures, deadlocks and
  * unique violations of `idempotencyKey` (per player) or `matchId`. Amounts need `bigint` columns.

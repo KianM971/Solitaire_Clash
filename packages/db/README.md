@@ -65,6 +65,10 @@ The server creates the `series` row first, then one match per game with `series_
 a draw). The winner is a seat and not a player id, so the result outlives the account. Who sat there
 is in `match_players`.
 
+The server repeats a write when the connection breaks, because it may have been saved without an
+answer. So each of these writes first looks whether the same thing is there already, which is a
+success. Something else under the same id is an error and changes nothing.
+
 An aborted match or series keeps `ended_at` and `end_reason` null. "aborted" is not a stored reason,
 because it counts for nobody.
 

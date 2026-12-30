@@ -108,12 +108,18 @@ export interface SeriesEndRecord {
  * with the `matchStarted` of its first game and ends with `seriesEnded`, after the `matchEnded` of
  * its last one. A match or series that the server itself interrupts, for example by restarting,
  * gets no `matchEnded` or `seriesEnded`.
+ *
+ * A lost connection rejects with an error that `isTemporary` recognizes. Every call can then be
+ * repeated with the same record, also if it was saved and only the answer got lost. Another record
+ * for the same match, move or series is an error.
  */
 export interface MatchStore {
   matchStarted(record: MatchStartRecord): Promise<void>;
   moveAccepted(record: MoveRecord): Promise<void>;
   matchEnded(record: MatchEndRecord): Promise<void>;
   seriesEnded(record: SeriesEndRecord): Promise<void>;
+  /** Nothing more follows for these matches and series, whether they were saved or not. */
+  forget(ids: readonly string[]): void;
 }
 
 /** For tests and development: everything is lost when the server stops. */
@@ -138,6 +144,8 @@ export class MemoryMatchStore implements MatchStore {
   async seriesEnded(record: SeriesEndRecord): Promise<void> {
     this.seriesEnds.push(record);
   }
+
+  forget(): void {}
 }
 
 /** Throws unless every service is there, so the server never runs with a part missing. */

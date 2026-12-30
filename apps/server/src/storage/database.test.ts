@@ -2,7 +2,7 @@ import { inspect } from "node:util";
 import { createDatabase, type Database, deals, profiles, sql } from "@solitaire-clash/db";
 import { createTestDatabase } from "@solitaire-clash/db/test-database";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { EconomyError } from "../economy/index.ts";
+import { EconomyError, isTemporary } from "../economy/index.ts";
 import { inTransaction, StorageError, safely } from "./database.ts";
 import { postgresError, type TestDatabase } from "./test-helpers.ts";
 
@@ -111,6 +111,40 @@ describe("inTransaction", () => {
     });
     await expect(failing).rejects.toBe(error);
     expect(runs).toBe(1);
+  });
+});
+
+describe("isTemporary", () => {
+  test.each([
+    "CONNECTION_CLOSED",
+    "CONNECT_TIMEOUT",
+    "ECONNREFUSED",
+    "ECONNRESET",
+    "08006",
+    "57P01",
+    "57P03",
+    "53300",
+  ])("recognizes the lost connection %s, which is not repeated here", async (code) => {
+    let runs = 0;
+    const error = await inTransaction(t.db, async () => {
+      runs++;
+      throw postgresError(code);
+    }).catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(StorageError);
+    expect(isTemporary(error)).toBe(true);
+    expect(runs).toBe(1);
+  });
+
+  test.each([
+    postgresError("23505", "matches_pkey"),
+    postgresError("40001"),
+    // Our own server closed the connections, so they do not come back.
+    postgresError("CONNECTION_ENDED"),
+    new EconomyError("insufficientFunds", "Not enough coins"),
+    new Error("a bug"),
+  ])("does not take %s for one", async (failure) => {
+    const error = await safely(() => Promise.reject(failure)).catch((error: unknown) => error);
+    expect(isTemporary(error)).toBe(false);
   });
 });
 

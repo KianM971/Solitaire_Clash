@@ -7,6 +7,25 @@ const SERIALIZATION_FAILURE = "40001";
 const DEADLOCK = "40P01";
 const UNIQUE_VIOLATION = "23505";
 
+/** From the driver and from Node: the database cannot be reached, or the connection broke. */
+const CONNECTION_CODES = [
+  "CONNECTION_CLOSED",
+  "CONNECT_TIMEOUT",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ECONNABORTED",
+  "EPIPE",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "EHOSTDOWN",
+  "ENETUNREACH",
+  "ENETDOWN",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+];
+/** From Postgres: connection problems, a restart, and too many connections. */
+const CONNECTION_STATES = /^(08...|57P0[123]|53300)$/;
+
 /**
  * A problem with the database that is safe to log. The errors of Drizzle and the driver are not:
  * they quote the query with its values and the row it was about, and a value can be a seed. So this
@@ -17,6 +36,8 @@ export class StorageError extends Error {
   readonly code: string | null;
   /** The rule of the schema that was broken. */
   readonly constraint: string | null;
+  /** The connection failed, so trying again can help. See `isTemporary` in the economy. */
+  readonly isTemporary: boolean;
 
   constructor(code: string | null, constraint: string | null) {
     super(
@@ -25,6 +46,8 @@ export class StorageError extends Error {
     this.name = "StorageError";
     this.code = code;
     this.constraint = constraint;
+    this.isTemporary =
+      code !== null && (CONNECTION_CODES.includes(code) || CONNECTION_STATES.test(code));
   }
 }
 
@@ -40,7 +63,8 @@ export async function safely<T>(query: () => PromiseLike<T>): Promise<T> {
 /**
  * Runs `work` in a serializable transaction, and again if it lost against a simultaneous one. So
  * `work` must have no effects outside of `tx`. Its own errors undo everything and are passed on as
- * they are, without another attempt.
+ * they are, without another attempt. A lost connection is not tried again here either, because only
+ * the caller knows how long it can wait.
  *
  * `raceConstraints` are unique constraints that break only if another transaction was faster.
  */

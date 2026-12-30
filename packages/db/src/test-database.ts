@@ -162,6 +162,54 @@ export async function createTestDatabase() {
   };
 }
 
+/** When the connection breaks: before anything ran, before the commit, or with the commit's answer. */
+export type ConnectionLoss = "begin" | "beforeCommit" | "afterCommit";
+
+/**
+ * The same database over a connection that can break. `loss` is asked once for each transaction,
+ * and for each query outside of one. The errors are like those of the real driver, address included.
+ */
+export function createUnreliableDatabase(client: PGlite, loss: () => ConnectionLoss | null) {
+  async function run<T>(work: () => Promise<T>): Promise<T> {
+    const lossNow = loss();
+    // A single query commits by itself, so there is nothing between running it and the commit.
+    if (lossNow === "begin" || lossNow === "beforeCommit") throw connectionLost();
+    const result = await work();
+    if (lossNow === "afterCommit") throw connectionLost();
+    return result;
+  }
+  const unreliable = new Proxy(client, {
+    get(target, name) {
+      if (name === "query") {
+        return (...args: Parameters<PGlite["query"]>) => run(() => target.query(...args));
+      }
+      if (name === "transaction") {
+        return async (work: Parameters<PGlite["transaction"]>[0]) => {
+          const lossNow = loss();
+          if (lossNow === "begin") throw connectionLost();
+          const result = await target.transaction(async (tx) => {
+            const result = await work(tx);
+            if (lossNow === "beforeCommit") throw connectionLost();
+            return result;
+          });
+          if (lossNow === "afterCommit") throw connectionLost();
+          return result;
+        };
+      }
+      const value: unknown = Reflect.get(target, name, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return drizzle({ client: unreliable, ...databaseOptions });
+}
+
+function connectionLost(): Error {
+  const code = "CONNECTION_CLOSED";
+  const address = "db.example";
+  const error = new Error(`write ${code} ${address}:5432`);
+  return Object.assign(error, { code, errno: code, address, port: 5432 });
+}
+
 /** Runs a query that must fail and returns the Postgres error code and constraint. */
 export async function failure(query: PromiseLike<unknown>): Promise<string> {
   try {

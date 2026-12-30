@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createGameServer } from "../index.ts";
 import { DEFAULT_MATCH_CONFIG } from "../match/config.ts";
 import { createDevEconomy } from "../match/dev-services.ts";
-import type { MatchStartRecord, SeriesEndRecord } from "../match/services.ts";
+import type { MatchStartRecord, MoveRecord, SeriesEndRecord } from "../match/services.ts";
 import { SERIES_SEEDS, startMatch, winningMoves } from "../match/test-helpers.ts";
 import { createPostgresDeals } from "./deals.ts";
 import { PostgresMatchStore } from "./match-store.ts";
@@ -111,7 +111,7 @@ describe("a single match", () => {
       [anna, "loss"],
       [ben, "win"],
     ]);
-    // The store has forgotten the match, so nothing can change the result.
+    // Nothing can change the result any more.
     await expect(
       store.matchEnded({ matchId, winnerId: anna, reason: "forfeit", endedAt: START }),
     ).rejects.toThrow("No running match");
@@ -229,6 +229,122 @@ describe("a Best of 3", () => {
     expect(await matchRow(matchId)).toMatchObject({ endedAt: null, endReason: null });
     expect(await seriesRow(seriesId)).toEqual({ id: seriesId, ...running });
   });
+});
+
+describe("a record that is repeated because its answer got lost", () => {
+  async function start(game: { seriesId: string; gameNumber: number } | null = null) {
+    const store = new PostgresMatchStore(t.db);
+    const players = [await t.addPlayer(), await t.addPlayer()] as const;
+    const record = await startRecord(players, game);
+    await store.matchStarted(record);
+    return { store, players, record, matchId: record.matchId };
+  }
+
+  test("changes nothing if it is the same, also after a player deleted the account", async () => {
+    const seriesId = randomUUID();
+    const { store, players, record, matchId } = await start({ seriesId, gameNumber: 1 });
+    const [anna, ben] = players;
+    const move = { matchId, playerId: ben, seq: 0, playedAt: START } as const;
+    const tableauMove = { type: "tableauToTableau", from: 1, to: 2, count: 3 } as const;
+    const end = { matchId, winnerId: ben, reason: "cleared", endedAt: START + 5 } as const;
+    const seriesEnd = { seriesId, winnerId: ben, reason: "wins", endedAt: START + 6 } as const;
+    const everything = async () => [
+      await matchRow(matchId),
+      await seriesRow(seriesId),
+      await movesOf(matchId),
+      (await seatsOf(matchId)).map(([, result]) => result),
+    ];
+    await store.matchStarted(record);
+    await t.deletePlayer(anna);
+    for (const write of [
+      () => store.matchStarted(record),
+      () => store.moveAccepted({ ...move, move: tableauMove }),
+      () => store.matchEnded(end),
+      () => store.seriesEnded(seriesEnd),
+    ]) {
+      await write();
+      const before = await everything();
+      await write();
+      expect(await everything()).toEqual(before);
+    }
+    expect(await matchRow(matchId)).toMatchObject({ endReason: "cleared" });
+    expect(await seriesRow(seriesId)).toMatchObject({ endReason: "wins", winnerSeat: 1 });
+  });
+
+  test("is refused if anything about the start is different", async () => {
+    const { store, players, record, matchId } = await start();
+    const [anna, ben] = players;
+    const before = await matchRow(matchId);
+    for (const change of [
+      { mode: "casual" },
+      { format: "timeLimit" },
+      { dealId: await t.addDeal() },
+      { transform: { ...transform, swapColors: false } },
+      { startsAt: START + 1 },
+      { endsAt: null },
+      { playerIds: [ben, anna] },
+      { playerIds: [anna, await t.addPlayer()] },
+      { playerIds: [anna] },
+    ] as Partial<MatchStartRecord>[]) {
+      await expect(store.matchStarted({ ...record, ...change })).rejects.toThrow(
+        `Another match is stored as ${matchId}`,
+      );
+    }
+    expect(await matchRow(matchId)).toEqual(before);
+    expect(await seatsOf(matchId)).toEqual([
+      [anna, null],
+      [ben, null],
+    ]);
+  });
+
+  test("is refused if it is another game with the same number in the series", async () => {
+    const { store, record } = await start({ seriesId: randomUUID(), gameNumber: 1 });
+    const other = { ...record, matchId: randomUUID() };
+    await expect(store.matchStarted(other)).rejects.toThrow("matches_game_once_per_series");
+  });
+
+  test("is refused if it is another move or another result", async () => {
+    const seriesId = randomUUID();
+    const { store, players, matchId } = await start({ seriesId, gameNumber: 1 });
+    const [anna, ben] = players;
+    const move = { matchId, playerId: anna, seq: 0, move: { type: "draw" }, playedAt: START };
+    await store.moveAccepted(move as MoveRecord);
+    for (const change of [{ move: { type: "undo" } }, { playedAt: START + 1 }]) {
+      await expect(store.moveAccepted({ ...move, ...change } as MoveRecord)).rejects.toThrow(
+        "Another move is stored",
+      );
+    }
+    const end = { matchId, winnerId: ben, reason: "cleared", endedAt: START } as const;
+    await store.matchEnded(end);
+    for (const change of [
+      { winnerId: anna },
+      { winnerId: null },
+      { reason: "forfeit" as const },
+      { endedAt: START + 1 },
+    ]) {
+      await expect(store.matchEnded({ ...end, ...change })).rejects.toThrow("No running match");
+    }
+    const seriesEnd = { seriesId, winnerId: ben, reason: "wins", endedAt: START } as const;
+    await store.seriesEnded(seriesEnd);
+    await expect(store.seriesEnded({ ...seriesEnd, winnerId: anna })).rejects.toThrow("No running");
+    expect(await seatsOf(matchId)).toEqual([
+      [anna, "loss"],
+      [ben, "win"],
+    ]);
+  });
+});
+
+test("forget drops the players of a match, so an aborted one does not stay in memory", async () => {
+  const store = new PostgresMatchStore(t.db);
+  const anna = await t.addPlayer();
+  const record = await startRecord([anna, await t.addPlayer()]);
+  await store.matchStarted(record);
+  const move = { matchId: record.matchId, playerId: anna, move: { type: "draw" } } as const;
+  await store.moveAccepted({ ...move, seq: 0, playedAt: START });
+  store.forget([record.matchId]);
+  await expect(store.moveAccepted({ ...move, seq: 1, playedAt: START })).rejects.toThrow(
+    "No running match",
+  );
 });
 
 test("the match room records a whole Best of 3, with deals from the pool", async () => {
