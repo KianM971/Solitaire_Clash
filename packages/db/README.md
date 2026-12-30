@@ -34,11 +34,19 @@ that was already applied somewhere.
   applies it to `wallets` and `inventory` in the same transaction. Direct writes to those two tables
   fail.
 - **Never below zero.** If a balance or item count would go negative, the ledger insert fails.
-- **Booked once.** `idempotency_key` and `purchase_id` are unique. To retry safely, use
-  `onConflictDoNothing()`: a skipped row changes nothing. Build keys from the match, invite or
-  purchase id, never from the player id, because keys outlive the account.
+- **Balances after each row.** Whoever inserts a `ledger` row must state the balances
+  (`coins_after`, `gems_after`, `xp_after`) and item counts (`items_after`) it leads to. The trigger
+  locks the wallet, applies the row and compares. A wrong or missing value fails the insert, also if
+  it is wrong because another transaction was faster. So a repeated request can be answered with
+  exactly the original event. The columns are null only in rows from before they existed.
+- **Booked once per player.** `idempotency_key` and `purchase_id` are unique for each player. To
+  retry safely, use `onConflictDoNothing()`: a skipped row changes nothing. Build keys from the
+  match, invite or purchase id. A key with the player id in it is refused, because keys outlive the
+  account.
 - **Permanent.** Ledger rows cannot be changed or deleted. The only exception is clearing
-  `player_id` when the account is deleted.
+  `player_id` when the account is deleted. Rows without a player never collide with each other, so
+  accounts with the same keys can all be deleted. New rows always need a player.
+- **In order.** `ledger.seq` is the order in which the rows of a player were booked.
 - **Friend invite reward** at most once per account.
 - **Matches:** one deal and transform per match, at most one winner, one move per match, seat and
   `seq`, one rating per player and mode.
@@ -75,6 +83,14 @@ table owner and is not affected. Deal seeds depend on this.
 **Every new table needs `.enableRLS()`, and views are not allowed.** A test fails otherwise. Never
 put the `service_role` key in the app: it bypasses row level security.
 
+## Purchases with real money
+
+`purchase_id` is chosen by the player's app, so two players may use the same one. **Apple's
+transaction ids are different: each must be unique across everyone**, or one receipt could be used by
+several accounts. Before real purchases are built, they need a column of their own with a unique
+index over all rows. That index must also cover rows whose account was deleted, so it must not
+contain `player_id`.
+
 ## Deleting an account
 
 Delete the user in Supabase Auth (`auth.admin.deleteUser(id)`, not a soft delete). The database does
@@ -100,8 +116,8 @@ Apple token, which Apple requires.
 
 Needs a decision or legal advice:
 
-- **Apple transaction ids** stay in the ledger, so a receipt cannot be used twice. Apple can link
-  them to a person, so they may still count as personal data.
+- **Apple transaction ids**, once they are stored, must outlive the account, so a receipt cannot be
+  used twice. Apple can link them to a person, so they may still count as personal data.
 - **Purchase records:** tax law may require keeping them, possibly with the buyer. They are
   anonymized at once for now.
 - **New account, same person:** nothing is kept to recognize a returning player, so the friend

@@ -15,6 +15,7 @@
   "dependencies": {
     "@colyseus/core": "^0.18.30",
     "@colyseus/ws-transport": "^0.18.5",
+    "@solitaire-clash/db": "workspace:*",
     "@solitaire-clash/shared": "workspace:*"
   },
   "devDependencies": {
