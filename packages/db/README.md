@@ -4,9 +4,9 @@ Drizzle schema, SQL migrations and a typed client for the Supabase Postgres data
 server uses it. The app talks to Supabase for login and nothing else.
 
 ```ts
-import { createDatabase, profiles } from "@solitaire-clash/db";
+import { createDatabase, profiles, readDatabaseSettings } from "@solitaire-clash/db";
 
-const db = createDatabase(connectionString);
+const db = createDatabase(readDatabaseSettings(process.env));
 const players = await db.select().from(profiles);
 await db.$client.end();
 ```
@@ -21,12 +21,38 @@ Run these from the repo root.
 | `pnpm --filter @solitaire-clash/db generate --name=what_changed` | Writes a migration after a change to `src/schema.ts`. Needs no database.  |
 | `pnpm --filter @solitaire-clash/db test`                         | Tests against PGlite, a real Postgres that runs inside the test process.  |
 
-`migrate` reads `DATABASE_URL` from the environment or from `packages/db/.env` (copy
-`.env.example`). Run it as the `postgres` user, the same user the game server connects as.
+`migrate` reads `DATABASE_URL` and `DATABASE_CA_CERT` from the environment or from
+`packages/db/.env` (copy `.env.example`). Run it as the `postgres` user, the same user the game
+server connects as. A deploy runs the same migrations by itself, see
+[docs/GO_ONLINE.md](../../docs/GO_ONLINE.md).
+
+**Every migration must also work with the version of the server before it.** That version is still
+running while a deploy changes the database, and it must be able to come back afterwards. So add a
+column in one release, and remove the old one only in a later release.
 
 Triggers and other things Drizzle cannot express go into a custom migration:
 `pnpm --filter @solitaire-clash/db generate --custom --name=what_changed`. Never edit a migration
 that was already applied somewhere.
+
+## Connection
+
+The connection to a database on another computer is always encrypted, and the server must prove with
+its certificate that it is the right one. `DATABASE_CA_CERT` says who must have signed it: Supabase's
+certificate file, in base64. An `sslmode` in the connection string changes nothing.
+
+Use the session pooler or the direct connection (both port 5432). The transaction pooler (6543) has
+no prepared statements and is refused.
+
+## Tests on a real Postgres
+
+PGlite has only one connection, so it cannot show what happens at the same moment. CI runs those
+tests against a real Postgres. To run them on your computer, start one that is only for tests, with a
+database whose name ends in `_test`:
+
+`TEST_DATABASE_URL=postgresql://postgres:password@localhost:5432/clash_test pnpm --filter @solitaire-clash/server test:postgres`
+
+They refuse every other database, and create their own one next to it. Without `TEST_DATABASE_URL`
+they are skipped.
 
 ## Rules the database enforces
 
