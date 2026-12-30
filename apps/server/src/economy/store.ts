@@ -54,7 +54,7 @@ export interface TableMatch {
  *   `work` can therefore run more than once and must have no effects outside of `tx`.
  *
  * In Postgres: isolation level SERIALIZABLE, run again on serialization failures, deadlocks and
- * violations of the unique `playerId` and `idempotencyKey` or `matchId`. Amounts need `bigint` columns.
+ * unique violations of `idempotencyKey` (per player) or `matchId`. Amounts need `bigint` columns.
  */
 export interface EconomyStore {
   /** Do not start a transaction inside another one. */
