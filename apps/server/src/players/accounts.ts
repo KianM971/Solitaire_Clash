@@ -60,7 +60,10 @@ export interface PlayerRoom {
 export interface AccountsOptions {
   readonly auth: AuthProvider;
   readonly profiles: ProfileStore;
-  /** How long a player waits for the database until they are refused. */
+  /**
+   * How long a player waits for the database until they are refused. The default leaves time for a
+   * second attempt after a connection that went silent, which `createDatabase` drops after 5 s.
+   */
   readonly databaseWaitMs?: number;
   /** How long a deletion waits until the player's last match is saved. */
   readonly saveWaitMs?: number;
@@ -85,7 +88,7 @@ export class Accounts {
    */
   readonly #deleted = new Set<string>();
 
-  constructor({ auth, profiles, databaseWaitMs = 5_000, saveWaitMs = 10_000 }: AccountsOptions) {
+  constructor({ auth, profiles, databaseWaitMs = 8_000, saveWaitMs = 10_000 }: AccountsOptions) {
     this.#auth = auth;
     this.#profiles = profiles;
     this.#databaseWaitMs = databaseWaitMs;
