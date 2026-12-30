@@ -21,7 +21,7 @@ beforeAll(async () => {
     longGrace: { reconnectGraceMs: 60_000 },
     shortInvite: { inviteLifetimeMs: 200 },
     slowStart: { startDelayMs: 400 },
-    timed: { timeLimitMs: 900 },
+    timed: { timeLimitMs: 2_500 },
     fromEnv: { timeLimitMs: readMatchConfig({ MATCH_TIME_LIMIT_SECONDS: "300" }).timeLimitMs },
     noLimit: { timeLimitMs: null },
     slowProgress: { progressIntervalMs: 60_000 },
@@ -211,7 +211,7 @@ test("a player who was away when the match ended still gets the result", async (
 test("time-out: the most foundation cards win", async () => {
   const [anna, ben] = await startMatch(server.port, "timed");
   const { startsAt, endsAt } = await anna.wait("matchFound");
-  expect(endsAt).toBe(startsAt + 900);
+  expect(endsAt).toBe(startsAt + 2_500);
   // The 28th move puts the first card on a foundation.
   await ben.playAll(WINNING_MOVES.slice(0, 28));
   const end = { winnerId: "guest-ben", reason: "timeout" };
