@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
 import { type Database, deals, matches, profiles, sql } from "@solitaire-clash/db";
 import type { createTestDatabase } from "@solitaire-clash/db/test-database";
 import type {
@@ -7,9 +8,49 @@ import type {
   LedgerEntry,
   TableMatch,
 } from "../economy/index.ts";
+import { createGameServer } from "../index.ts";
+import { DEFAULT_MATCH_CONFIG, type MatchConfig } from "../match/config.ts";
 import { createPostgresEconomyStore } from "./economy-store.ts";
+import { createOnlineServices } from "./online-services.ts";
 
 export type TestDatabase = Awaited<ReturnType<typeof createTestDatabase>>;
+
+/**
+ * A game server with the services for online play. Only the login is fake: the token "guest:anna"
+ * belongs to the player `ids.anna`.
+ */
+export async function startOnlineServer(
+  db: Database,
+  ids: Readonly<Record<string, string>>,
+  config: Partial<MatchConfig> = {},
+) {
+  const services = createOnlineServices(db, async (token) => {
+    const displayName = token.replace("guest:", "");
+    const playerId = ids[displayName];
+    return playerId === undefined ? null : { playerId, displayName, title: null };
+  });
+  const server = createGameServer(services, {
+    ...DEFAULT_MATCH_CONFIG,
+    startDelayMs: 0,
+    seriesBreakMs: 50,
+    progressIntervalMs: 10,
+    maxMessagesPerSecond: 10_000,
+    ...config,
+  });
+  await server.listen(0, "127.0.0.1");
+  const address = server.transport.server?.address() as AddressInfo;
+  return { port: address.port, services, stop: () => server.gracefullyShutdown(false) };
+}
+
+/** Leaves only these deals to be played. */
+export async function useDeals(db: Database, seeds: readonly string[]): Promise<void> {
+  await db.update(deals).set({ retired: true });
+  await db
+    .insert(deals)
+    .values(
+      seeds.map((seed) => ({ seed, drawCount: 1 as const, difficulty: 1, solutionLength: 99 })),
+    );
+}
 
 /** An error like the ones Postgres sends, for example "40001" for a lost race. */
 export function postgresError(code: string, constraint?: string): Error {
