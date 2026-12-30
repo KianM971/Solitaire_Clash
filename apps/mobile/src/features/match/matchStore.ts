@@ -5,6 +5,7 @@
  * Pure TypeScript (no React Native), so it runs in Vitest. React reads it through `useStore`.
  */
 import type {
+  BalanceChange,
   ErrorReason,
   JoinQueueMessage,
   MatchEndMessage,
@@ -62,6 +63,13 @@ export interface Rejection {
   readonly reason: MoveRejectedMessage["reason"];
 }
 
+/** What the server paid for this match. Without its balances: those belong to the account. */
+export interface MatchReward {
+  /** The ledger entry. */
+  readonly id: string;
+  readonly changes: readonly BalanceChange[];
+}
+
 export interface MatchState {
   readonly phase: MatchPhase;
   readonly connection: ConnectionStatus;
@@ -85,6 +93,8 @@ export interface MatchState {
   readonly result: MatchEndMessage | null;
   /** The verdict from this player's side. Read from `result`, never worked out locally. */
   readonly outcome: MatchOutcome | null;
+  /** They come after the result, or not at all: many matches pay nothing. */
+  readonly rewards: readonly MatchReward[];
 }
 
 export type MatchPlayResult = PlayOutcome | "notRunning";
@@ -120,7 +130,7 @@ export interface MatchClient {
 export interface MatchClientOptions {
   /** Local clock. Replace in tests. */
   readonly now?: () => number;
-  /** For messages that are only logged for now: powerUpUsed and economyEvent. */
+  /** For messages that are not shown: powerUpUsed, and economyEvents that do not pay this match. */
   readonly log?: (message: string, payload: unknown) => void;
 }
 
@@ -143,6 +153,7 @@ const INITIAL_STATE: MatchState = {
   lastRejection: null,
   result: null,
   outcome: null,
+  rewards: [],
 };
 
 export function createMatchClient(
@@ -316,9 +327,18 @@ export function createMatchClient(
     // If it is fatal, the server closes the room right after.
     transport.onMessage("error", ({ reason }) => set({ serverError: reason })),
 
-    // Display-only for now. Power-ups do nothing yet (§16), and balances are never computed here.
+    // Power-ups do nothing yet (§16).
     transport.onMessage("powerUpUsed", (message) => log("powerUpUsed", message)),
-    transport.onMessage("economyEvent", (message) => log("economyEvent", message)),
+
+    transport.onMessage("economyEvent", (event) => {
+      const { info, rewards } = get();
+      if (event.type !== "rewardGranted" || info === null || event.matchId !== info.matchId) {
+        log("economyEvent", event);
+        return;
+      }
+      if (rewards.some(({ id }) => id === event.id)) return;
+      set({ rewards: [...rewards, { id: event.id, changes: event.changes }] });
+    }),
 
     transport.onStatusChange((status) => {
       const was = get().connection;

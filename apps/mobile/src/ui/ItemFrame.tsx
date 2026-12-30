@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "./PressableScale";
-import { colors, radius, type } from "./theme";
+import { colors, maxScale, radius, type } from "./theme";
 
 export type ItemState = "equipped" | "owned" | "locked";
 
@@ -41,8 +41,16 @@ export function ItemFrame({ name, state, note, noteLabel, onPress, children }: I
         <View style={styles.inside}>{children}</View>
       </View>
       <View style={styles.texts}>
-        <Text style={styles.name}>{name}</Text>
-        {typeof note === "string" ? <Text style={styles.note}>{note}</Text> : note}
+        <Text style={styles.name} maxFontSizeMultiplier={maxScale.large}>
+          {name}
+        </Text>
+        {typeof note === "string" ? (
+          <Text style={styles.note} maxFontSizeMultiplier={maxScale.large}>
+            {note}
+          </Text>
+        ) : (
+          note
+        )}
       </View>
     </PressableScale>
   );

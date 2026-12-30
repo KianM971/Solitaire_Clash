@@ -6,7 +6,7 @@ import { colors } from "../../ui/theme.ts";
 /** Fake-server controls for development builds only. Renders nothing in release builds. */
 export function DevPanel({ dev }: { dev: MatchDevHooks | null }) {
   const [open, setOpen] = useState(false);
-  if (!__DEV__ || dev === null) return null;
+  if (!__DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS !== "1" || dev === null) return null;
 
   const actions: [string, () => void][] = [
     ["Reject next move or undo", () => dev.rejectNextMove()],

@@ -1,5 +1,5 @@
 /** Friend invites, the same for the fake and the real server. */
-import type { ErrorReason } from "@solitaire-clash/shared";
+import type { ErrorReason, FriendMatchOptions } from "@solitaire-clash/shared";
 import type { MatchConnection } from "../transport.ts";
 
 export interface Invite {
@@ -18,7 +18,8 @@ export interface CreatedInvite {
 }
 
 export interface InviteApi {
-  createInvite(): Promise<CreatedInvite>;
+  /** Without options it is a single game. The friend cannot change the format. */
+  createInvite(options?: FriendMatchOptions): Promise<CreatedInvite>;
   /** Joins the friend's match. The server then sends `matchFound`, as for the host. */
   joinInvite(code: string): Promise<MatchConnection>;
 }

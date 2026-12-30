@@ -53,6 +53,7 @@ export function createAccountRoom(
       this.onMessage("equip", (client, payload: unknown) => {
         void this.#equip(client, payload);
       });
+      // `setDisplayName` and `deleteAccount` do nothing yet: there are no real accounts.
       // Anything else is ignored. Without this, Colyseus would disconnect the client.
       this.onMessage("*", () => {});
     }
@@ -72,7 +73,7 @@ export function createAccountRoom(
 
     /** One at a time, so that an older account never arrives after a newer one. */
     #sendAccount(client: Client, onFailure = () => {}): void {
-      const { playerId } = client.auth as PlayerIdentity;
+      const { playerId, displayName } = client.auth as PlayerIdentity;
       this.#updates = this.#updates
         .then(async () => {
           // Read once, so that the daily reward belongs to the time that is sent with it.
@@ -84,6 +85,8 @@ export function createAccountRoom(
           ]);
           this.#send(client, "account", {
             serverTime,
+            // The only login so far is the guest login for development, and its names are fixed.
+            profile: { playerId, displayName, isGuest: true, canChangeName: false },
             balances,
             items,
             equipped,

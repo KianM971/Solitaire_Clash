@@ -247,6 +247,22 @@ export interface MatchEndMessage {
   } | null;
 }
 
+/**
+ * Whether the two players of a finished match play again. Sent right after the final `matchEnd`,
+ * after every change, and again after a reconnect. Never sent in rated matches (`MatchRules.rated`)
+ * or after an aborted match. The client offers a rematch only once this has arrived.
+ */
+export interface RematchState {
+  /** The match that just ended. In a series, its last game. */
+  readonly matchId: string;
+  /** Who asked. Once both did, `matchFound` for the new match follows. */
+  readonly wantedBy: readonly string[];
+  /** Until when players can ask. */
+  readonly expiresAt: ServerTime;
+  /** Set once there can be no rematch any more. Whoever asked then goes back to Home. */
+  readonly closed: "declined" | "left" | "expired" | null;
+}
+
 /** Sent to the host of a friend match, and again after the host reconnects. */
 export interface InviteCreatedMessage {
   readonly code: string;
@@ -279,12 +295,19 @@ export interface ClientMessages {
    * up only the running game; leaving the room loses the series. `matchId` is like in `MoveMessage`.
    */
   readonly resign: { readonly matchId?: string };
+  /**
+   * True asks for a rematch or accepts one. False declines, or gives up waiting. False is final:
+   * the rematch is closed for both players. `matchId` is the one in `RematchState`, and the server
+   * ignores any other.
+   */
+  readonly rematch: { readonly matchId: string; readonly wanted: boolean };
   /** Arcade only. */
   readonly powerUpUsed: { readonly powerUpId: string };
   readonly clockSync: { readonly clientSentAt: number };
   /**
    * Asks for a fresh snapshot after the connection was lost. In a series, the id of any of its
-   * games works, and the answer is always the current game.
+   * games works, and the answer is always the current game. After a rematch, the id of an earlier
+   * match works too.
    */
   readonly reconnect: { readonly matchId: string };
 }
@@ -313,6 +336,7 @@ export interface ServerMessages {
    * wait for a disconnected player. All other changes come with `matchFound` and `matchEnd`.
    */
   readonly seriesUpdate: SeriesState;
+  readonly rematchUpdate: RematchState;
   readonly reconnect: MatchSnapshot;
   readonly economyEvent: EconomyEvent;
   /**

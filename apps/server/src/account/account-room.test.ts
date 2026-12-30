@@ -87,6 +87,12 @@ test("sends the account after joining and when asked", async () => {
   const [account] = anna.accounts();
   expect(account).toEqual({
     serverTime: expect.any(Number),
+    profile: {
+      playerId: "guest-first",
+      displayName: "first",
+      isGuest: true,
+      canChangeName: false,
+    },
     balances: { coins: 0, gems: 0, xp: 0 },
     items: [],
     equipped: DEFAULT_COSMETICS,
@@ -238,6 +244,20 @@ test("junk messages change nothing, and bad requests are refused without an erro
   expect(anna.closeCodes).toEqual([]);
   expect(log).not.toHaveBeenCalled();
   log.mockRestore();
+});
+
+test("changing the name and deleting the account do nothing yet", async () => {
+  const anna = await open("keeper");
+  await giveCoins(ledger, "guest-keeper", 5);
+  const { profile } = await anna.waitForAccount(2);
+  for (const payload of [{ displayName: "Somebody" }, { displayName: 5 }, {}, null, undefined]) {
+    anna.room.send("setDisplayName", payload);
+    anna.room.send("deleteAccount", payload);
+  }
+  anna.room.send("getAccount", {});
+  expect(await anna.waitForAccount(3)).toMatchObject({ profile, balances: { coins: 5 } });
+  expect(anna.received).toHaveLength(3);
+  expect(anna.closeCodes).toEqual([]);
 });
 
 test("a client that floods the server is disconnected", async () => {

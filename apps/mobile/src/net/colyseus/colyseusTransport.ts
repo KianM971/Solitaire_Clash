@@ -23,7 +23,7 @@ export interface RoomLike {
   onError(callback: (code: number, message?: string) => void): unknown;
   leave(consented?: boolean): Promise<number>;
   /** The SDK's settings for coming back after a lost connection. */
-  readonly reconnection?: { minUptime: number };
+  readonly reconnection?: { minUptime: number; enabled?: boolean };
 }
 
 /** Close codes from @colyseus/shared-types, copied so tests need no SDK. */

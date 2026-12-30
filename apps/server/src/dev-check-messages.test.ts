@@ -114,6 +114,13 @@ test("finds fields that are not in the contract, in every part of a message", ()
   expect(found({ opponents: [{ ...player("friend"), ...leak }] })).toContain("more or less");
   expect(found({ progress: [{ ...PROGRESS, ...leak }] })).toContain("more or less");
 
+  const rematch = { matchId: "match", wantedBy: ["host"], expiresAt: 1, closed: null };
+  const rematchWith = (field: object) =>
+    check({ type: "rematchUpdate", payload: { ...rematch, ...field } });
+  expect(rematchWith({})).toBeNull();
+  expect(rematchWith(leak)).toContain("more or less");
+  expect(rematchWith({ wantedBy: [{ playerId: "host", ...leak }] })).toContain("more or less");
+
   const accepted = { seq: 0, revealed: drawn.revealed, next: "hearts 5" };
   expect(check({ type: "moveAccepted", payload: accepted })).toContain("more or less");
   const standing = {

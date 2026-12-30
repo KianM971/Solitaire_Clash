@@ -14,7 +14,19 @@ interface SheetHeaderProps {
 export function SheetHeader({ title, onBack, right }: SheetHeaderProps) {
   return (
     <View style={styles.header}>
-      <PressableScale onPress={onBack} accessibilityLabel="Back" outerStyle={styles.side}>
+      <PressableScale
+        onPress={onBack}
+        accessibilityLabel="Back"
+        outerStyle={styles.side}
+        style={{
+          width: 42,
+          height: 42,
+          borderRadius: 21,
+          backgroundColor: colors.primary,
+          justifyContent: "center",
+          boxShadow: "0 3px #bc9778",
+        }}
+      >
         <View style={styles.arrow} />
       </PressableScale>
       <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={maxScale.large}>
@@ -32,11 +44,11 @@ const styles = StyleSheet.create({
   arrow: {
     width: 12,
     height: 12,
-    marginLeft: 5,
-    borderLeftWidth: 2,
+    marginLeft: 14,
+    borderLeftWidth: 3,
     borderBottomWidth: 2,
-    borderColor: colors.text,
+    borderColor: "#401d25",
     transform: [{ rotate: "45deg" }],
   },
-  title: { ...type.heading, flex: 1, color: colors.text, textAlign: "center" },
+  title: { ...type.title, flex: 1, color: colors.text, textAlign: "center" },
 });
