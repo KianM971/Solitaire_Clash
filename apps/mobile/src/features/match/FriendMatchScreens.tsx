@@ -24,6 +24,7 @@ import { inviteMessage, readInviteCode } from "../../net/invite/inviteLink.ts";
 import { Button } from "../../ui/Button.tsx";
 import { colors, MAX_CONTENT_WIDTH, maxScale, radius, type } from "../../ui/theme.ts";
 import { FORMAT_TEXT } from "./format.ts";
+import { OtherFormatNotice } from "./MatchNotices.tsx";
 import { MatchScreenFrame, MatchView } from "./MatchScreen.tsx";
 import { type FriendOpening, useFriendSession } from "./useFriendSession.ts";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
@@ -185,7 +186,12 @@ function ReadyFriendMatch({
   const connection = useMatchState(session, (state) => state.connection);
   const serverError = useMatchState(session, (state) => state.serverError);
   if (phase === "playing" || phase === "ended") {
-    return <MatchView session={session} />;
+    return (
+      <>
+        <MatchView session={session} />
+        {chosen !== null && <OtherFormatNotice session={session} chosen={chosen} />}
+      </>
+    );
   }
   if (connection === "closed") {
     const lost = "The connection to the game server was lost. Please try again.";

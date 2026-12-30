@@ -29,6 +29,12 @@ export function formatFromRoute(value: unknown): MatchFormat {
   return value === "timeLimit" || value === "bestOf3" ? value : "single";
 }
 
+/** A server that does not know a format yet starts a single game instead. The host must know that. */
+export function otherFormatText(chosen: MatchFormat, played: MatchFormat): string | null {
+  if (played === chosen) return null;
+  return `This server can't play ${FORMAT_TEXT[chosen].name} yet. You are playing ${FORMAT_TEXT[played].name}.`;
+}
+
 export const REJECTION_TEXT: Record<MoveRejectedMessage["reason"], string> = {
   malformed: "The server did not understand that move.",
   noCard: "There was no card to move.",

@@ -4,6 +4,7 @@ import {
   endReasonText,
   formatFromRoute,
   formatRaceTime,
+  otherFormatText,
   rewardText,
   standingRows,
 } from "./format.ts";
@@ -33,6 +34,15 @@ const end = (more: Partial<MatchEndMessage>): MatchEndMessage => ({
 });
 
 const text = (more: Partial<MatchEndMessage>) => endReasonText(end(more), YOU, "Kim");
+
+describe("otherFormatText", () => {
+  it("speaks up only if the server plays another format than the host chose", () => {
+    expect(otherFormatText("bestOf3", "bestOf3")).toBeNull();
+    expect(otherFormatText("bestOf3", "single")).toBe(
+      "This server can't play Best of 3 yet. You are playing 1v1.",
+    );
+  });
+});
 
 describe("formatFromRoute", () => {
   it("takes every format, and plays everything else as a single game", () => {
