@@ -25,10 +25,19 @@ export function Button({
       disabled={disabled}
       onPress={onPress}
       withHaptic={false}
-      style={[styles.button, kind !== "plain" && styles[kind], disabled && styles.disabled]}
+      style={[
+        styles.button,
+        inBar && { paddingHorizontal: 10 },
+        kind !== "plain" && styles[kind],
+        disabled && styles.disabled,
+      ]}
     >
       <Text
-        style={[styles.label, kind === "primary" && styles.primaryLabel]}
+        style={[
+          styles.label,
+          kind === "secondary" && { color: colors.onBright },
+          kind === "primary" && styles.primaryLabel,
+        ]}
         maxFontSizeMultiplier={inBar ? maxScale.bar : maxScale.label}
       >
         {label}
@@ -43,14 +52,14 @@ const styles = StyleSheet.create({
     minWidth: 76,
     paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: 24,
+    borderRadius: 14,
     borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
   },
-  primary: { backgroundColor: colors.primary },
-  secondary: { backgroundColor: colors.surfaceRaised },
+  primary: { backgroundColor: "#ad293c", boxShadow: "0 4px #661426,inset 0 1px #d86469" },
+  secondary: { backgroundColor: colors.primary, boxShadow: "0 3px #ae957a" },
   disabled: { opacity: 0.45 },
   label: { ...type.heading, color: colors.text, textAlign: "center" },
-  primaryLabel: { color: colors.onBright },
+  primaryLabel: { color: "#fff3dd", fontFamily: "LilitaOne", fontSize: 20 },
 });

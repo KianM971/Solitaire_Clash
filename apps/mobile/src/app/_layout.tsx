@@ -1,13 +1,17 @@
+import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { clubFonts } from "../features/home/club";
 // First of all, because it brings back the guest name, whichever screen the app opens with.
 import "../lib/accountHooks";
 import { sheetOptions } from "../ui/Sheet";
 import { colors } from "../ui/theme";
 
 export default function RootLayout() {
+  const [loaded, error] = useFonts(clubFonts);
+  if (!loaded && !error) return null;
   return (
     <GestureHandlerRootView style={styles.root}>
       <Stack screenOptions={{ headerShown: false, contentStyle: styles.content }}>

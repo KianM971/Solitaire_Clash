@@ -79,8 +79,18 @@ export function CountdownClock({ leftMs, running, children }: CountdownClockProp
 /** For everything that stands in a header like this clock. */
 export const clockStyles = StyleSheet.create({
   box: { alignItems: "center", minWidth: 72 },
-  label: { fontSize: 11, color: colors.textDim, textTransform: "uppercase" },
-  time: { fontSize: 22, fontWeight: "500", color: colors.text, fontVariant: ["tabular-nums"] },
+  label: {
+    fontSize: 11,
+    fontFamily: "FredokaMedium",
+    color: colors.textDim,
+    textTransform: "uppercase",
+  },
+  time: {
+    fontSize: 30,
+    fontFamily: "FredokaSemiBold",
+    color: colors.text,
+    fontVariant: ["tabular-nums"],
+  },
 });
 
 const styles = StyleSheet.create({

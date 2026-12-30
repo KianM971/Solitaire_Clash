@@ -57,7 +57,7 @@ export function RewardsScreen() {
   );
 }
 
-function Daily({ daily }: { daily: DailyReward }) {
+export function Daily({ daily }: { daily: DailyReward }) {
   const { claimable, nextClaimAt } = daily;
   const connection = useAccount((state) => state.connection);
   const claiming = useAccount((state) => state.claiming);

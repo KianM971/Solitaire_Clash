@@ -1,7 +1,7 @@
 import { isCleared, type MatchFormat, type Move, revealCount } from "@solitaire-clash/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { giveFeedback } from "../../lib/feedback.ts";
 import { haptic } from "../../lib/haptics.ts";
@@ -11,14 +11,16 @@ import { Button } from "../../ui/Button.tsx";
 import { colors, maxScale, type } from "../../ui/theme.ts";
 import { Board } from "../board/Board.tsx";
 import { feedbackForMove } from "../board/feedback.ts";
+import { TableBackground } from "../board/TableBackground";
 import { CountdownOverlay } from "./CountdownOverlay.tsx";
 import { DevPanel } from "./DevPanel.tsx";
 import { FORMAT_TEXT } from "./format.ts";
-import { MatchClock } from "./MatchClock.tsx";
 import { MatchEndOverlay } from "./MatchEndOverlay.tsx";
 import { PlayOnBanner, ReconnectBanner, RejectionNotice } from "./MatchNotices.tsx";
 import { OpponentPanel } from "./OpponentPanel.tsx";
 import { undosLeft } from "./optimistic.ts";
+import { QueueScene } from "./QueueScene";
+import { Reactions, RunBadge } from "./Reactions";
 import { type MatchSession, useMatchSession, useMatchState, useServerNow } from "./useMatch.ts";
 import { useMatchAutoComplete } from "./useMatchAutoComplete.ts";
 
@@ -164,6 +166,7 @@ export function MatchView({
   };
   return (
     <View style={styles.match}>
+      <TableBackground />
       <ReconnectBanner session={session} />
       <View style={styles.header}>
         {phase === "ended" ? (
@@ -184,7 +187,7 @@ export function MatchView({
         <Text style={styles.mode} maxFontSizeMultiplier={maxScale.tight}>
           {(format === "timeLimit" ? FORMAT_TEXT[format].name : info.mode).toUpperCase()}
         </Text>
-        <MatchClock session={session} />
+        {phase === "playing" && <Reactions />}
       </View>
       <View style={styles.opponent}>
         <OpponentPanel session={session} />
@@ -192,6 +195,7 @@ export function MatchView({
       {/* The player's own board sits low on the screen, within thumb reach. */}
       <View style={styles.boardArea}>
         <Board
+          continuousTable
           state={view}
           viewKeys={game.viewKeys}
           dealKey={info.matchId}
@@ -202,6 +206,9 @@ export function MatchView({
       </View>
       <View style={styles.toolbar}>
         <PlayOnBanner session={session} />
+        {!done && !opponentCleared && !hint && !autoComplete.available && (
+          <RunBadge session={session} />
+        )}
         {hint}
         {autoComplete.available && !autoComplete.running && (
           <Button
@@ -246,8 +253,7 @@ function HeaderButton({ label, onPress }: { label: string; onPress: () => void }
 function Searching({ onCancel, onInvite }: { onCancel?: () => void; onInvite?: () => void }) {
   return (
     <View style={styles.searching}>
-      <ActivityIndicator color={colors.textDim} />
-      <Text style={styles.searchingText}>Finding a match…</Text>
+      <QueueScene />
       {onInvite !== undefined && <Button label="Invite a friend instead" onPress={onInvite} />}
       {onCancel !== undefined && <Button label="Cancel" kind="plain" onPress={onCancel} />}
     </View>
@@ -268,16 +274,24 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   match: { flex: 1 },
   header: {
+    backgroundColor: colors.background,
+    zIndex: 5,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 3,
   },
   leave: { ...type.heading, color: colors.text },
   mode: { ...type.small, color: colors.textDim, letterSpacing: 1 },
-  opponent: { paddingHorizontal: 8 },
-  boardArea: { flex: 1, paddingTop: 12 },
+  opponent: {
+    paddingHorizontal: 8,
+    backgroundColor: colors.background,
+    borderBottomWidth: 3,
+    borderColor: "#a87a3c",
+    paddingBottom: 8,
+  },
+  boardArea: { flex: 1, paddingTop: 5 },
   /** On the right, within reach of the thumb. */
   toolbar: {
     flexDirection: "row",
@@ -286,7 +300,14 @@ const styles = StyleSheet.create({
     minHeight: 72,
     padding: 12,
   },
-  searching: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
+  searching: {
+    flex: 1,
+    paddingBottom: 10,
+    backgroundImage: "radial-gradient(ellipse at 50% 34%,#532629,#140e10 72%)",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+  },
   searchingText: { color: colors.text, fontSize: 16, textAlign: "center" },
   hint: { color: colors.textDim, fontSize: 14 },
 });

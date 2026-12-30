@@ -1,16 +1,15 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import Animated, { FadeInLeft, FadeInRight, ZoomIn } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { firstRun } from "../../lib/settingsStorage";
 import { Button } from "../../ui/Button";
 import { colors, MAX_CONTENT_WIDTH, maxScale, space, type } from "../../ui/theme";
-import { TwinHands } from "../home/TwinHands";
-import { PracticeView } from "../how-to-play/PracticeView";
-import { StepHeader } from "../how-to-play/StepHeader";
+import { FirstMove } from "./FirstMove";
 
 /**
- * The first thing a new player sees: no account, and three ways on. The introduction leads to the
+ * The first thing a new player sees: no account required. The introduction leads to the
  * first race too, and can be skipped at any time (CLAUDE.md §13).
  */
 export function WelcomeScreen() {
@@ -30,61 +29,84 @@ export function WelcomeScreen() {
     router.replace("/");
   };
   if (showing) {
-    return <PracticeView doneLabel="Start my first race" onDone={race} onSkip={race} />;
+    return <FirstMove onRace={race} onSkip={skip} />;
   }
   return (
-    <SafeAreaView style={styles.screen}>
-      <StepHeader onSkip={skip} />
-      <ScrollView contentContainerStyle={styles.content} alwaysBounceVertical={false}>
-        <View style={styles.hero}>
-          <TwinHands />
-          <View style={styles.texts}>
-            <Text
-              style={styles.title}
-              maxFontSizeMultiplier={maxScale.large}
-              accessibilityRole="header"
-            >
-              Solitaire is a race now
-            </Text>
-            <Text style={styles.text}>
-              You and your opponent get the same cards. Clear yours first to win.
-            </Text>
-            <Text style={styles.text}>
-              Your first opponent is a ghost: it plays by itself and is not a live player.
-            </Text>
-          </View>
-        </View>
-      </ScrollView>
-      {/* Not part of what scrolls, so every way on is in sight with large text too. */}
-      <View style={styles.buttons}>
-        <Button label="Show me how" kind="primary" onPress={showHow} />
-        <Button label="I know solitaire" onPress={race} />
+    <View style={styles.screen}>
+      <View style={styles.hero}>
+        <Image
+          style={styles.full}
+          resizeMode="stretch"
+          source={require("../../../assets/club/hall.png")}
+        />
+        <Image
+          style={styles.full}
+          resizeMode="stretch"
+          source={require("../../../assets/club/curtains.png")}
+        />
+        <Animated.Image
+          entering={FadeInLeft.duration(620)}
+          style={styles.king}
+          source={require("../../../assets/club/hearts.png")}
+          resizeMode="contain"
+        />
+        <Animated.Image
+          entering={FadeInRight.duration(620)}
+          style={[styles.king, { left: "51%", width: "48%" }]}
+          source={require("../../../assets/club/spades.png")}
+          resizeMode="contain"
+        />
+        <Image
+          source={require("../../../assets/club/desk.png")}
+          style={styles.desk}
+          resizeMode="stretch"
+        />
+        <Animated.View entering={ZoomIn.duration(500)} style={styles.brand}>
+          <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={styles.logo}>
+            Soli<Text style={{ color: "#ffcc74" }}>Clash</Text>
+          </Text>
+        </Animated.View>
       </View>
-    </SafeAreaView>
+
+      <SafeAreaView edges={["bottom"]} style={styles.footer}>
+        <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.buttons}>
+          <Text style={styles.title} maxFontSizeMultiplier={maxScale.large}>
+            Solitaire, but it’s a race
+          </Text>
+
+          <Button label="Play now" kind="primary" onPress={showHow} />
+          <Button label="I already have an account" kind="plain" onPress={skip} />
+        </ScrollView>
+      </SafeAreaView>
+    </View>
   );
 }
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { flexGrow: 1, paddingHorizontal: 24 },
-  hero: { flexGrow: 1, justifyContent: "center", gap: 32, paddingBottom: 12 },
-  texts: { gap: 12, maxWidth: MAX_CONTENT_WIDTH, alignSelf: "center" },
-  title: {
-    ...type.display,
-    color: colors.text,
-    // A little smaller than the style, because it is a whole sentence.
-    fontSize: 36,
-    lineHeight: 42,
+  hero: { flex: 1, overflow: "hidden" },
+  full: { position: "absolute", width: "100%", height: "100%" },
+  king: { position: "absolute", width: "53%", height: "48%", top: "47%", left: 0 },
+  desk: { position: "absolute", width: "100%", height: "28%", top: "79%" },
+  brand: { position: "absolute", width: "100%", bottom: "51%", paddingHorizontal: 16 },
+  logo: {
+    fontFamily: "Shrikhand",
+    fontSize: 69,
+    letterSpacing: -3.5,
+    color: "#fff1dc",
     textAlign: "center",
+    transform: [{ rotate: "-4deg" }],
+    textShadowColor: "#34191a",
+    textShadowOffset: { width: 0, height: 5 },
+    textShadowRadius: 1,
   },
-  text: { color: colors.textDim, fontSize: 17, lineHeight: 24, textAlign: "center" },
+  footer: { maxHeight: "48%", borderTopWidth: 3, borderColor: "#a87a3c" },
   buttons: {
-    gap: 10,
+    alignSelf: "center",
     width: "100%",
     maxWidth: MAX_CONTENT_WIDTH,
-    alignSelf: "center",
     paddingHorizontal: space.side,
-    paddingTop: 8,
-    paddingBottom: 12,
+    paddingVertical: 14,
+    gap: 12,
   },
+  title: { ...type.title, color: colors.text, textAlign: "center" },
 });

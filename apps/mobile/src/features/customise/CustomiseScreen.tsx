@@ -1,4 +1,5 @@
 import type { CosmeticSlot } from "@solitaire-clash/shared";
+import { useLocalSearchParams } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { account, useAccount } from "../../lib/accountHooks";
@@ -27,13 +28,20 @@ const FILTERS = [
 ] as const;
 
 /** Tap something you own to use it, and something locked to look at it closely and buy it. */
-export function CustomiseScreen({ slot }: { slot: CosmeticSlot }) {
+export function CustomiseScreen({
+  slot,
+  initialFilter = "all",
+}: {
+  slot: CosmeticSlot;
+  initialFilter?: "all" | "owned";
+}) {
   const equipped = useEquipped(slot);
   const snapshot = useAccount((state) => state.account);
   const ownedItems = useAccount((state) => state.ownedItems);
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]["value"]>("all");
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["value"]>(initialFilter);
   /** Stays open after buying, so it can be equipped right there. */
-  const [openedId, setOpenedId] = useState<string | null>(null);
+  const { item } = useLocalSearchParams();
+  const [openedId, setOpenedId] = useState<string | null>(typeof item === "string" ? item : null);
   useEffect(() => {
     account.refresh();
     return () => account.dismissResults();

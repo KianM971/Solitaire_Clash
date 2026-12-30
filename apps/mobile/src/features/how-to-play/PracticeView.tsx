@@ -1,6 +1,6 @@
 import type { Move } from "@solitaire-clash/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { giveFeedback } from "../../lib/feedback";
 import { haptic } from "../../lib/haptics";
@@ -101,18 +101,28 @@ export function PracticeView({ doneLabel, onDone, onSkip, onBack }: PracticeView
       </View>
       <View style={styles.panel}>
         <ScrollView style={styles.scroll} alwaysBounceVertical={false}>
-          <View style={styles.texts} accessible>
-            <Text style={styles.text} maxFontSizeMultiplier={maxScale.label}>
-              {step.text}
-            </Text>
-            {detail !== undefined && (
-              <Text
-                style={[styles.detail, practice.misses > 0 && styles.missed]}
-                maxFontSizeMultiplier={maxScale.label}
-              >
-                {detail}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Image
+              style={{ width: 60, height: 80 }}
+              source={
+                practice.step === STEPS.length - 1
+                  ? require("../../../assets/club/cool.png")
+                  : require("../../../assets/club/hearts.png")
+              }
+            />
+            <View style={[styles.texts, { flex: 1 }]} accessible>
+              <Text style={styles.text} maxFontSizeMultiplier={maxScale.label}>
+                {step.text}
               </Text>
-            )}
+              {detail !== undefined && (
+                <Text
+                  style={[styles.detail, practice.misses > 0 && styles.missed]}
+                  maxFontSizeMultiplier={maxScale.label}
+                >
+                  {detail}
+                </Text>
+              )}
+            </View>
           </View>
         </ScrollView>
         {does.type === "undo" && <Button label="Undo" kind="primary" onPress={press} />}
@@ -125,7 +135,7 @@ export function PracticeView({ doneLabel, onDone, onSkip, onBack }: PracticeView
         )}
         {/* Finding two cards on a board by ear takes long, so there is a button for it. */}
         {does.type === "move" && screenReader && (
-          <Button label="Do it for me" onPress={() => play(does.move)} />
+          <Button kind="primary" label="Do it for me" onPress={() => play(does.move)} />
         )}
       </View>
     </SafeAreaView>
@@ -150,11 +160,13 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.large,
     borderTopRightRadius: radius.large,
     borderCurve: "continuous",
-    backgroundColor: colors.surface,
+    backgroundColor: "#f9e8d4",
+    borderWidth: 2,
+    borderColor: "#a87a3c",
   },
   scroll: { flexGrow: 1, flexShrink: 1 },
   texts: { gap: 6 },
-  text: { ...type.heading, fontSize: 19, color: colors.text },
-  detail: { ...type.body, color: colors.textDim },
-  missed: { color: colors.warning },
+  text: { ...type.heading, fontSize: 19, color: "#341b24" },
+  detail: { ...type.body, color: "#684451" },
+  missed: { color: "#98162d" },
 });
