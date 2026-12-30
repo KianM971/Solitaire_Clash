@@ -167,6 +167,67 @@ test("in every game of a series nobody receives hidden cards, seeds or anything 
   }
 });
 
+test("over a rematch nobody receives hidden cards, seeds or anything about the next deal", async () => {
+  const output = captureOutput();
+  const server = await startTestServer({ slowStart: { startDelayMs: 200 } }, SERIES_SEEDS);
+  try {
+    const [anna, ben] = await startMatch(server.port, "slowStart");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const movesOf = (index: number) =>
+      winningMoves(SERIES_SEEDS[dealNumber(server.store.starts[index]?.dealId)] as string);
+    const { matchId } = await anna.wait("matchFound");
+    await Promise.all([anna.playAll(movesOf(0)), ben.playAll(movesOf(0).slice(0, 20))]);
+    await ben.wait("matchEnd");
+
+    // Anna loses her connection while Ben already waits, which brings extra snapshots.
+    ben.send("rematch", { matchId, wanted: true });
+    await anna.wait("rematchUpdate", 2);
+    await anna.loseConnection();
+    const back = await anna.reconnect();
+    back.send("reconnect", { matchId });
+    await back.wait("rematchUpdate");
+    back.send("rematch", { matchId, wanted: true });
+    const { startsAt } = await back.wait("matchFound");
+    await ben.wait("matchFound", 2);
+    // Neither may the old ID show more than the new one.
+    ben.send("reconnect", { matchId });
+    await ben.wait("reconnect");
+    await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(startsAt));
+    await Promise.all([ben.playAll(movesOf(1)), back.playAll(movesOf(1).slice(0, 20))]);
+    await Promise.all([ben.wait("matchEnd", 2), back.wait("matchEnd")]);
+
+    const { starts } = server.store;
+    expect(new Set(starts.map(({ dealId }) => dealId)).size).toBe(2);
+    const [first, second] = starts.map(({ dealId, transform }) =>
+      winningStates(transform, SERIES_SEEDS[dealNumber(dealId)]),
+    ) as [GameState[], GameState[]];
+    const split = ({ received }: TestPlayer) => {
+      const next = received.findLastIndex(({ type }) => type === "matchFound");
+      return [{ received: received.slice(0, next) }, { received: received.slice(next) }] as const;
+    };
+    const [bensFirst, bensSecond] = split(ben);
+    const [annasBreak, annasSecond] = split(back);
+    // Compares each message with the deal of its match, so a card of the next one is found too.
+    for (const part of [anna, annasBreak, bensFirst]) checkMessages(part, first);
+    for (const part of [annasSecond, bensSecond]) {
+      expect(part.received.length).toBeGreaterThan(20);
+      checkMessages(part, second);
+    }
+    for (const { frames, received } of [anna, back, ben]) {
+      expect(frames.every((frame) => frame[0] === ROOM_DATA)).toBe(true);
+      expect(frames).toHaveLength(received.length);
+      const bytes = Buffer.concat(frames).toString("latin1");
+      for (const secret of [...SERIES_SEEDS, "dev-", "seed", "transform", "swap", "dealId"]) {
+        expect(bytes).not.toContain(secret);
+      }
+    }
+    for (const seed of SERIES_SEEDS) expect(output.join("\n")).not.toContain(seed);
+    expect(output.join("\n")).not.toMatch(/suit|rank|swap/);
+  } finally {
+    await server.stop();
+  }
+});
+
 function dealNumber(dealId = ""): number {
   return Number(dealId.replace("dev-", ""));
 }
@@ -223,6 +284,16 @@ function checkMessages(player: Pick<TestPlayer, "received">, states: readonly Ga
         );
         expect(cardsIn(message)).toEqual([]);
         break;
+      case "rematchUpdate": {
+        const { wantedBy, ...rest } = message;
+        expect(rest).toEqual({
+          matchId: expect.any(String),
+          expiresAt: expect.any(Number),
+          closed: null,
+        });
+        for (const id of wantedBy) expect(["guest-anna", "guest-ben"]).toContain(id);
+        break;
+      }
       case "economyEvent":
         expect(Object.keys(message).sort()).toEqual(
           ["balances", "changes", "createdAt", "id", "items", "matchId", "reason", "type"].sort(),

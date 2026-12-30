@@ -243,3 +243,21 @@ test("in a single game, a player who has cleared the deal may leave and still wi
     penalty.mockRestore();
   }
 });
+
+test("a rematch is allowed only after a real result in an unrated mode", () => {
+  for (const [mode, allowed] of [
+    ["friend", true],
+    ["casual", true],
+    ["bestOf3", false],
+    ["ranked", false],
+  ] as const) {
+    const series = createSeries("bestOf3", mode);
+    finish(series, "anna");
+    expect(series.allowsRematch).toBe(false); // Another game is due.
+    series.leave("ben", "quit", 5_000);
+    expect(series.allowsRematch, mode).toBe(allowed);
+  }
+  const aborted = createSeries("single");
+  aborted.abort(1_000);
+  expect(aborted.allowsRematch).toBe(false);
+});

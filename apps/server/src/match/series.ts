@@ -57,6 +57,11 @@ export class Series {
     return this.#result;
   }
 
+  /** Whether the players may play again: not after a rated match, and not after an aborted one. */
+  get allowsRematch(): boolean {
+    return this.#result !== null && this.#result.reason !== "aborted" && !this.match.rules.rated;
+  }
+
   get isBetweenGames(): boolean {
     return this.#nextGameAt !== null;
   }
