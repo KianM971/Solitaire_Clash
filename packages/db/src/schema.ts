@@ -38,8 +38,9 @@ import { authUsers } from "drizzle-orm/supabase";
  * the game server connects as the table owner and is not affected.
  *
  * Triggers and other things Drizzle cannot express are in migrations/0001_guards.sql,
- * migrations/0004_series_seats.sql and migrations/0006_ledger_balances_checked.sql. The README
- * explains them, and what happens to each table when an account is deleted.
+ * migrations/0004_series_seats.sql, migrations/0006_ledger_balances_checked.sql and
+ * migrations/0008_name_changed_once.sql. The README explains them, and what happens to each table
+ * when an account is deleted.
  */
 
 export const matchMode = pgEnum("match_mode", [
@@ -119,6 +120,8 @@ export const profiles = pgTable(
       .primaryKey()
       .references(() => authUsers.id, { onDelete: "cascade" }),
     displayName: text().notNull(),
+    /** When the player used the one name change. Null while the name is the automatic one. */
+    nameChangedAt: time(),
     createdAt: time().notNull().defaultNow(),
   },
   (t) => [check("profiles_display_name_not_blank", sql`btrim(${t.displayName}) <> ''`)],

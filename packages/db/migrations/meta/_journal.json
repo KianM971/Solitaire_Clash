@@ -50,6 +50,20 @@
       "when": 1798650595419,
       "tag": "0006_ledger_balances_checked",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798654480672,
+      "tag": "0007_name_changed_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798654483083,
+      "tag": "0008_name_changed_once",
+      "breakpoints": true
     }
   ]
 }
