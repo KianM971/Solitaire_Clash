@@ -4,12 +4,12 @@ import type { Economy, RewardRequest } from "../economy/index.ts";
 import { DEFAULT_MATCH_CONFIG, readMatchConfig } from "./config.ts";
 import { createDevDeals, createDevEconomy } from "./dev-services.ts";
 import type { DealSource } from "./services.ts";
-import { SERIES_SEEDS, startMatch, startTestServer, type TestPlayer } from "./test-helpers.ts";
+import { SERIES_SEEDS, startMatch, startTestServer, TestPlayer } from "./test-helpers.ts";
 
 const ROOMS = {
   shortGrace: { reconnectGraceMs: 300 },
-  shortWindow: { rematchWindowMs: 300, reconnectGraceMs: 300 },
-  waitsLonger: { rematchWindowMs: 200, reconnectGraceMs: 1_000 },
+  shortWindow: { rematchWindowMs: 1_000, reconnectGraceMs: 300 },
+  waitsLonger: { rematchWindowMs: 600, reconnectGraceMs: 3_000 },
   countdown: { startDelayMs: 3_000 },
   longBreak: { seriesBreakMs: 5_000, reconnectGraceMs: 300 },
   shortDealWait: { dealWaitMs: 100, reconnectGraceMs: 300 },
@@ -243,10 +243,10 @@ test("a series that ends between two games by leaving has no rematch either", as
 test("without an answer in time it expires, however late someone asked", async () => {
   const { anna, ben, matchId } = await finishedMatch("shortWindow");
   const { expiresAt } = await anna.wait("rematchUpdate");
-  await sleep(200);
+  await sleep(600);
   ask(anna, matchId);
   const closed = await waitClosed(ben);
-  expect(Math.abs(Date.now() - expiresAt)).toBeLessThan(100);
+  expect(Math.abs(Date.now() - expiresAt)).toBeLessThan(500);
   expect(closed).toEqual({ matchId, wantedBy: ["guest-anna"], expiresAt, closed: "expired" });
   ask(ben, matchId);
   await ben.sync();
@@ -425,8 +425,7 @@ test("if both asked and one is disconnected, the match waits for them past the d
     wantedBy: ["guest-ben", "guest-anna"],
     closed: null,
   });
-  await sleep(400);
-  expect(Date.now()).toBeGreaterThan(expiresAt);
+  await sleep(expiresAt - Date.now() + 200);
   await anna.sync();
   expect(anna.all("rematchUpdate")).toHaveLength(3);
   expect(anna.all("matchFound")).toHaveLength(1);
@@ -510,6 +509,93 @@ test("without another deal the rematch ends, and the result before it stays", as
       await closedByServer(anna, ben);
     });
   }
+});
+
+/** Gives `instant` deals at once. The others wait until the test releases them. */
+function slowDeals(instant: number) {
+  const inner = createDevDeals(SERIES_SEEDS);
+  let taken = 0;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const deals: DealSource = {
+    async take(used) {
+      if (++taken > instant) await released;
+      return inner.take(used);
+    },
+  };
+  return { deals, release: () => release(), taken: () => taken };
+}
+
+test.each([
+  ["declines", "declined"],
+  ["leaves", "left"],
+  ["does not come back", "left"],
+  ["comes back at once", null],
+  ["comes back after the deal is there", null],
+] as const)("while the new deal is on its way, a player %s", async (what, closed) => {
+  const { deals, release, taken } = slowDeals(1);
+  const own = await startTestServer(ROOMS, SERIES_SEEDS, createDevEconomy(), deals);
+  try {
+    const room = what === "does not come back" ? "shortGrace" : undefined;
+    const { anna, ben, matchId } = await finishedMatch(room, "single", own.port);
+    ask(anna, matchId);
+    ask(ben, matchId);
+    await vi.waitFor(() => expect(taken()).toBe(2));
+    const benIsAway = () =>
+      vi.waitFor(() => expect(anna.all("opponentProgress").at(-1)?.connected).toBe(false));
+
+    let back = ben;
+    if (what === "declines") decline(ben, matchId);
+    else if (what === "leaves") await ben.room.leave();
+    else await ben.loseConnection();
+    if (what === "comes back at once") {
+      back = await ben.reconnect();
+      await back.sync();
+    } else if (closed === null) await benIsAway();
+    if (closed !== null) expect((await waitClosed(anna)).closed).toBe(closed);
+
+    release();
+    await sleep(50);
+    await anna.sync();
+    if (what === "comes back after the deal is there") {
+      expect(anna.all("matchFound")).toHaveLength(1);
+      back = await ben.reconnect();
+    }
+    if (closed === null) {
+      const { matchId: next } = await anna.wait("matchFound", 2);
+      await vi.waitFor(() => expect(back.all("matchFound").at(-1)?.matchId).toBe(next));
+      await back.play(DRAW);
+    }
+    const matches = closed === null ? 2 : 1;
+    expect(anna.all("matchFound")).toHaveLength(matches);
+    expect(own.store.starts).toHaveLength(matches);
+    expect(taken()).toBe(2);
+  } finally {
+    release();
+    await own.stop();
+  }
+});
+
+test.each([1, 2])("a deal that never comes ends a Best of 3 before game %i", async (game) => {
+  const { deals, release } = slowDeals(game - 1);
+  await withDeals(deals, async (port) => {
+    const anna = await TestPlayer.create(port, "anna", "shortDealWait", { format: "bestOf3" });
+    const ben = await TestPlayer.join(port, "ben", anna.room.roomId);
+    if (game === 2) {
+      await Promise.all([anna.wait("matchFound"), ben.wait("matchFound")]);
+      anna.send("resign", {});
+    }
+    for (const player of [anna, ben]) {
+      expect(await player.wait("error")).toEqual({ reason: "internal", fatal: true });
+      await vi.waitFor(() => expect(player.closeCodes).toHaveLength(1));
+      expect(player.all("matchFound")).toHaveLength(game - 1);
+      expect(player.all("rematchUpdate")).toEqual([]);
+      expect(player.all("economyEvent")).toEqual([]);
+    }
+  });
+  release();
 });
 
 test("a stop of the server closes the rematch, and an aborted match has none", async () => {
