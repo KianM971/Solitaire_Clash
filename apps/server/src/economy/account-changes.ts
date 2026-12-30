@@ -50,7 +50,7 @@ export function watchStore(inner: EconomyStore): {
 function recordChanges(tx: EconomyTransaction, changed: Set<string>): EconomyTransaction {
   return {
     getAccount: (playerId) => tx.getAccount(playerId),
-    findEntry: (key) => tx.findEntry(key),
+    findEntry: (playerId, key) => tx.findEntry(playerId, key),
     listEntries: (playerId) => tx.listEntries(playerId),
     appendEntry: async (entry) => {
       await tx.appendEntry(entry);

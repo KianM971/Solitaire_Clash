@@ -75,7 +75,7 @@ async function findClaimedDay(
   playerId: string,
   time: number,
 ): Promise<number | null> {
-  const entry = await tx.findEntry(rewardKey("streak", playerId, loginSourceId(time)));
+  const entry = await tx.findEntry(playerId, rewardKey("streak", loginSourceId(time)));
   return entry === null ? null : LOGIN_REWARD_IDS.indexOf(entry.rewardId ?? "") + 1;
 }
 

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Balances } from "@solitaire-clash/shared";
 import type {
   EconomyStore,
@@ -13,6 +14,7 @@ const NO_BALANCES: Balances = { coins: 0, gems: 0, xp: 0 };
 export function createMemoryStore(): EconomyStore {
   const balances = new Map<string, Balances>();
   const items = new Map<string, Map<string, number>>();
+  /** By player and key, see `entryId`. */
   const entries = new Map<string, LedgerEntry>();
   const equipped = new Map<string, EquippedCosmetics>();
   const tableMatches = new Map<string, TableMatch>();
@@ -45,16 +47,19 @@ export function createMemoryStore(): EconomyStore {
             .filter(([, count]) => count > 0)
             .map(([itemId, count]) => ({ itemId, count })),
         })),
-      findEntry: (idempotencyKey) => access(() => entries.get(idempotencyKey) ?? null),
+      findEntry: (playerId, idempotencyKey) =>
+        access(() => entries.get(entryId(playerId, idempotencyKey)) ?? null),
       listEntries: (playerId) =>
         access(() => [...entries.values()].filter((entry) => entry.playerId === playerId)),
       appendEntry: (entry) =>
         access(() => {
-          if (entries.has(entry.idempotencyKey)) throw new Error("Duplicate idempotency key");
+          const id = entryId(entry.playerId, entry.idempotencyKey);
+          if (entries.has(id)) throw new Error("Duplicate idempotency key");
           const copy = structuredClone(entry);
           const owned = items.get(copy.playerId) ?? new Map<string, number>();
+          checkResult(copy, balances.get(copy.playerId) ?? NO_BALANCES, owned);
           items.set(copy.playerId, owned);
-          set(entries, copy.idempotencyKey, copy);
+          set(entries, id, copy);
           set(balances, copy.playerId, copy.event.balances);
           for (const { itemId, count } of copy.itemCounts) set(owned, itemId, count);
         }),
@@ -86,4 +91,25 @@ export function createMemoryStore(): EconomyStore {
       return result;
     },
   };
+}
+
+function entryId(playerId: string, idempotencyKey: string): string {
+  return JSON.stringify([playerId, idempotencyKey]);
+}
+
+/** Like the database, refuses an entry whose balances or counts do not follow from the account. */
+function checkResult(
+  { event, itemCounts }: LedgerEntry,
+  before: Balances,
+  owned: ReadonlyMap<string, number>,
+): void {
+  const balances = { ...before };
+  for (const { currency, amount } of event.changes) balances[currency] += amount;
+  const counts = event.items.map(({ itemId, quantity }) => ({
+    itemId,
+    count: (owned.get(itemId) ?? 0) + quantity,
+  }));
+  if (!isDeepStrictEqual(event.balances, balances) || !isDeepStrictEqual(itemCounts, counts)) {
+    throw new Error("The entry does not follow from the account");
+  }
 }

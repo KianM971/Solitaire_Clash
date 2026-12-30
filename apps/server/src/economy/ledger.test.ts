@@ -1,8 +1,13 @@
 import type { BalanceChange } from "@solitaire-clash/shared";
 import { describe, expect, test } from "vitest";
 import { createLedger, keyFrom } from "./ledger.ts";
-import { createMemoryStore } from "./memory-store.ts";
-import { createBusyStore, createTestEconomy, draft, giveCoins } from "./test-helpers.ts";
+import {
+  createBusyStore,
+  createTestEconomy,
+  createTestStore,
+  draft,
+  giveCoins,
+} from "./test-helpers.ts";
 
 const MAX = Number.MAX_SAFE_INTEGER;
 
@@ -20,9 +25,9 @@ describe("apply", () => {
       playerId: "anna",
       isNew: true,
       event: {
-        type: "rewardGranted",
-        reason: "quest",
-        matchId: null,
+        type: "purchase",
+        purchaseId: "key",
+        productId: "fake",
         id: "entry-2",
         createdAt: 2_000,
         changes,
@@ -98,6 +103,7 @@ describe("apply", () => {
     ["an empty item id", draft("anna", "k", [], [{ itemId: "", quantity: 1 }])],
     ["an empty player id", draft("", "k", [{ currency: "coins", amount: 1 }])],
     ["an empty key", draft("anna", "", [{ currency: "coins", amount: 1 }])],
+    ["a key with the player id", draft("anna", "for anna", [{ currency: "coins", amount: 1 }])],
     [
       "a currency listed twice",
       draft("anna", "k", [
@@ -155,6 +161,22 @@ describe("idempotency keys", () => {
     expect(await ledger.apply(spend)).toEqual({ ...first, isNew: false });
   });
 
+  test("belong to one player: another one can have the same key", async () => {
+    const { ledger, clock } = createTestEconomy();
+    const first = await ledger.apply(original);
+    clock.time += 1;
+    const other = await ledger.apply({ ...original, playerId: "ben" });
+    expect(other).toMatchObject({ playerId: "ben", isNew: true, event: { createdAt: 1_001 } });
+    expect(await ledger.apply(original)).toEqual({ ...first, isNew: false });
+    expect(await ledger.apply({ ...original, playerId: "ben" })).toEqual({
+      ...other,
+      isNew: false,
+    });
+    for (const playerId of ["anna", "ben"]) {
+      expect((await ledger.getAccount(playerId)).balances.coins).toBe(1);
+    }
+  });
+
   test("do not depend on the order of changes", async () => {
     const { ledger } = createTestEconomy();
     await ledger.apply(original);
@@ -164,7 +186,6 @@ describe("idempotency keys", () => {
   });
 
   test.each([
-    ["player", { ...original, playerId: "ben" }],
     ["reward", { ...original, rewardId: "other" }],
     ["reason", { ...original, event: { ...original.event, reason: "chest" as const } }],
     ["match", { ...original, event: { ...original.event, matchId: "m" } }],
@@ -209,7 +230,7 @@ describe("applyIn", () => {
 });
 
 test("uses the real clock and unique ids by default", async () => {
-  const ledger = createLedger({ store: createMemoryStore() });
+  const ledger = createLedger({ store: createTestStore() });
   const before = Date.now();
   const a = await ledger.apply(draft("anna", "a", [{ currency: "coins", amount: 1 }]));
   const b = await ledger.apply(draft("anna", "b", [{ currency: "coins", amount: 1 }]));
