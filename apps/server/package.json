@@ -11,7 +11,8 @@
     "start": "node src/main.ts",
     "import-deals": "node --env-file-if-exists=../../packages/db/.env src/storage/import-deals.ts",
     "typecheck": "tsc",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:postgres": "vitest run src/storage/real-postgres.test.ts"
   },
   "dependencies": {
     "@colyseus/core": "^0.18.30",
