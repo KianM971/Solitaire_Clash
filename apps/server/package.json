@@ -9,6 +9,7 @@
     "dev:wifi": "node src/dev-wifi.ts",
     "dev:check": "node src/dev-check.ts",
     "start": "node src/main.ts",
+    "import-deals": "node --env-file-if-exists=../../packages/db/.env src/storage/import-deals.ts",
     "typecheck": "tsc",
     "test": "vitest run"
   },

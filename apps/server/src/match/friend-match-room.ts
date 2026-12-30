@@ -263,7 +263,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       } else {
         this.#series.startGame(game);
       }
-      const { match } = this.#series;
+      const { match, state } = this.#series;
       this.#gameDue = false;
       this.#resultSent = false;
       this.#deal = null;
@@ -275,6 +275,9 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
         services.store.matchStarted({
           matchId: match.matchId,
           mode: match.mode,
+          format: match.format,
+          seriesId: state?.seriesId ?? null,
+          gameNumber: state?.gameNumber ?? null,
           playerIds: [host.info.playerId, friend.info.playerId],
           dealId,
           transform,

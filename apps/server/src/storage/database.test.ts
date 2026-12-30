@@ -1,0 +1,146 @@
+import { inspect } from "node:util";
+import { type Database, deals, profiles, sql } from "@solitaire-clash/db";
+import { createTestDatabase } from "@solitaire-clash/db/test-database";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { EconomyError } from "../economy/index.ts";
+import { inTransaction, StorageError, safely } from "./database.ts";
+import { postgresError, type TestDatabase } from "./test-helpers.ts";
+
+let t: TestDatabase;
+beforeAll(async () => {
+  t = await createTestDatabase();
+}, 60_000);
+afterAll(() => t.client.close());
+
+const SEED = "5eed".repeat(16);
+const deal = { seed: SEED, drawCount: 1, difficulty: 1, solutionLength: 100 } as const;
+
+/** Makes Postgres itself send an error with this code. */
+const raise = (tx: Database, code: string) =>
+  tx.execute(sql.raw(`do $$ begin raise exception 'x' using errcode = '${code}'; end $$`));
+
+describe("inTransaction", () => {
+  test("is serializable", async () => {
+    const level = await inTransaction(t.db, async (tx) => {
+      const id = await tx
+        .select({ level: sql`current_setting('transaction_isolation')` })
+        .from(sql`(values (1)) as one`);
+      return id[0]?.level;
+    });
+    expect(level).toBe("serializable");
+  });
+
+  test.each(["40001", "40P01"])(
+    "runs again after the error %s, and undoes the lost run",
+    async (code) => {
+      const playerId = await t.addPlayer();
+      let runs = 0;
+      const result = await inTransaction(t.db, async (tx) => {
+        runs++;
+        await tx
+          .update(profiles)
+          .set({ displayName: `run ${runs}` })
+          .where(sql`id = ${playerId}`);
+        if (runs < 4) await raise(tx, code);
+        return runs;
+      });
+      expect(result).toBe(4);
+      const names = await t.db.select().from(profiles).where(sql`id = ${playerId}`);
+      expect(names).toMatchObject([{ displayName: "run 4" }]);
+    },
+  );
+
+  test("runs again if only the commit fails", async () => {
+    let commits = 0;
+    const db = {
+      transaction: (work, config) =>
+        t.db.transaction(async (tx) => {
+          const result = await work(tx);
+          // Not wrapped by Drizzle, because no query failed.
+          if (++commits === 1) throw postgresError("40001");
+          return result;
+        }, config),
+    } as Pick<Database, "transaction"> as Database;
+    expect(await inTransaction(db, async () => "done")).toBe("done");
+    expect(commits).toBe(2);
+  });
+
+  test("runs again after a unique violation only if a race can cause it", async () => {
+    const insertTwice = (constraints: readonly string[]) => {
+      let runs = 0;
+      const result = inTransaction(
+        t.db,
+        async (tx) => {
+          if (++runs === 1) await tx.insert(deals).values([deal, deal]);
+        },
+        constraints,
+      );
+      return { result, runs: () => runs };
+    };
+    const race = insertTwice(["deals_seed_draw_count_unique"]);
+    await race.result;
+    expect(race.runs()).toBe(2);
+    const bug = insertTwice(["other"]);
+    await expect(bug.result).rejects.toMatchObject({
+      name: "StorageError",
+      code: "23505",
+      constraint: "deals_seed_draw_count_unique",
+    });
+    expect(bug.runs()).toBe(1);
+  });
+
+  test("gives up when it loses every time", async () => {
+    let runs = 0;
+    const hopeless = inTransaction(t.db, async (tx) => {
+      runs++;
+      await raise(tx, "40001");
+    });
+    await expect(hopeless).rejects.toMatchObject({ name: "StorageError", code: "40001" });
+    expect(runs).toBe(10);
+  });
+
+  test.each([
+    new EconomyError("insufficientFunds", "Not enough coins", "anna"),
+    new EconomyError("conflict", "Used before"),
+    new Error("a bug"),
+  ])("passes on %s unchanged, without another run", async (error) => {
+    let runs = 0;
+    const failing = inTransaction(t.db, async () => {
+      runs++;
+      throw error;
+    });
+    await expect(failing).rejects.toBe(error);
+    expect(runs).toBe(1);
+  });
+});
+
+describe("errors never show the values of a query", () => {
+  /** Everything that a log could show, hidden properties included. */
+  const everythingIn = (error: unknown) =>
+    inspect(error, { showHidden: true, depth: Number.POSITIVE_INFINITY }) + JSON.stringify(error);
+  const errorOf = (failing: Promise<unknown>) =>
+    failing.then(
+      () => expect.unreachable(),
+      (error: unknown) => error,
+    );
+  const insertWrong = (db: Database) => db.insert(deals).values({ ...deal, solutionLength: 0 });
+  const insertTwice = (db: Database) => db.insert(deals).values([deal, deal]);
+
+  test("the errors of Drizzle do, so they must not get out", async () => {
+    expect(everythingIn(await errorOf(insertWrong(t.db).execute()))).toContain(SEED);
+  });
+
+  test.each([
+    ["a rejected row", insertWrong, "deals_solution_length_positive"],
+    ["a duplicate", insertTwice, "deals_seed_draw_count_unique"],
+  ])("%s", async (_, query, constraint) => {
+    for (const error of [
+      await errorOf(safely(() => query(t.db))),
+      await errorOf(inTransaction(t.db, async (tx) => void (await query(tx)))),
+    ]) {
+      expect(error).toBeInstanceOf(StorageError);
+      expect(error).toMatchObject({ constraint });
+      expect(everythingIn(error)).not.toContain(SEED.slice(0, 8));
+    }
+  });
+});
