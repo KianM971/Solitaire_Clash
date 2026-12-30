@@ -9,11 +9,16 @@
  * Then both agree on a rematch, which the host leaves after a few moves. Two other players start a
  * match that the host gives up, because that must earn nothing.
  *
+ * Without other settings, the players log in as the guests of a test server. For the online server,
+ * set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (the public one) and CHECK_POOL_FILE (the pool file that
+ * was loaded into its database). The players are then real guests, and are deleted at the end.
+ *
  * This is a second opinion on the server. It is written from the contract in /packages/shared and
  * must not use any of the server's own code. It never prints a seed, a deal or a transform.
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { Client, type Room } from "@colyseus/sdk";
@@ -62,9 +67,10 @@ import {
   validateMove,
 } from "@solitaire-clash/shared";
 import { createSolver, type PoolRecord, parsePool } from "@solitaire-clash/solver";
+import { signInAsGuest } from "./dev-check-login.ts";
 import { findMessageProblem, type ReceivedMessage } from "./dev-check-messages.ts";
 
-const POOL_FILE = new URL("../../../packages/solver/pools/dev-draw-1.jsonl", import.meta.url);
+const DEV_POOL_FILE = new URL("../../../packages/solver/pools/dev-draw-1.jsonl", import.meta.url);
 /** A best of 3 takes longer, mostly because of its breaks. */
 const totalLimitMs = (format: MatchFormat) => (format === "bestOf3" ? 120_000 : 60_000);
 const ANSWER_LIMIT_MS = 10_000;
@@ -84,6 +90,8 @@ const MOVES_PER_GROUP = 5;
 const GROUP_PAUSE_MS = 100;
 /** How long to look for a reward that must not come. The others take a few milliseconds. */
 const NO_REWARD_MS = 500;
+/** The server waits up to 10 seconds until the last match is saved, and then asks Supabase. */
+const DELETE_LIMIT_MS = 30_000;
 /** Enough moves for a reward after a normal loss (CLAUDE.md §10). */
 const MOVES_BEFORE_FORFEIT = 12;
 
@@ -126,17 +134,17 @@ class Player {
   /** What the account room sent, oldest first. */
   readonly accounts: AccountSnapshot[] = [];
   #accountRoom: Room | null = null;
+  #isDeleted = false;
   #room: Room | null = null;
   #game: GameHistory<PredictedState> | null = null;
   #unanswered: Unanswered[] = [];
   #undos = 0;
   #problem: Error | null = null;
 
-  constructor(name: string, address: string) {
+  constructor(name: string, address: string, token: string) {
     this.name = name;
     this.client = new Client(address);
-    // A random name, so that two checks at the same time are different players.
-    this.client.auth.token = `guest:check-${name}-${randomBytes(3).toString("hex")}`;
+    this.client.auth.token = token;
   }
 
   /** The messages of the last game. */
@@ -187,6 +195,7 @@ class Player {
     room.reconnection.enabled = false;
     room.onMessage("*", (type, payload) => {
       if (type === "account") this.accounts.push(payload as AccountServerMessages["account"]);
+      else if (type === "accountDeleted") this.#isDeleted = true;
       // The reward for a match belongs into the match room.
       else this.#problem ??= new Error(`the ${this.name}'s account room sent ${String(type)}`);
     });
@@ -332,6 +341,16 @@ class Player {
     if (room !== null) await Promise.race([room.leave(), sleep(2_000)]);
   }
 
+  /** Also after a failure, so this looks at nothing else. False if the account may still be there. */
+  async deleteAccount(): Promise<boolean> {
+    const account = this.#accountRoom;
+    if (account === null) return false;
+    account.send("deleteAccount", {});
+    const giveUpAt = Date.now() + DELETE_LIMIT_MS;
+    while (!this.#isDeleted && Date.now() < giveUpAt) await sleep(50);
+    return this.#isDeleted;
+  }
+
   async leave(): Promise<void> {
     const account = this.#accountRoom;
     this.#accountRoom = null;
@@ -406,18 +425,31 @@ interface KnownDeal {
 }
 
 function readPool(): PoolRecord[] {
+  const file = process.env.CHECK_POOL_FILE;
   let text: string;
   try {
-    text = readFileSync(POOL_FILE, "utf8");
+    // pnpm starts scripts in the folder of the package. INIT_CWD is where the person typed it.
+    text = readFileSync(file ? resolve(process.env.INIT_CWD ?? "", file) : DEV_POOL_FILE, "utf8");
   } catch {
-    throw new Error("packages/solver/pools/dev-draw-1.jsonl is missing. Run pnpm server:wifi once");
+    throw new Error(
+      file
+        ? "the file in CHECK_POOL_FILE cannot be read"
+        : "packages/solver/pools/dev-draw-1.jsonl is missing. Run pnpm server:wifi once",
+    );
   }
   return parsePool(text);
 }
 
 /** The pool deals that look like this at the start. Almost always there is just one. */
 function findDeals(pool: readonly PoolRecord[], start: VisibleState): KnownDeal[] {
-  return pool.flatMap(({ seed, drawCount }) =>
+  // The swaps change no ranks. Comparing those first is much faster in a large pool.
+  const ranksOf = ({ tableau }: VisibleState) =>
+    tableau.flatMap(({ faceUp }) => faceUp.map(({ rank }) => rank)).join();
+  const similar = pool.filter(
+    ({ seed, drawCount }) =>
+      ranksOf(toVisibleState(createGame(createDeal(seed), { drawCount }))) === ranksOf(start),
+  );
+  return similar.flatMap(({ seed, drawCount }) =>
     DEAL_TRANSFORMS.map((transform) => ({
       seed,
       transform,
@@ -808,8 +840,9 @@ async function startPlaying(
   let deals = findDeals(pool, state);
   check(
     deals.length > 0,
-    "the server's deal is not in packages/solver/pools/dev-draw-1.jsonl, so it is not a verified " +
-      "deal. Run this check on the server's computer, and restart the server if the file is newer",
+    "the server's deal is not in the pool file, so it is not a verified deal. For a test server, " +
+      "run this check on the same computer, and restart the server if the file is newer. For the " +
+      "online server, set CHECK_POOL_FILE to the file that was loaded",
   );
   ok("the deal is one of the verified deals from the pool");
 
@@ -1220,11 +1253,36 @@ function readFormat(text = "single"): MatchFormat {
   return format;
 }
 
+/** Returns how each new player gets a login token. */
+function readLogin(): {
+  readonly isOnline: boolean;
+  readonly logIn: (name: string) => Promise<string>;
+} {
+  const { SUPABASE_URL: url, SUPABASE_PUBLISHABLE_KEY: key } = process.env;
+  if (!url && !key) {
+    // A random name, so that two checks at the same time are different players.
+    const logIn = async (name: string) => `guest:check-${name}-${randomBytes(3).toString("hex")}`;
+    return { isOnline: false, logIn };
+  }
+  check(
+    !!url && !!key && URL.canParse(url),
+    "for the online server, SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are both needed",
+  );
+  return { isOnline: true, logIn: () => signInAsGuest(url, key) };
+}
+
 async function main(): Promise<void> {
   const address = readAddress(process.argv[2]);
   const format = readFormat(process.argv[3]);
-  const create = (name: string) => new Player(name, address);
-  const players: Players = [create("host"), create("friend"), create("host"), create("friend")];
+  const { isOnline, logIn } = readLogin();
+  const create = async (name: string) => new Player(name, address, await logIn(name));
+  const players: Players = [
+    await create("host"),
+    await create("friend"),
+    await create("host"),
+    await create("friend"),
+  ];
+  let areDeleted = !isOnline;
   const limitMs = totalLimitMs(format);
   const limit = new AbortController();
   try {
@@ -1235,8 +1293,15 @@ async function main(): Promise<void> {
         throw new Error(`the check took longer than ${limitMs / 1000} seconds`);
       }),
     ]);
+    if (isOnline) {
+      const deleted = await Promise.all(players.map((player) => player.deleteAccount()));
+      areDeleted = true;
+      check(!deleted.includes(false), "the server did not delete the accounts of this check");
+      ok("the four guests of this check are deleted again");
+    }
   } finally {
     limit.abort();
+    if (!areDeleted) await Promise.all(players.map((player) => player.deleteAccount()));
     // After a failure the match may still run, and leaving ends it for the server too.
     await Promise.all(players.map((player) => player.leave()));
   }

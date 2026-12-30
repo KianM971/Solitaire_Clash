@@ -1,5 +1,6 @@
-import { spawnSync } from "node:child_process";
-import { connect } from "node:net";
+import { spawn } from "node:child_process";
+import { type AddressInfo, connect, createServer } from "node:net";
+import { TEST_CERTIFICATE } from "@solitaire-clash/db/test-certificate";
 import { afterEach, expect, test, vi } from "vitest";
 import { DEFAULT_MATCH_CONFIG, readMatchConfig } from "./match/config.ts";
 import {
@@ -65,45 +66,94 @@ test("a server that shuts down ends its matches without a winner", async () => {
 });
 
 /** Runs one of the scripts for production until it ends, with only these settings. */
-function runOnline(script: string, settings: Record<string, string>) {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [`src/${script}`], {
+async function runOnline(script: string, settings: Record<string, string>) {
+  const child = spawn(process.execPath, [`src/${script}`], {
     cwd: new URL("..", import.meta.url),
-    encoding: "utf8",
     env: { SystemRoot: process.env.SystemRoot, NODE_ENV: "production", PORT: "0", ...settings },
   });
-  return { status, output: stdout + stderr };
+  let output = "";
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.on("data", (data) => {
+      output += data;
+    });
+  }
+  const status = await new Promise((resolve) => child.on("close", resolve));
+  return { status, output };
 }
 
-test("production does not start without its settings, and names all of them", () => {
-  for (const script of ["main.ts", "release.ts"]) {
-    const { status, output } = runOnline(script, {
-      SUPABASE_URL: "secret-value",
-      RECONNECT_GRACE_SECONDS: "secret-value",
-    });
+const SCRIPTS = ["main.ts", "release.ts"];
+
+/** Every value has a part that must never be seen. */
+const SETTINGS = {
+  DATABASE_URL: "postgresql://user-hidden:pass-hidden@host-hidden.example:5432/name-hidden",
+  DATABASE_CA_CERT: Buffer.from(TEST_CERTIFICATE).toString("base64"),
+  SUPABASE_URL: "https://project-hidden.supabase.co",
+  SUPABASE_SECRET_KEY: "sb_secret_hidden",
+};
+
+test("production does not start without its settings, and names all of them", async () => {
+  for (const script of SCRIPTS) {
+    const { status, output } = await runOnline(script, { RECONNECT_GRACE_SECONDS: "hidden" });
     expect(status).toBe(1);
     expect(output).toContain("start. These settings are missing or wrong:");
     for (const problem of [
       "DATABASE_URL is missing",
       "DATABASE_CA_CERT is missing",
-      "SUPABASE_URL is malformed",
+      "SUPABASE_URL is missing",
       "SUPABASE_SECRET_KEY is missing",
       "RECONNECT_GRACE_SECONDS must be",
     ]) {
       expect(output).toContain(`- ${problem}`);
     }
-    expect(output).not.toContain("secret-value");
+    expect(output).not.toContain("hidden");
   }
 });
 
-test("a release without a database fails at once, and does not say where it should be", () => {
-  const { status, output } = runOnline("release.ts", {
-    DATABASE_URL: "postgresql://postgres:secret-value@127.0.0.1:1/postgres", // Nothing is there.
-    SUPABASE_URL: "https://supabase.example",
-    SUPABASE_SECRET_KEY: "sb_secret_value",
+test("values in the wrong settings are never shown", async () => {
+  const names = Object.keys(SETTINGS);
+  const values = Object.values(SETTINGS);
+  const runs = [1, 2, 3].flatMap((shift) =>
+    SCRIPTS.map(async (script) => {
+      const swapped = names.map((name, index) => [name, values[(index + shift) % 4] as string]);
+      const { status, output } = await runOnline(script, Object.fromEntries(swapped));
+      expect(status).toBe(1);
+      for (const name of names) expect(output).toContain(`- ${name}`);
+      expect(output).not.toMatch(/hidden/);
+      expect(output).not.toContain(SETTINGS.DATABASE_CA_CERT.slice(0, 20));
+    }),
+  );
+  await Promise.all(runs);
+});
+
+test("a database that refuses the login stops the start, and nothing it says is shown", async () => {
+  const text = 'SFATAL\0C28P01\0Mpassword authentication failed for user "user-hidden"\0\0';
+  const refusal = Buffer.from(`E....${text}`);
+  refusal.writeInt32BE(text.length + 4, 1);
+  const database = createServer((socket) => {
+    socket.on("error", () => {});
+    socket.once("data", () => socket.end(refusal));
   });
-  expect(status).toBe(1);
-  expect(output).toContain("The database query failed (ECONNREFUSED)");
-  expect(output).not.toMatch(/secret|127\.0\.0\.1/);
+  await new Promise<void>((resolve) => database.listen(0, "127.0.0.1", resolve));
+  const { port } = database.address() as AddressInfo;
+  const DATABASE_URL = `postgresql://user-hidden:pass-hidden@127.0.0.1:${port}/name-hidden`;
+  try {
+    for (const [certificate, code] of [
+      ["", "28P01"],
+      // It has no encryption, so it does not even get the user's name.
+      [SETTINGS.DATABASE_CA_CERT, "SSL_NOT_SUPPORTED"],
+    ] as const) {
+      for (const script of SCRIPTS) {
+        const settings = { ...SETTINGS, DATABASE_URL, DATABASE_CA_CERT: certificate };
+        const { status, output } = await runOnline(script, settings);
+        expect(status).toBe(1);
+        expect(output).toContain(` start. The database query failed (${code})`);
+        expect(output.trim().split("\n")).toHaveLength(1);
+        expect(output).not.toMatch(/hidden|127\.0\.0\.1/);
+      }
+    }
+  } finally {
+    database.close();
+  }
 });
 
 test("guest login and artificial deals are impossible in production", () => {
