@@ -176,7 +176,9 @@ test("rewards are given up in time too", async () => {
   await done;
   expect(saved.ends).toHaveLength(1);
   expect(paid.map(([playerId]) => playerId)).toEqual(["anna"]);
-  expect(errors).toEqual(["Could not reward player ben for match m1 (friend.single.loss)"]);
+  expect(errors).toEqual([
+    "Could not reward player ben for match m1 (friend.single.loss), or got no answer. Check the ledger first",
+  ]);
 });
 
 test("a broken rule is not tried again, and only a match that is saved pays", async () => {

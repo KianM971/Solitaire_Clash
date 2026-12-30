@@ -146,7 +146,9 @@ export class MatchRecorder {
       );
       this.#options.onReward(playerId, event);
     } catch (error) {
-      logger.error(`Could not reward ${what}`, error);
+      // Whoever pays by hand must not pay twice.
+      const advice = isTemporary(error) ? ", or got no answer. Check the ledger first" : "";
+      logger.error(`Could not reward ${what}${advice}`, error);
     }
   }
 

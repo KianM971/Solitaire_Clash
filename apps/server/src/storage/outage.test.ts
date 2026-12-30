@@ -167,7 +167,12 @@ describe.each(LOSSES)("a connection that breaks at '%s'", (loss) => {
 test("an outage that never ends does not touch the result or keep the room open", async () => {
   let isOut = false;
   const db = createUnreliableDatabase(t.client, () => (isOut ? "begin" : null));
-  const config = { reconnectGraceMs: 200, rematchWindowMs: 200, saveWaitMs: 200, saveRetryMs: 500 };
+  const config = {
+    reconnectGraceMs: 200,
+    rematchWindowMs: 200,
+    saveWaitMs: 200,
+    saveRetryMs: 3_000,
+  };
   const server = await startOnlineServer(db, ids, config);
   let matchId = "";
   try {
@@ -219,6 +224,8 @@ test("a match that starts and ends during an outage is saved and paid when it is
     await Promise.all([anna.wait("matchEnd"), ben.wait("matchEnd")]);
     expect(await matchRow(matchId)).toBeUndefined();
     isOut = false;
+    // The pause before the next attempt can be longer than `wait` allows.
+    await vi.waitFor(() => expect(anna.all("economyEvent")).toHaveLength(1), 15_000);
     const event = await anna.wait("economyEvent");
     expect(event).toMatchObject({ matchId, changes: [{ currency: "xp", amount: 20 }] });
     expect(await matchRow(matchId)).toMatchObject({ endReason: "forfeit" });

@@ -1,5 +1,6 @@
 /** How the stores in this folder talk to the database: safe errors, and transactions that repeat. */
 import { type Database, DrizzleQueryError } from "@solitaire-clash/db";
+import { EconomyError } from "../economy/index.ts";
 
 /** After this many lost races in a row something else is wrong. */
 const MAX_ATTEMPTS = 10;
@@ -10,6 +11,8 @@ const UNIQUE_VIOLATION = "23505";
 /** From the driver and from Node: the database cannot be reached, or the connection broke. */
 const CONNECTION_CODES = [
   "CONNECTION_CLOSED",
+  "CONNECTION_DESTROYED",
+  "QUERY_TIMEOUT",
   "CONNECT_TIMEOUT",
   "ECONNREFUSED",
   "ECONNRESET",
@@ -39,7 +42,7 @@ export class StorageError extends Error {
   /** The connection failed, so trying again can help. See `isTemporary` in the economy. */
   readonly isTemporary: boolean;
 
-  constructor(code: string | null, constraint: string | null) {
+  constructor(code: string | null, constraint: string | null, isPoolerProblem = false) {
     super(
       `The database query failed (${[code ?? "unknown", constraint].filter(Boolean).join(", ")})`,
     );
@@ -47,7 +50,8 @@ export class StorageError extends Error {
     this.code = code;
     this.constraint = constraint;
     this.isTemporary =
-      code !== null && (CONNECTION_CODES.includes(code) || CONNECTION_STATES.test(code));
+      isPoolerProblem ||
+      (code !== null && (CONNECTION_CODES.includes(code) || CONNECTION_STATES.test(code)));
   }
 }
 
@@ -103,19 +107,16 @@ function toSafeError(error: unknown): unknown {
   const isQueryError = error instanceof DrizzleQueryError;
   const source = isQueryError ? error.cause : error;
   const fields = typeof source === "object" && source !== null ? source : {};
-  // Only the errors that Postgres itself sends have a severity.
-  if (!isQueryError && !("severity" in fields) && !isConnectionError(source)) return error;
-  // postgres.js and PGlite name the constraint differently.
+  // Everything from Postgres, the driver and Node has a code, and can name the server.
+  if (!isQueryError && (error instanceof EconomyError || !("code" in fields))) return error;
+  const code = textIn(fields, "code");
   return new StorageError(
-    textIn(fields, "code"),
+    code,
+    // postgres.js and PGlite name the constraint differently.
     textIn(fields, "constraint_name") ?? textIn(fields, "constraint"),
+    // Supabase's pooler has no code of its own for "too many connections".
+    code === "XX000" && textIn(fields, "severity") === "FATAL",
   );
-}
-
-/** Starting or committing a transaction fails with the driver's error, which names the server. */
-function isConnectionError(error: unknown): boolean {
-  // Node tries all addresses of a server and throws one error for them together.
-  return error instanceof Error && "code" in error && ("errno" in error || "errors" in error);
 }
 
 function textIn(fields: object, name: string): string | null {

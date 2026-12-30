@@ -1,3 +1,4 @@
+import { type AddressInfo, createServer, type Socket } from "node:net";
 import { inspect } from "node:util";
 import { createDatabase, type Database, deals, profiles, sql } from "@solitaire-clash/db";
 import { createTestDatabase } from "@solitaire-clash/db/test-database";
@@ -117,7 +118,9 @@ describe("inTransaction", () => {
 describe("isTemporary", () => {
   test.each([
     "CONNECTION_CLOSED",
+    "CONNECTION_DESTROYED",
     "CONNECT_TIMEOUT",
+    "QUERY_TIMEOUT",
     "ECONNREFUSED",
     "ECONNRESET",
     "08006",
@@ -138,6 +141,7 @@ describe("isTemporary", () => {
   test.each([
     postgresError("23505", "matches_pkey"),
     postgresError("40001"),
+    postgresError("XX000"),
     // Our own server closed the connections, so they do not come back.
     postgresError("CONNECTION_ENDED"),
     new EconomyError("insufficientFunds", "Not enough coins"),
@@ -147,6 +151,50 @@ describe("isTemporary", () => {
     expect(isTemporary(error)).toBe(false);
   });
 });
+
+test("a pooler without free connections is temporary", async () => {
+  const full = Object.assign(postgresError("XX000"), { severity: "FATAL" });
+  const error = await safely(() => Promise.reject(full)).catch((error: unknown) => error);
+  expect(isTemporary(error)).toBe(true);
+});
+
+test("connections that went silent are given up, and new ones are opened", async () => {
+  let opened = 0;
+  const sockets = new Set<Socket>();
+  // Accepts every login, and never answers a query.
+  const silent = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("error", () => {});
+    socket.once("data", (start) => {
+      // Asking to cancel a query starts with this number instead of the protocol's version.
+      if (start.readUInt32BE(4) === 80877102) return;
+      opened++;
+      socket.write(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49]));
+    });
+  });
+  await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  const { port } = silent.address() as AddressInfo;
+  const db = createDatabase(`postgres://someone:secret@127.0.0.1:${port}/clash?sslmode=disable`);
+  try {
+    for (const round of [1, 2]) {
+      const attempts = Array.from({ length: 10 }, (_, index) =>
+        (index % 2 === 0
+          ? inTransaction(db, async () => {})
+          : safely(() => db.select().from(deals))
+        ).catch((error: unknown) => error),
+      );
+      for (const error of await Promise.all(attempts)) {
+        expect(error).toMatchObject({ name: "StorageError", isTemporary: true });
+        expect(["QUERY_TIMEOUT", "CONNECTION_DESTROYED"]).toContain((error as StorageError).code);
+      }
+      expect(opened).toBeGreaterThan((round - 1) * 10);
+    }
+  } finally {
+    await db.$client.end({ timeout: 0 });
+    for (const socket of sockets) socket.destroy();
+    silent.close();
+  }
+}, 60_000);
 
 describe("errors never show the values of a query", () => {
   /** Everything that a log could show, hidden properties included. */
@@ -190,6 +238,16 @@ describe("errors never show the values of a query", () => {
       expect(everythingIn(error)).not.toMatch(/127\.0\.0\.1|secret/);
     }
     await db.$client.end();
+  });
+
+  test("nor the name of a server with a wrong certificate", async () => {
+    const wrong = Object.assign(new Error("Hostname/IP does not match: db.example"), {
+      code: "ERR_TLS_CERT_ALTNAME_INVALID",
+      host: "db.example",
+    });
+    const error = await errorOf(safely(() => Promise.reject(wrong)));
+    expect(error).toMatchObject({ name: "StorageError", isTemporary: false });
+    expect(everythingIn(error)).not.toContain("db.example");
   });
 
   test("nor the address when the connection breaks while a transaction ends", async () => {

@@ -18,6 +18,7 @@ beforeAll(async () => {
   vi.spyOn(console, "info").mockImplementation(() => {});
   server = await startTestServer({
     shortGrace: { reconnectGraceMs: 200 },
+    longGrace: { reconnectGraceMs: 60_000 },
     shortInvite: { inviteLifetimeMs: 200 },
     slowStart: { startDelayMs: 400 },
     timed: { timeLimitMs: 900 },
@@ -193,7 +194,8 @@ test("not coming back within the grace period loses the match", async () => {
 });
 
 test("a player who was away when the match ended still gets the result", async () => {
-  const [anna, ben] = await startMatch(server.port);
+  // A whole game can take a busy computer longer than the usual time to come back.
+  const [anna, ben] = await startMatch(server.port, "longGrace");
   const { matchId } = await anna.wait("matchFound");
   await ben.play(firstMove);
   await ben.loseConnection();
