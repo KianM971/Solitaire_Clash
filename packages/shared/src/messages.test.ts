@@ -32,6 +32,8 @@ test("the contract has every message and economy event from the project guide", 
     | "powerUpUsed"
     | "matchEnd"
     | "seriesUpdate"
+    | "rematch"
+    | "rematchUpdate"
     | "reconnect"
     | "economyEvent"
   >();
@@ -46,7 +48,10 @@ test("the account room has every message", () => {
     | "claimDaily"
     | "buyProduct"
     | "equip"
+    | "setDisplayName"
+    | "deleteAccount"
     | "account"
+    | "accountDeleted"
     | "economyEvent"
     | "accountError"
   >();
@@ -101,6 +106,7 @@ test("the package exports the functions both halves need", () => {
     canAutoComplete: expect.any(Function),
     nextAutoMove: expect.any(Function),
     compareAtTimeout: expect.any(Function),
+    parsePlayerName: expect.any(Function),
   });
 });
 

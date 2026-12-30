@@ -281,6 +281,8 @@ export class FakeAccountServer implements DailyDevHooks {
     const player = this.player(playerId);
     return {
       serverTime: this.now(),
+      // The fake server cannot change names yet.
+      profile: { playerId, displayName: playerId, isGuest: true, canChangeName: false },
       balances: player.balances,
       items: [...player.items].map((itemId) => ({ itemId, count: 1 })),
       equipped: player.equipped,

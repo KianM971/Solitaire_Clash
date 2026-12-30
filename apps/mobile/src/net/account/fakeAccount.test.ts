@@ -40,6 +40,12 @@ describe("fake account server", () => {
     const fake = server();
     const first = join(fake);
     expect(first.messages.map(({ name }) => name)).toEqual(["account"]);
+    expect(first.account().profile).toEqual({
+      playerId: "Kim",
+      displayName: "Kim",
+      isGuest: true,
+      canChangeName: false,
+    });
     first.ask("buyProduct", { purchaseId: "p1", productId: "back.felt" });
     first.connection.close();
     expect(join(fake).account()).toMatchObject({
