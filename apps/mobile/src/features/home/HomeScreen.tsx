@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { savedAvatar } from "../../lib/settingsStorage";
 import { ClubPages } from "../club/ClubPages";
 import { MatchPosters } from "../club/MatchPosters";
 import { type ClubPage, previousPage } from "../club/pages";
@@ -37,8 +38,12 @@ export function HomeScreen() {
     setVaultStart(null);
     setPage(target);
   };
-  // A local portrait only. This never equips an item or changes the player's identity.
-  const [avatar, setAvatar] = useState<Portrait>(portraits[0]);
+  // A picture on this phone only. This never equips an item or changes the player's identity.
+  const [avatar, setAvatar] = useState<Portrait>(() => savedAvatar.find(portraits, portraits[0]));
+  const changeAvatar = (portrait: Portrait) => {
+    setAvatar(portrait);
+    savedAvatar.save(portrait.id);
+  };
 
   useEffect(() => {
     if (!focused || (!panel && page === "Play")) return;
@@ -83,7 +88,7 @@ export function HomeScreen() {
             page={page}
             open={open}
             avatar={avatar}
-            onAvatar={setAvatar}
+            onAvatar={changeAvatar}
             layout={layout}
           />
         )}
