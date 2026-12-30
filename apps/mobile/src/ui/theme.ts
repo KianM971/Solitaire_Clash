@@ -37,13 +37,13 @@ export const colors = {
 
   slot: "rgba(255,255,255,0.18)",
   slotText: "rgba(255,255,255,0.32)",
-  cardFace: "#FFF3DD",
+  cardFace: "#F9E8D4",
   cardEdge: "rgba(9,12,18,0.45)",
   cardBack: "#3B4A86",
   cardBackInner: "#2C3868",
   cardBackLine: "rgba(143,162,255,0.55)",
-  suitRed: "#B3263C",
-  suitBlack: "#15121A",
+  suitRed: "#B82C3B",
+  suitBlack: "#140E10",
 } as const;
 
 /** The round mode buttons. Their names stand below them, because white on them is too weak for text. */
@@ -58,8 +58,8 @@ export const radius = { small: 8, medium: 14, large: 26, sheet: 44 } as const;
 
 /** Hierarchy comes from size, not from heavy weights. */
 export const type = {
-  display: { fontSize: 46, fontFamily: "LilitaOne" },
-  title: { fontSize: 27, fontFamily: "LilitaOne" },
+  display: { fontSize: 46, fontFamily: "FredokaBold" },
+  title: { fontSize: 29, fontFamily: "FredokaBold" },
   heading: { fontSize: 18, fontFamily: "FredokaSemiBold" },
   body: { fontSize: 16, fontFamily: "FredokaMedium" },
   small: { fontSize: 14, fontFamily: "FredokaMedium" },

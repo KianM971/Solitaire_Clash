@@ -1,5 +1,6 @@
 import { useRouter } from "expo-router";
 import { useAccount } from "../../lib/accountHooks";
+import { Button } from "../../ui/Button";
 import { Sheet } from "../../ui/Sheet";
 import { Tile, TileGrid } from "../../ui/Tile";
 import { canClaim } from "../rewards/daily";
@@ -25,6 +26,7 @@ export function MenuScreen() {
           />
         ))}
       </TileGrid>
+      <Button label="Solo" onPress={() => router.replace("/play")} />
     </Sheet>
   );
 }

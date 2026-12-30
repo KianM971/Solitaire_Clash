@@ -1,15 +1,13 @@
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import { account, useAccount } from "../../lib/accountHooks";
 import { Button } from "../../ui/Button";
 import { PressableScale } from "../../ui/PressableScale";
 import { colors, type } from "../../ui/theme";
 import type { Portrait } from "../home/club";
 import type { StageLayout } from "../home/stage";
 import { Wallet } from "../home/TopBar";
-import { Daily } from "../rewards/RewardsScreen";
 import { type ClubPage, previousPage } from "./pages";
 import { Shop } from "./Shop";
 import { Vault } from "./Vault";
@@ -20,9 +18,11 @@ interface Props {
   avatar: Portrait;
   onAvatar: (portrait: Portrait) => void;
   layout: StageLayout;
+  vaultStart: string | null;
+  preview: (name: string) => void;
 }
 
-export function ClubPages({ page, open, layout, avatar, onAvatar }: Props) {
+export function ClubPages({ page, open, layout, avatar, onAvatar, vaultStart, preview }: Props) {
   const parent = previousPage(page);
   const sub = parent !== "Play";
   const back = () => open(parent);
@@ -43,9 +43,10 @@ export function ClubPages({ page, open, layout, avatar, onAvatar }: Props) {
       <View style={styles.header}>
         {sub && (
           <PressableScale accessibilityLabel="Back" onPress={back} style={styles.back}>
-            <Text style={styles.arrow} allowFontScaling={false}>
-              ‹
-            </Text>
+            <Image
+              source={require("../../../assets/club/back-arrow.png")}
+              style={{ width: 22, height: 22 }}
+            />
           </PressableScale>
         )}
         <Text
@@ -61,7 +62,12 @@ export function ClubPages({ page, open, layout, avatar, onAvatar }: Props) {
       <ScrollView key={page} contentContainerStyle={styles.body} alwaysBounceVertical={false}>
         <Animated.View entering={FadeInDown.duration(230)} style={styles.stack}>
           {page === "Vault" ? (
-            <Vault avatar={avatar} onAvatar={onAvatar} />
+            <Vault
+              start={vaultStart}
+              onDesigns={() => open("Designs")}
+              avatar={avatar}
+              onAvatar={onAvatar}
+            />
           ) : page === "Social" ? (
             <Social avatar={avatar} />
           ) : page === "Quests" ? (
@@ -69,7 +75,7 @@ export function ClubPages({ page, open, layout, avatar, onAvatar }: Props) {
           ) : page === "Daily" ? (
             <DailyDeal />
           ) : (
-            <Shop page={page} open={open} />
+            <Shop page={page} open={open} preview={preview} />
           )}
         </Animated.View>
       </ScrollView>
@@ -77,43 +83,70 @@ export function ClubPages({ page, open, layout, avatar, onAvatar }: Props) {
   );
 }
 
+const goals = [
+  { label: "30 hearts home", icon: require("../../../assets/club/goal-heart.png") },
+  { label: "Finish 3 matches", icon: require("../../../assets/club/goal-match.png") },
+  { label: "5-card combo", icon: require("../../../assets/club/goal-combo.png") },
+];
 function Quests({ open }: Pick<Props, "open">) {
-  const router = useRouter();
-  const daily = useAccount((state) => state.account?.daily);
-  useEffect(() => {
-    account.refresh();
-    return () => account.dismissResults();
-  }, []);
+  const date = new Date();
+  const weekday = (date.getUTCDay() + 6) % 7;
   return (
     <>
-      <PressableScale onPress={() => open("Daily")} style={[styles.paper, styles.row]}>
-        <Image source={require("../../../assets/club/deal.png")} style={styles.deal} />
-        <View style={styles.flex}>
-          <Text style={styles.title}>Today’s Royal Deal</Text>
-          <Text style={styles.detail}>See the daily challenge preview</Text>
+      <PressableScale onPress={() => open("Daily")} style={styles.paper}>
+        <View style={styles.row}>
+          <Image source={require("../../../assets/club/deal.png")} style={styles.deal} />
+          <View style={styles.flex}>
+            <Text style={styles.title}>Today’s Royal Deal</Text>
+            <Text style={styles.detail}>Can you beat the clock?</Text>
+          </View>
         </View>
-        <Text style={styles.arrow}>›</Text>
+        <View style={styles.calendar}>
+          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day, i) => (
+            <Text key={day} style={[styles.day, i === weekday && styles.today]}>
+              {day[0]}
+            </Text>
+          ))}
+        </View>
       </PressableScale>
-      <View style={styles.frame}>
-        <Text style={styles.heading}>Daily rewards</Text>
-        {daily ? (
-          <Daily daily={daily} />
-        ) : (
-          <Button label="Check rewards" onPress={() => router.push("/rewards")} />
-        )}
+      <View style={styles.paper}>
+        <View style={styles.row}>
+          <Text style={[styles.title, styles.flex]}>Daily quests</Text>
+          <Text style={styles.detail}>Preview</Text>
+        </View>
+        {goals.map(({ label, icon }) => (
+          <View style={styles.row} key={label}>
+            <View style={styles.goal}>
+              <Image source={icon} style={{ width: 24, height: 24 }} resizeMode="contain" />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.goalName}>{label}</Text>
+              <View style={styles.track} />
+            </View>
+          </View>
+        ))}
+        <View style={styles.rule} />
+        <View style={styles.row}>
+          <Image style={styles.chest} source={require("../../../assets/club/chest.png")} />
+          <View style={styles.flex}>
+            <Text style={styles.title}>Royal chest</Text>
+            <Text style={styles.detail}>Finish all 3 daily quests</Text>
+          </View>
+        </View>
       </View>
       <View style={[styles.paper, styles.row]}>
-        <Image style={styles.chest} source={require("../../../assets/club/chest.png")} />
+        <Image
+          source={require("../../../assets/club/ranked.png")}
+          style={{ width: 42, height: 47 }}
+        />
         <View style={styles.flex}>
-          <Text style={styles.title}>Royal chest</Text>
-          <Text style={styles.detail}>Daily quests and chests are coming soon.</Text>
+          <Text style={styles.goalName}>Win 10 ranked matches</Text>
+          <View style={styles.track} />
         </View>
       </View>
-      <Button label="All rewards" onPress={() => router.push("/rewards")} />
     </>
   );
 }
-
 function DailyDeal() {
   const date = new Date();
   const router = useRouter();
@@ -145,9 +178,7 @@ function DailyDeal() {
           })}
         </Text>
         <View style={styles.rule} />
-        <Text style={styles.detail}>
-          Daily standings are coming soon. Practice a solo deal while you wait.
-        </Text>
+        <Text style={styles.detail}>You · Not played</Text>
       </View>
       <View style={styles.paper}>
         <Text style={styles.title}>
@@ -174,7 +205,10 @@ function Social({ avatar }: Pick<Props, "avatar">) {
   return (
     <>
       <View style={styles.paper}>
-        <Text style={styles.title}>This week</Text>
+        <View style={styles.row}>
+          <Text style={[styles.title, styles.flex]}>This week</Text>
+          <Text style={styles.detail}>Ends Sunday</Text>
+        </View>
         <View style={styles.row}>
           <Text style={[styles.detail, styles.flex]}>Player</Text>
           <Text style={styles.detail}>Lead</Text>
@@ -185,7 +219,6 @@ function Social({ avatar }: Pick<Props, "avatar">) {
           <Text style={[styles.title, styles.flex]}>You</Text>
           <Text style={styles.detail}>—　　 —</Text>
         </View>
-        <Text style={styles.detail}>Weekly standings are coming soon.</Text>
       </View>
       <View style={styles.paper}>
         <Text style={styles.title}>Invites</Text>
@@ -205,11 +238,7 @@ function Social({ avatar }: Pick<Props, "avatar">) {
             );
           })}
         </View>
-        <Text style={styles.detail}>
-          {inbound
-            ? "Open a friend’s link or paste their invite code."
-            : "Choose a format and share the invite with your friend."}
-        </Text>
+        <Text style={styles.detail}>{inbound ? "No invites right now" : "Nothing sent"}</Text>
         {inbound ? (
           <Button label="Enter invite code" kind="primary" onPress={() => invite("single")} />
         ) : (
@@ -237,11 +266,12 @@ const styles = StyleSheet.create({
   back: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primary,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: "#a87a3c",
+    backgroundColor: colors.background,
     alignItems: "center",
     justifyContent: "center",
-    boxShadow: "0 3px #bc9778",
   },
   arrow: { fontSize: 34, color: "#401d25", lineHeight: 36, fontWeight: "700" },
   heading: { ...type.title, color: colors.text, flexShrink: 1, marginRight: "auto", fontSize: 30 },
@@ -256,14 +286,16 @@ const styles = StyleSheet.create({
     gap: 12,
     boxShadow: "0 5px #c9ae8c,0 12px 20px #0004",
   },
-  frame: {
-    backgroundImage: "linear-gradient(to bottom,#8c542d,#44231a)",
-    borderWidth: 2,
-    borderColor: "#c48a4e",
-    borderRadius: 24,
-    padding: 12,
-    gap: 12,
+  goal: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: colors.background,
+    alignItems: "center",
+    justifyContent: "center",
   },
+  goalName: { fontFamily: "FredokaBold", fontSize: 16, color: "#1b2435" },
+  track: { height: 10, borderRadius: 6, backgroundColor: "#d0af89", marginTop: 6 },
   title: { ...type.title, color: "#291c24", fontSize: 23 },
   detail: { ...type.body, color: "#594039" },
   flex: { flex: 1 },

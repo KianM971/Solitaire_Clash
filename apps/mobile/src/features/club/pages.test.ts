@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { previousPage, tabFor } from "./pages";
 
 describe("Club navigation", () => {
-  it.each(["Designs", "coins", "gems"] as const)(
+  it.each(["Power-ups", "Designs", "coins", "gems"] as const)(
     "keeps Shop highlighted on %s and goes back through Shop",
     (page) => {
       expect(tabFor(page)).toBe("Shop");

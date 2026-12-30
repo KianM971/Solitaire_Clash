@@ -1,4 +1,3 @@
-import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 import Animated, { css, FadeInDown, useReducedMotion, ZoomIn } from "react-native-reanimated";
@@ -15,7 +14,7 @@ const categories = [
   },
   {
     label: "Power-ups",
-    page: null,
+    page: "Power-ups",
     image: require("../../../assets/club/boost.png"),
     color: "#1d5459",
   },
@@ -64,24 +63,30 @@ const backs = [
   { name: "Winter Royals", image: require("../../../assets/club/winter.png") },
   { name: "Pirate’s Fortune", image: require("../../../assets/club/pirate.png") },
 ];
-const designs = [
-  { label: "Card backs", path: "/customise/backs", art: require("../../../assets/club/royal.png") },
+const boosts = [
   {
-    label: "Tables",
-    path: "/customise/tables",
-    art: require("../../../assets/club/room-jack.png"),
+    name: "Hint",
+    detail: "Shows your next best move.",
+    price: 60,
+    icon: require("../../../assets/club/hint.png"),
   },
-  { label: "Faces", path: "/customise/faces", art: require("../../../assets/club/avatar.png") },
-] as const;
+  {
+    name: "Peek",
+    detail: "Preview an Arcade boost.",
+    price: 80,
+    icon: require("../../../assets/club/peek.png"),
+  },
+];
 
 export function Shop({
+  preview,
   page,
   open,
 }: {
-  page: "Shop" | "coins" | "gems" | "Designs";
+  page: "Shop" | "Power-ups" | "coins" | "gems" | "Designs";
   open: (page: ClubPage) => void;
+  preview: (name: string) => void;
 }) {
-  const router = useRouter();
   const reduced = useReducedMotion();
   const [selected, setSelected] = useState<number | null>(null);
   if (page !== "Shop")
@@ -104,14 +109,40 @@ export function Shop({
               ? "Dress to win."
               : page === "coins"
                 ? "Fair trade, no?"
-                : "Shiny things!"}
+                : page === "Power-ups"
+                  ? "Arcade specials!"
+                  : "Shiny things!"}
           </Text>
         </View>
-        {page === "Designs" ? (
+        {page === "Power-ups" ? (
+          <>
+            {boosts.map(({ name, detail, price, icon }, i) => (
+              <PressableScale
+                key={name}
+                onPress={() => setSelected(i)}
+                style={[styles.row, selected === i && styles.chosen]}
+              >
+                <Image source={icon} style={{ width: 54, height: 54 }} />
+                <View style={{ flex: 1, gap: 6, marginLeft: 14 }}>
+                  <Text style={styles.title}>{name}</Text>
+                  <Text style={styles.setName}>{detail}</Text>
+                  <View style={styles.price}>
+                    <Image
+                      source={require("../../../assets/club/coins.png")}
+                      style={{ width: 24, height: 24 }}
+                    />
+                    <Text style={styles.title}>{price}</Text>
+                  </View>
+                </View>
+              </PressableScale>
+            ))}
+            <Text style={styles.note}>Arcade only · Concept preview</Text>
+          </>
+        ) : page === "Designs" ? (
           <>
             <View style={styles.section}>
               <Text style={styles.subtitle}>Full sets</Text>
-              <Text style={styles.badge}>Preview only</Text>
+              <Text style={styles.badge}>6 pieces each</Text>
             </View>
             <View style={styles.grid}>
               {sets.map(({ name, back, table }, index) => (
@@ -155,21 +186,16 @@ export function Shop({
               ))}
             </View>
             {selected !== null && (
-              <Text style={styles.note}>
-                {sets[selected]?.name ?? backs[selected - 2]?.name} · Coming soon
-              </Text>
-            )}
-            <Text style={styles.subtitle}>Available designs</Text>
-            {designs.map(({ label, path, art }) => (
-              <PressableScale key={label} onPress={() => router.push(path)} style={styles.row}>
-                <Image source={art} style={styles.sample} resizeMode="contain" />
-                <Text style={styles.title}>{label}</Text>
-                <Text style={styles.title}>›</Text>
+              <PressableScale
+                style={styles.row}
+                onPress={() => {
+                  const name = sets[selected]?.name ?? backs[selected - 2]?.name;
+                  if (name) preview(name);
+                }}
+              >
+                <Text style={styles.title}>Preview in Vault</Text>
               </PressableScale>
-            ))}
-            <PressableScale style={styles.row} onPress={() => open("Vault")}>
-              <Text style={styles.title}>View collections in Vault</Text>
-            </PressableScale>
+            )}
           </>
         ) : (
           <>
@@ -185,11 +211,15 @@ export function Shop({
                 >
                   <Text style={styles.amount}>{quantities[page][index]}</Text>
                   <Image source={image} style={styles.pile} resizeMode="contain" />
-                  <Text style={styles.title}>{selected === index ? "Coming soon" : "Preview"}</Text>
+                  <Text style={styles.title}>
+                    {selected === index || page === "gems"
+                      ? "Preview"
+                      : `${[10, 25, 60, 140][index]} gems`}
+                  </Text>
                 </PressableScale>
               ))}
             </View>
-            <Text style={styles.note}>Pack previews only. Purchases aren’t available yet.</Text>
+            <Text style={styles.note}>Concept preview</Text>
           </>
         )}
       </>
@@ -232,8 +262,7 @@ export function Shop({
           ]}
         >
           <PressableScale
-            disabled={!next}
-            onPress={() => next && open(next)}
+            onPress={() => open(next)}
             style={[styles.button, { backgroundColor: color }]}
           >
             <Image source={image} style={styles.icon} resizeMode="contain" />
@@ -244,7 +273,6 @@ export function Shop({
             >
               {label}
             </Text>
-            {!next && <Text style={styles.soon}>Coming soon</Text>}
           </PressableScale>
         </Animated.View>
       ))}
@@ -300,7 +328,6 @@ const styles = StyleSheet.create({
   },
   icon: { width: "82%", height: 67 },
   caption: { ...type.heading, fontFamily: "FredokaBold", color: colors.text },
-  soon: { ...type.small, fontSize: 13, color: colors.warning },
   sign: {
     ...type.title,
     color: colors.text,
@@ -380,6 +407,14 @@ const styles = StyleSheet.create({
     boxShadow: "0 4px #b58b6a",
   },
   title: { ...type.heading, color: "#361f29" },
-  sample: { width: 76, height: 72, borderRadius: 8 },
+  price: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "center",
+    gap: 6,
+    backgroundColor: "#e8ba64",
+    padding: 8,
+    borderRadius: 12,
+  },
   note: { ...type.body, color: colors.textDim, textAlign: "center" },
 });

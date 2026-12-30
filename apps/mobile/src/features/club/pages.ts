@@ -1,8 +1,9 @@
 type Tab = "Shop" | "Quests" | "Play" | "Vault" | "Social";
-export type ClubPage = Tab | "Designs" | "coins" | "gems" | "Daily";
+export type ClubPage = Tab | "Power-ups" | "Designs" | "coins" | "gems" | "Daily";
 
 export function tabFor(page: ClubPage): Tab {
   switch (page) {
+    case "Power-ups":
     case "Designs":
     case "coins":
     case "gems":

@@ -9,7 +9,6 @@ import { Button } from "../../ui/Button";
 import { FilterPills } from "../../ui/FilterPills";
 import { PressableScale } from "../../ui/PressableScale";
 import { colors, type } from "../../ui/theme";
-import { ItemArt } from "../customise/ItemArt";
 import { itemsFor, priceText, statusText } from "../customise/items";
 import { type Portrait, portraits } from "../home/club";
 
@@ -17,7 +16,6 @@ const options = [
   { label: "Backs", value: "cardBack" },
   { label: "Tables", value: "table" },
   { label: "Avatars", value: "avatar" },
-  { label: "Faces", value: "cardFace" },
 ] as const;
 const paths = {
   cardBack: "/customise/backs",
@@ -42,6 +40,8 @@ const collections = {
   cardFace: [],
 };
 interface Props {
+  start: string | null;
+  onDesigns: () => void;
   avatar: Portrait;
   onAvatar: (p: Portrait) => void;
 }
@@ -51,9 +51,11 @@ interface Choice {
   id?: string;
   portrait?: Portrait;
 }
-export function Vault({ avatar, onAvatar }: Props) {
-  const [category, setCategory] = useState<CosmeticSlot | "avatar">("cardBack");
-  const [name, select] = useState<string | null>(null);
+export function Vault({ avatar, onAvatar, start, onDesigns }: Props) {
+  const [category, setCategory] = useState<CosmeticSlot | "avatar">(
+    start === "avatar" ? "avatar" : "cardBack",
+  );
+  const [name, select] = useState<string | null>(start);
   const slot = category === "avatar" ? "cardBack" : category;
   const equipped = useEquipped(slot);
   const snapshot = useAccount((state) => state.account);
@@ -65,7 +67,17 @@ export function Vault({ avatar, onAvatar }: Props) {
   const choices: Choice[] =
     category === "avatar"
       ? portraits.map((p) => ({ name: p.label, image: p.source, portrait: p }))
-      : [...items.map((item) => ({ name: item.name, id: item.itemId })), ...collections[slot]];
+      : [
+          {
+            name: slot === "table" ? "Club Room" : "Royal Flush",
+            id: slot === "table" ? "table.black" : "back.brass",
+            image:
+              slot === "table"
+                ? require("../../../assets/club/room-jack.png")
+                : require("../../../assets/club/royal.png"),
+          },
+          ...collections[slot],
+        ];
   const current =
     choices.find((c) => c.name === name) ??
     choices.find((c) => c.id === equipped || c.portrait === avatar) ??
@@ -75,16 +87,14 @@ export function Vault({ avatar, onAvatar }: Props) {
   const active = item?.state === "equipped" || current.portrait === avatar;
   const preview = !item && !current.portrait;
   const action = preview
-    ? "Preview only"
+    ? "Get"
     : active
       ? "In use"
       : item?.product
         ? `Get · ${priceText(item.product.price)}`
         : "Use";
   function picture(choice: Choice, size: number) {
-    return choice.id ? (
-      <ItemArt slot={slot} itemId={choice.id} size={size} />
-    ) : (
+    return (
       <Image
         source={choice.image}
         resizeMode={category === "avatar" ? "cover" : "contain"}
@@ -104,20 +114,16 @@ export function Vault({ avatar, onAvatar }: Props) {
         <View style={styles.details}>
           <Text style={styles.name}>{current.name}</Text>
           <Text style={styles.note}>
-            {preview
-              ? "Coming soon"
-              : category === "avatar"
-                ? "Local portrait"
-                : items.filter((i) => i.state !== "locked").length +
-                  " of " +
-                  items.length +
-                  " collected"}
+            {category === "avatar"
+              ? null
+              : `${choices.filter((c) => c.id && items.some((i) => i.itemId === c.id && i.state !== "locked")).length} of ${choices.length} collected`}
           </Text>
           <Button
             label={action}
-            disabled={preview || active || (!current.portrait && equipping?.failure === null)}
+            disabled={active || (!current.portrait && equipping?.failure === null)}
             onPress={() => {
-              if (current.portrait) onAvatar(current.portrait);
+              if (preview) onDesigns();
+              else if (current.portrait) onAvatar(current.portrait);
               else if (item?.product)
                 router.push({ pathname: paths[slot], params: { item: item.itemId } });
               else if (item) {
@@ -157,9 +163,6 @@ export function Vault({ avatar, onAvatar }: Props) {
           </PressableScale>
         ))}
       </View>
-      {category !== "avatar" && (
-        <Button label="Manage collection" onPress={() => router.push(paths[slot])} />
-      )}
     </>
   );
 }

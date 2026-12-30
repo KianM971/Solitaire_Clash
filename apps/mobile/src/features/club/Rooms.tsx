@@ -1,10 +1,39 @@
 import { useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Button } from "../../ui/Button";
 import { PressableScale } from "../../ui/PressableScale";
 import { SheetHeader } from "../../ui/SheetHeader";
 import { colors, type } from "../../ui/theme";
 
+const badges = [
+  require("../../../assets/club/badge-14.png"),
+  require("../../../assets/club/badge-13.png"),
+  require("../../../assets/club/badge-12.png"),
+  require("../../../assets/club/badge-11.png"),
+  require("../../../assets/club/badge-10.png"),
+  require("../../../assets/club/badge-9.png"),
+  require("../../../assets/club/badge-8.png"),
+  require("../../../assets/club/badge-7.png"),
+  require("../../../assets/club/badge-6.png"),
+  require("../../../assets/club/badge-5.png"),
+  require("../../../assets/club/badge-4.png"),
+  require("../../../assets/club/badge-3.png"),
+  require("../../../assets/club/badge-2.png"),
+];
+const labels = [
+  "Ace",
+  "King",
+  "Queen",
+  "Jack",
+  "Ten",
+  "Nine",
+  "Eight",
+  "Seven",
+  "Six",
+  "Five",
+  "Four",
+  "Three",
+  "Two",
+];
 const rooms = [
   { name: "Midnight Gold", rank: "A", image: require("../../../assets/club/rank-14.png") },
   { name: "Throne Room", rank: "K", image: require("../../../assets/club/rank-13.png") },
@@ -25,21 +54,24 @@ export function Rooms({ onPlay, onClose }: { onPlay: () => void; onClose: () => 
   return (
     <View style={styles.page}>
       <SheetHeader onBack={onClose} title="Road to Ace" />
-      <Text style={styles.note}>Room previews · Progression coming soon</Text>
+
       <ScrollView contentContainerStyle={styles.scroll}>
-        {rooms.map(({ rank, image, name }) => (
+        {rooms.map(({ rank, image, name }, i) => (
           <PressableScale
             key={rank}
-            onPress={() => setSelected(rank)}
+            onPress={() => (rank === selected ? onPlay() : setSelected(rank))}
             accessibilityState={{ selected: rank === selected }}
             style={[styles.card, rank === selected && styles.selected]}
           >
             <Image source={image} style={styles.art} />
-            <Text style={styles.rank}>{rank}</Text>
-            <Text style={styles.title}>{name}</Text>
+            <Image style={{ width: 50, height: 57 }} source={badges[i]} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title}>{labels[i]}</Text>
+              <Text style={styles.note}>{name}</Text>
+            </View>
+            {rank === selected && <Text style={styles.play}>Play</Text>}
           </PressableScale>
         ))}
-        <Button label="Play" kind="primary" onPress={onPlay} />
       </ScrollView>
     </View>
   );
@@ -55,7 +87,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scroll: { gap: 12, paddingBottom: 56 },
-  note: { ...type.body, textAlign: "center", color: colors.textDim },
+  note: { ...type.body, color: colors.textDim },
   card: {
     borderRadius: 20,
     borderWidth: 2,
@@ -69,17 +101,12 @@ const styles = StyleSheet.create({
   },
   art: { position: "absolute", left: 0, top: 0, width: "100%", height: "100%", opacity: 0.68 },
   selected: { borderColor: colors.warning, minHeight: 124 },
-  rank: {
-    backgroundColor: "#144247",
+  play: {
+    ...type.heading,
+    backgroundColor: "#b82c3b",
     color: colors.text,
-    ...type.title,
-    width: 48,
-    textAlign: "center",
-    paddingVertical: 8,
+    padding: 12,
     borderRadius: 14,
-    overflow: "hidden",
-    borderWidth: 2,
-    borderColor: colors.warning,
   },
   title: {
     flex: 1,

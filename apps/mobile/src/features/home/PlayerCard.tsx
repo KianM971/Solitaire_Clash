@@ -1,36 +1,24 @@
-import { useRouter } from "expo-router";
-import { useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import { useSoloStats } from "../../lib/settingsStorage";
 import { PressableScale } from "../../ui/PressableScale";
-import { DailyRing } from "../rewards/DailyRing";
-import { type Portrait, portraits } from "./club";
+import type { Portrait } from "./club";
 
 const room = require("../../../assets/club/room-jack.png");
 
 interface PlayerCardProps {
   onRooms: () => void;
   avatar: Portrait;
-  onAvatar: (portrait: Portrait) => void;
+  onAvatar: () => void;
   onClose: () => void;
 }
 
-/** Home has no server rating or room progression yet. Show the real Solo record instead. */
+/** Home has no server rating or room progression yet.  */
 export function PlayerCard({ onRooms, avatar, onAvatar, onClose }: PlayerCardProps) {
-  const router = useRouter();
-  const stats = useSoloStats();
-  const [page, setPage] = useState<"profile" | "avatars">("profile");
-  const visit = (path: "/stats" | "/menu" | "/rewards") => {
-    onClose();
-    router.push(path);
-  };
-
   return (
     <Animated.View entering={FadeInDown.duration(290)} style={styles.card}>
       <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.content}>
         <Text style={styles.heading} accessibilityRole="header" maxFontSizeMultiplier={1.4}>
-          {page === "avatars" ? "Change avatar" : "Player profile"}
+          Player profile
         </Text>
         <PressableScale
           accessibilityLabel="Close profile"
@@ -41,58 +29,16 @@ export function PlayerCard({ onRooms, avatar, onAvatar, onClose }: PlayerCardPro
             ×
           </Text>
         </PressableScale>
-        {page === "profile" && (
-          <>
-            <View style={styles.member}>
-              <Image source={avatar.source} style={styles.face} />
-              <View style={styles.details}>
-                <Text style={styles.caption}>Solo win streak</Text>
-                <Text style={styles.streak}>{stats.streak}</Text>
-                <Text style={styles.caption}>Best streak · {stats.bestStreak}</Text>
-              </View>
-            </View>
-            <Row label="Change avatar" icon={avatar.source} onPress={() => setPage("avatars")} />
-            <Row label="View rooms" icon={room} detail="Club Room" onPress={onRooms} />
-            <Row
-              label="Stats and ranks"
-              icon={require("../../../assets/club/shield.png")}
-              onPress={() => visit("/stats")}
-            />
-            <View style={styles.footer}>
-              <PressableScale
-                onPress={() => visit("/menu")}
-                accessibilityLabel="Menu, settings and how to play"
-                outerStyle={styles.details}
-              >
-                <Text style={styles.menu}>Menu</Text>
-              </PressableScale>
-              <View style={styles.reward}>
-                <DailyRing onPress={() => visit("/rewards")} />
-              </View>
-            </View>
-          </>
-        )}
-        {page === "avatars" && (
-          <View style={styles.gallery}>
-            {portraits.map((portrait) => (
-              <PressableScale
-                key={portrait.label}
-                accessibilityLabel={portrait.label}
-                accessibilityState={{ selected: avatar === portrait }}
-                onPress={() => {
-                  onAvatar(portrait);
-                  setPage("profile");
-                }}
-                outerStyle={styles.option}
-              >
-                <Image
-                  source={portrait.source}
-                  style={[styles.thumbnail, avatar === portrait && styles.chosen]}
-                />
-              </PressableScale>
-            ))}
+
+        <View style={styles.member}>
+          <Image source={avatar.source} style={styles.face} />
+          <View style={styles.details}>
+            <Text style={styles.caption}>Best of 3 rating</Text>
+            <Text style={styles.streak}>—</Text>
           </View>
-        )}
+        </View>
+        <Row label="Change avatar" icon={avatar.source} onPress={onAvatar} />
+        <Row label="View rooms" icon={room} detail="Club Room" onPress={onRooms} />
       </ScrollView>
     </Animated.View>
   );
@@ -207,27 +153,4 @@ const styles = StyleSheet.create({
     borderTopWidth: 2,
     borderRightWidth: 2,
   },
-  footer: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 10, marginBottom: 6 },
-  menu: {
-    color: "#fff3dd",
-    fontSize: 20,
-    fontFamily: "LilitaOne",
-    textAlign: "center",
-    backgroundColor: "#ad293c",
-    borderRadius: 14,
-    paddingVertical: 12,
-    overflow: "hidden",
-  },
-  reward: { backgroundColor: "#123e39", borderRadius: 22 },
-  gallery: { flexDirection: "row", flexWrap: "wrap", rowGap: 12, paddingBottom: 14 },
-  option: { width: "33.33%", alignItems: "center" },
-  thumbnail: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: "#ecd2ad",
-    borderWidth: 2,
-    borderColor: "#ad8b75",
-  },
-  chosen: { borderWidth: 4, borderColor: "#ad293c" },
 });

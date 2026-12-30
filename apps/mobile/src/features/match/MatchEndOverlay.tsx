@@ -1,5 +1,13 @@
-import { type ComponentRef, useEffect, useRef } from "react";
-import { AccessibilityInfo, Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import Animated, { FadeInDown, ZoomIn } from "react-native-reanimated";
 import { giveFeedback } from "../../lib/feedback.ts";
 import { Button } from "../../ui/Button.tsx";
@@ -21,6 +29,7 @@ export function MatchEndOverlay({
   const outcome = useMatchState(session, (state) => state.outcome);
   const info = useMatchState(session, (state) => state.info);
   const rewards = useMatchState(session, (state) => state.rewards);
+  const [details, setDetails] = useState(false);
   const title = useRef<ComponentRef<typeof Text>>(null);
   useEffect(() => {
     if (outcome === "win") giveFeedback({ sounds: ["win"], haptic: "win" });
@@ -76,7 +85,13 @@ export function MatchEndOverlay({
         />
         <Animated.View entering={FadeInDown.duration(320)} style={styles.card}>
           {rows.length > 0 && (
-            <View style={styles.scores}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Match details"
+              accessibilityState={{ expanded: details }}
+              onPress={() => setDetails(!details)}
+              style={styles.scores}
+            >
               {result.standings.map((entry) => (
                 <View key={entry.playerId} style={styles.score}>
                   <Image
@@ -95,9 +110,9 @@ export function MatchEndOverlay({
                   </View>
                 </View>
               ))}
-            </View>
+            </Pressable>
           )}
-          {rows.length > 0 && (
+          {details && rows.length > 0 && (
             <View style={styles.table}>
               <View style={styles.row}>
                 <Text style={styles.label} />

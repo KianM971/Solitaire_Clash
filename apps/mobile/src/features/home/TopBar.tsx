@@ -23,16 +23,22 @@ const tokens = {
 interface TopBarProps {
   avatar: Portrait;
   onProfile: () => void;
+  onMenu: () => void;
   onShop: (kind: "coins" | "gems") => void;
   top: number;
 }
 
-export function TopBar({ avatar, onProfile, onShop, top }: TopBarProps) {
+export function TopBar({ avatar, onProfile, onMenu, onShop, top }: TopBarProps) {
   const balances = useAccount((state) => state.account?.balances);
   const compact = balances && String(balances.coins).length + String(balances.gems).length > 7;
   return (
     <View style={[styles.bar, { top }]}>
-      <PressableScale onPress={onProfile} accessibilityLabel="Player profile and menu">
+      <PressableScale
+        onPress={onProfile}
+        onLongPress={onMenu}
+        accessibilityLabel="Player profile"
+        accessibilityHint="Hold for the app menu"
+      >
         <Image source={avatar.source} style={styles.portrait} />
         <Image source={require("../../../assets/club/shield.png")} style={styles.shield} />
       </PressableScale>

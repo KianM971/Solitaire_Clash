@@ -1,11 +1,8 @@
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
-import { useAccount } from "../../lib/accountHooks";
 import { haptic } from "../../lib/haptics";
-import { Badge } from "../../ui/Badge";
 import { PressableScale } from "../../ui/PressableScale";
 import { type ClubPage, tabFor } from "../club/pages";
-import { canClaim, progressOf } from "../rewards/daily";
 import type { StageLayout } from "./stage";
 
 interface ControlsProps {
@@ -14,19 +11,12 @@ interface ControlsProps {
   onRoom: () => void;
   page: ClubPage;
   open: (page: ClubPage) => void;
-  newItem: boolean;
 }
 
-export function HomeControls({ layout, onPlay, onRoom, page, open, newItem }: ControlsProps) {
+export function HomeControls({ layout, onPlay, onRoom, page, open }: ControlsProps) {
   const { y, inset, nav } = layout;
 
   const reduce = useReducedMotion();
-  const ready = useAccount(canClaim);
-  const daily = useAccount((state) => state.account?.daily);
-  const progress = daily && progressOf(daily);
-  const quests = progress
-    ? `Quests. Daily reward. Day ${progress.today} of ${progress.length}.${ready ? " Ready to claim." : ""}`
-    : "Quests. Daily reward";
   const tabs = [
     { label: "Shop", icon: require("../../../assets/club/shop.png") },
     { label: "Quests", icon: require("../../../assets/club/quests.png") },
@@ -90,13 +80,7 @@ export function HomeControls({ layout, onPlay, onRoom, page, open, newItem }: Co
             <PressableScale
               key={label}
               onPress={() => (play && page === "Play" ? onPlay() : open(label))}
-              accessibilityLabel={
-                label === "Vault" && newItem
-                  ? "Vault. New item"
-                  : label === "Quests"
-                    ? quests
-                    : label
-              }
+              accessibilityLabel={label}
               accessibilityState={{ selected: label === selected }}
               outerStyle={play ? styles.center : styles.side}
               style={
@@ -111,7 +95,6 @@ export function HomeControls({ layout, onPlay, onRoom, page, open, newItem }: Co
                   source={icon}
                   style={play ? styles.cards : styles.icon}
                 />
-                {((label === "Quests" && ready) || (label === "Vault" && newItem)) && <Badge />}
               </View>
               <Text
                 numberOfLines={1}

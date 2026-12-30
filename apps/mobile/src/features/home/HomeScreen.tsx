@@ -5,14 +5,11 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAccount } from "../../lib/accountHooks";
-import { PressableScale } from "../../ui/PressableScale";
 import { ClubPages } from "../club/ClubPages";
 import { MatchPosters } from "../club/MatchPosters";
 import { type ClubPage, previousPage } from "../club/pages";
@@ -20,8 +17,6 @@ import { Rooms } from "../club/Rooms";
 import { type Portrait, portraits } from "./club";
 import { HomeControls } from "./HomeControls";
 
-import type { Mode } from "./modes";
-import { OpponentChoice } from "./OpponentChoice";
 import { PlayerCard } from "./PlayerCard";
 import { stageLayout } from "./stage";
 import { Theatre } from "./Theatre";
@@ -36,51 +31,30 @@ export function HomeScreen() {
   const { width, height } = useWindowDimensions();
   const layout = stageLayout(width, height, insets.top, insets.bottom);
   const [page, setPage] = useState<ClubPage>("Play");
-  const event = useAccount((state) => state.lastEvent);
-  const [newItem, setNewItem] = useState(false);
-  useEffect(() => {
-    if (!event) setNewItem(false);
-    else if (event.items.some((item) => item.quantity > 0)) setNewItem(true);
-  }, [event]);
-  useEffect(() => {
-    if (page === "Vault" && newItem) setNewItem(false);
-  }, [page, newItem]);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [vaultStart, setVaultStart] = useState<string | null>(null);
+  const open = (target: ClubPage) => {
+    setVaultStart(null);
+    setPage(target);
+  };
   // A local portrait only. This never equips an item or changes the player's identity.
   const [avatar, setAvatar] = useState<Portrait>(portraits[0]);
-
-  const [opponentFor, setOpponentFor] = useState<Mode | null>(null);
 
   useEffect(() => {
     if (!focused || (!panel && page === "Play")) return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (opponentFor) setOpponentFor(null);
-      else if (panel) setPanel(null);
+      if (panel) setPanel(null);
       else setPage(previousPage(page));
       return true;
     });
     return () => subscription.remove();
-  }, [panel, opponentFor, page, focused]);
+  }, [panel, page, focused]);
 
-  const close = () => {
-    setPanel(null);
-    setOpponentFor(null);
-  };
-  const play = (mode: Mode) => {
-    if (mode.format === null) {
-      close();
-      router.push("/play");
-    } else setOpponentFor(mode);
-  };
-  const race = (pathname: "/invite" | "/match", { format }: Mode) => {
+  const close = () => setPanel(null);
+  const visit = (path: "/match" | "/invite" | "/time-limit" | "/play" | "/menu") => {
     close();
-    router.push({ pathname, params: { format } });
+    router.push(path);
   };
-  const alone = ({ alone: screen }: Mode) => {
-    close();
-    if (screen !== undefined) router.push(screen);
-  };
-
   return (
     <View style={styles.screen}>
       <View
@@ -95,13 +69,19 @@ export function HomeScreen() {
               top={layout.header}
               avatar={avatar}
               onProfile={() => setPanel("profile")}
+              onMenu={() => visit("/menu")}
               onShop={setPage}
             />
           </>
         ) : (
           <ClubPages
+            vaultStart={vaultStart}
+            preview={(name) => {
+              setVaultStart(name);
+              setPage("Vault");
+            }}
             page={page}
-            open={setPage}
+            open={open}
             avatar={avatar}
             onAvatar={setAvatar}
             layout={layout}
@@ -112,8 +92,7 @@ export function HomeScreen() {
           onPlay={() => setPanel("modes")}
           onRoom={() => setPanel("room")}
           page={page}
-          open={setPage}
-          newItem={newItem}
+          open={open}
         />
         <View pointerEvents="none" style={styles.shade} />
       </View>
@@ -135,40 +114,28 @@ export function HomeScreen() {
             <Animated.View entering={FadeInDown.duration(290)} style={styles.picker}>
               <ScrollView
                 alwaysBounceVertical={false}
-                contentContainerStyle={[
-                  styles.content,
-                  opponentFor && { justifyContent: "center" },
-                  { paddingBottom: insets.bottom + 18 },
-                ]}
+                contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 18 }]}
               >
-                {opponentFor === null ? (
-                  <MatchPosters
-                    onPlay={play}
-                    onClose={close}
-                    onInvite={() => {
-                      close();
-                      router.push("/invite");
-                    }}
-                  />
-                ) : (
-                  <OpponentChoice
-                    mode={opponentFor}
-                    onFriend={() => race("/invite", opponentFor)}
-                    onAlone={() => alone(opponentFor)}
-                    onFindMatch={() => race("/match", opponentFor)}
-                    onBack={() => setOpponentFor(null)}
-                  />
-                )}
-                <PressableScale accessibilityLabel="Close" onPress={close} style={styles.close}>
-                  <Text style={styles.label}>Close</Text>
-                </PressableScale>
+                <MatchPosters
+                  onClose={close}
+                  onRace={() => visit("/match")}
+                  onSpeed={() => visit("/time-limit")}
+                  onInvite={() => {
+                    close();
+                    setPage("Social");
+                  }}
+                />
               </ScrollView>
             </Animated.View>
           ) : (
             <PlayerCard
               onRooms={() => setPanel("room")}
               avatar={avatar}
-              onAvatar={setAvatar}
+              onAvatar={() => {
+                close();
+                setVaultStart("avatar");
+                setPage("Vault");
+              }}
               onClose={close}
             />
           )}
@@ -194,14 +161,9 @@ const styles = StyleSheet.create({
     maxWidth: 520,
     flex: 1,
     backgroundColor: "#140e10",
-    backgroundImage: "radial-gradient(ellipse at 50% 34%,#402129,#140e10 72%)",
-    borderTopWidth: 2,
-    borderTopColor: "#eaba6c",
-    borderTopLeftRadius: 32,
-    borderTopRightRadius: 32,
+    backgroundImage: "radial-gradient(ellipse at 50% 34%,#2a1c1f,#140e10 72%)",
+
     overflow: "hidden",
   },
   content: { flexGrow: 1, paddingTop: 12, gap: 14 },
-  close: { minHeight: 44, justifyContent: "center", alignItems: "center" },
-  label: { fontFamily: "FredokaSemiBold", fontSize: 17, color: "#faded0" },
 });

@@ -26,7 +26,7 @@ export const CardFront = memo(function CardFront({
   const itsLook = faceLook(itemId ?? equipped);
   const look = locked ? lockedFace(itsLook) : itsLook;
   const color = isRed(card.suit) ? look.red : look.black;
-  const corner = Math.round(width * 0.34);
+  const corner = Math.round(width * (card.rank === 10 ? 0.34 : 0.41));
   return (
     <View
       style={[
@@ -44,7 +44,7 @@ export const CardFront = memo(function CardFront({
         </Text>
         <Text
           allowFontScaling={false}
-          style={[styles.suit, { color, fontSize: corner * 0.78, marginLeft: width * 0.02 }]}
+          style={[styles.suit, { color, fontSize: width * 0.26, marginLeft: width * 0.02 }]}
         >
           {suitSymbol(card.suit)}
         </Text>

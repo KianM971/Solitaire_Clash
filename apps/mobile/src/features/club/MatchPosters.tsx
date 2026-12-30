@@ -1,121 +1,147 @@
-import { useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Alert, Image, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import { Button } from "../../ui/Button";
+import { hasPublicQueue } from "../../net/connect";
 import { PressableScale } from "../../ui/PressableScale";
-import { SheetHeader } from "../../ui/SheetHeader";
 import { colors, type } from "../../ui/theme";
-import { ModeDock } from "../home/ModeDock";
-import { FIRST_SELECTED, MODES, type Mode } from "../home/modes";
 
-export function MatchPosters({
-  onPlay,
-  onClose,
-  onInvite,
-}: {
-  onPlay: (mode: Mode) => void;
+interface Props {
   onClose: () => void;
+  onRace: () => void;
+  onSpeed: () => void;
   onInvite: () => void;
-}) {
-  const [chips, setChips] = useState(false);
-  const [selected, setSelected] = useState(FIRST_SELECTED);
+}
+export function MatchPosters({ onClose, onRace, onSpeed, onInvite }: Props) {
+  const ranked = () =>
+    Alert.alert("Best of 3", "Series play isn’t available on this server yet.", [
+      hasPublicQueue()
+        ? { text: "Play 1v1", onPress: onRace }
+        : { text: "Challenge a friend", onPress: onInvite },
+      { text: "Cancel", style: "cancel" },
+    ]);
   return (
     <View style={styles.page}>
-      <SheetHeader title="Pick your match" onBack={onClose} />
-      {chips ? (
-        <ModeDock selected={selected} onSelect={setSelected} onPlay={onPlay} />
-      ) : (
-        <>
-          {(["oneVsOne", "timeLimit"] as const).map((id, index) => {
-            const mode = MODES.find((m) => m.id === id);
-            if (!mode) return null;
-            const speed = id === "timeLimit";
-            return (
-              <Animated.View key={id} entering={FadeInDown.delay(index * 75).duration(360)}>
-                <PressableScale
-                  onPress={() => onPlay(mode)}
-                  accessibilityLabel={`${mode.name}. ${mode.detail}`}
-                  style={[styles.poster, speed ? styles.green : styles.red]}
-                >
-                  <Image
-                    source={
-                      speed
-                        ? require("../../../assets/club/cool.png")
-                        : require("../../../assets/club/spades.png")
-                    }
-                    style={styles.king}
-                    resizeMode="contain"
-                  />
-                  <View style={styles.trim} />
-                  <View style={styles.copy}>
-                    <Text style={styles.title} maxFontSizeMultiplier={1.3}>
-                      {speed ? "Speed round" : "1v1"}
-                    </Text>
-                    <Text style={styles.detail}>
-                      {speed
-                        ? "Get the most cards home in 2 minutes. Free undo."
-                        : "Same deal. First to clear all 52 cards wins."}
-                    </Text>
-                    <Text style={styles.tag}>{speed ? "Casual" : "Head to head"}</Text>
-                  </View>
-                </PressableScale>
-              </Animated.View>
-            );
-          })}
-          <Button kind="primary" label="Challenge a friend" onPress={onInvite} />
-          <View style={styles.row}>
-            {MODES.filter((m) => m.id === "solo" || m.id === "bestOf3").map((m) => (
-              <View key={m.id} style={{ flex: 1 }}>
-                <Button
-                  label={m.ready ? m.name : `${m.name} · Coming soon`}
-                  disabled={!m.ready}
-                  onPress={() => onPlay(m)}
-                />
-              </View>
-            ))}
-          </View>
-        </>
-      )}
-      <Button
-        kind="plain"
-        label={chips ? "Show posters" : "Swipe through modes"}
-        onPress={() => setChips(!chips)}
-      />
+      <View style={styles.header}>
+        <PressableScale accessibilityLabel="Back" onPress={onClose} style={styles.back}>
+          <Image
+            style={{ width: 22, height: 22 }}
+            source={require("../../../assets/club/back-arrow.png")}
+          />
+        </PressableScale>
+        <Text style={styles.heading} adjustsFontSizeToFit numberOfLines={1}>
+          Pick your match
+        </Text>
+      </View>
+      {[false, true].map((speed, i) => (
+        <Animated.View key={String(speed)} entering={FadeInDown.delay(i * 75).duration(360)}>
+          <PressableScale
+            onPress={speed ? onSpeed : ranked}
+            style={[styles.poster, speed ? styles.green : styles.red]}
+          >
+            <Image
+              style={styles.print}
+              source={
+                speed
+                  ? require("../../../assets/club/heart-print.png")
+                  : require("../../../assets/club/spade-print.png")
+              }
+            />
+            <Image
+              source={
+                speed
+                  ? require("../../../assets/club/cool.png")
+                  : require("../../../assets/club/spades.png")
+              }
+              style={[styles.king, speed && styles.cool]}
+              resizeMode="contain"
+            />
+            <View style={styles.copy}>
+              <Text style={styles.name} maxFontSizeMultiplier={1.12}>
+                {speed ? "Speed round" : "Best of 3"}
+              </Text>
+              <Text style={styles.detail} maxFontSizeMultiplier={1.15}>
+                {speed
+                  ? "Get the most cards home in 2 minutes. Free undo."
+                  : "First to two wins. Each undo costs 2 seconds."}
+              </Text>
+            </View>
+            <View style={styles.tag}>
+              <Image
+                style={{ width: 26, height: 27 }}
+                resizeMode="contain"
+                source={
+                  speed
+                    ? require("../../../assets/club/timer.png")
+                    : require("../../../assets/club/ranked.png")
+                }
+              />
+              <Text style={styles.tagText}>{speed ? "Casual" : "Ranked"}</Text>
+            </View>
+          </PressableScale>
+        </Animated.View>
+      ))}
+      <PressableScale onPress={onInvite} style={styles.friend}>
+        <Text style={styles.label}>Challenge a friend</Text>
+      </PressableScale>
     </View>
   );
 }
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: 16, gap: 18 },
-  row: { flexDirection: "row", alignItems: "center", gap: 10 },
-  poster: {
-    borderRadius: 28,
+  page: { paddingHorizontal: 18, gap: 22 },
+  header: { flexDirection: "row", alignItems: "center", gap: 12 },
+  heading: { fontFamily: "FredokaBold", color: colors.text, fontSize: 29, flex: 1 },
+  back: {
+    width: 44,
+    height: 44,
+    borderRadius: 16,
+    borderWidth: 1.5,
     borderColor: "#a87a3c",
+    backgroundColor: "#140e10cc",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  poster: {
+    height: 276,
+    borderRadius: 28,
     borderWidth: 2,
+    borderColor: "#a87a3c",
     overflow: "hidden",
-    boxShadow: "0 6px #0c070a",
-    minHeight: 206,
   },
-  red: { backgroundImage: "radial-gradient(ellipse at 80% 40%,#d24a58,#b82c3b 45%,#7e1822)" },
-  green: { backgroundImage: "radial-gradient(ellipse at 80% 40%,#2f777c,#1d5459 48%,#123235)" },
-  king: { position: "absolute", width: "50%", height: "114%", right: 0, top: "6%" },
-  trim: {
-    position: "absolute",
-    inset: 6,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: "#ffdc9344",
+  red: {
+    backgroundColor: "#b82c3b",
+    backgroundImage: "radial-gradient(ellipse at 80% 40%,#d24a58,#b82c3b 45%,#7e1822)",
+    boxShadow: "0 7px #5a1018,0 16px 22px #0005",
   },
-  copy: { width: "54%", paddingLeft: 20, paddingVertical: 20, gap: 8 },
-  title: { ...type.title, fontSize: 32, color: colors.text },
-  detail: { ...type.body, color: colors.text },
+  green: {
+    backgroundColor: "#1d5459",
+    backgroundImage: "radial-gradient(ellipse at 80% 40%,#2f777c,#1d5459 48%,#123235)",
+    boxShadow: "0 7px #081a1c,0 16px 22px #0005",
+  },
+  print: { position: "absolute", width: 210, height: 210, left: -46, bottom: -60 },
+  king: { position: "absolute", width: "55%", height: 301, right: 6, top: 20 },
+  cool: { width: "59%", height: 278, right: -26, top: 28 },
+  copy: { paddingLeft: 20, paddingTop: 22, width: "50%", gap: 9 },
+  name: { fontFamily: "FredokaBold", fontSize: 34, lineHeight: 35, color: colors.text },
+  detail: { ...type.body, fontSize: 17, lineHeight: 22, color: colors.text },
   tag: {
-    ...type.small,
-    alignSelf: "flex-start",
-    padding: 9,
-    marginTop: 8,
-    color: colors.text,
-    backgroundColor: colors.background,
+    position: "absolute",
+    bottom: 20,
+    left: 20,
     borderRadius: 14,
-    overflow: "hidden",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    height: 40,
+    backgroundColor: colors.background,
+    paddingHorizontal: 12,
   },
+  tagText: { fontFamily: "FredokaBold", fontSize: 17, color: colors.text },
+  friend: {
+    minHeight: 56,
+    borderRadius: 20,
+    backgroundColor: colors.primary,
+    justifyContent: "center",
+    alignItems: "center",
+    boxShadow: "0 5px #c9ae8c,0 11px 14px #0004",
+  },
+  label: { fontFamily: "FredokaBold", fontSize: 20, color: "#1b2435" },
 });

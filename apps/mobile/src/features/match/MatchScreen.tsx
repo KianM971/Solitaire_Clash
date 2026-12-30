@@ -274,6 +274,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   match: { flex: 1 },
   header: {
+    backgroundColor: colors.background,
     zIndex: 5,
     flexDirection: "row",
     alignItems: "center",
@@ -283,7 +284,13 @@ const styles = StyleSheet.create({
   },
   leave: { ...type.heading, color: colors.text },
   mode: { ...type.small, color: colors.textDim, letterSpacing: 1 },
-  opponent: { paddingHorizontal: 8 },
+  opponent: {
+    paddingHorizontal: 8,
+    backgroundColor: colors.background,
+    borderBottomWidth: 3,
+    borderColor: "#a87a3c",
+    paddingBottom: 8,
+  },
   boardArea: { flex: 1, paddingTop: 5 },
   /** On the right, within reach of the thumb. */
   toolbar: {

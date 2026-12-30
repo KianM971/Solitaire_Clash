@@ -6,11 +6,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { firstRun } from "../../lib/settingsStorage";
 import { Button } from "../../ui/Button";
 import { colors, MAX_CONTENT_WIDTH, maxScale, space, type } from "../../ui/theme";
-import { PracticeView } from "../how-to-play/PracticeView";
-import { StepHeader } from "../how-to-play/StepHeader";
+import { FirstMove } from "./FirstMove";
 
 /**
- * The first thing a new player sees: no account, and three ways on. The introduction leads to the
+ * The first thing a new player sees: no account required. The introduction leads to the
  * first race too, and can be skipped at any time (CLAUDE.md §13).
  */
 export function WelcomeScreen() {
@@ -30,7 +29,7 @@ export function WelcomeScreen() {
     router.replace("/");
   };
   if (showing) {
-    return <PracticeView doneLabel="Start my first race" onDone={race} onSkip={race} />;
+    return <FirstMove onRace={race} onSkip={skip} />;
   }
   return (
     <View style={styles.screen}>
@@ -68,19 +67,15 @@ export function WelcomeScreen() {
           </Text>
         </Animated.View>
       </View>
-      <SafeAreaView edges={["top"]} style={styles.skip}>
-        <StepHeader onSkip={skip} />
-      </SafeAreaView>
+
       <SafeAreaView edges={["bottom"]} style={styles.footer}>
         <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.buttons}>
           <Text style={styles.title} maxFontSizeMultiplier={maxScale.large}>
             Solitaire, but it’s a race
           </Text>
-          <Text style={styles.text}>
-            Same cards. First to clear wins. Your first race is against a ghost.
-          </Text>
+
           <Button label="Play now" kind="primary" onPress={showHow} />
-          <Button label="I know solitaire · Race a ghost" kind="plain" onPress={race} />
+          <Button label="I already have an account" kind="plain" onPress={skip} />
         </ScrollView>
       </SafeAreaView>
     </View>
@@ -104,7 +99,6 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 5 },
     textShadowRadius: 1,
   },
-  skip: { position: "absolute", top: 0, width: "100%" },
   footer: { maxHeight: "48%", borderTopWidth: 3, borderColor: "#a87a3c" },
   buttons: {
     alignSelf: "center",
@@ -115,5 +109,4 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   title: { ...type.title, color: colors.text, textAlign: "center" },
-  text: { ...type.body, color: colors.textDim, textAlign: "center" },
 });
