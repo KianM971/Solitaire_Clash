@@ -10,8 +10,8 @@ import type { EconomyEvent, MatchFormat, Move } from "@solitaire-clash/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { MatchRecorder } from "../match/match-recorder.ts";
 import { startMatch } from "../match/test-helpers.ts";
-import { createOnlineServices } from "./online-services.ts";
-import { startOnlineServer, type TestDatabase, useDeals } from "./test-helpers.ts";
+import { createDatabaseServices } from "./online-services.ts";
+import { createFakeAuth, startOnlineServer, type TestDatabase, useDeals } from "./test-helpers.ts";
 
 const LOSSES: readonly ConnectionLoss[] = ["begin", "beforeCommit", "afterCommit"];
 /** Nothing in the logs may look like one of these. */
@@ -64,7 +64,7 @@ describe.each(LOSSES)("a connection that breaks at '%s'", (loss) => {
       const failing = ["start", "move", "match end", "series end", "reward"].indexOf(write);
       let count = 0;
       const db = createUnreliableDatabase(t.client, () => (count++ === failing ? loss : null));
-      const services = createOnlineServices(db, async () => null);
+      const services = createDatabaseServices(db, createFakeAuth(db, ids));
       const paid: EconomyEvent[] = [];
       const recorder = new MatchRecorder({
         services,

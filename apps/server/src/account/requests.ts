@@ -2,6 +2,7 @@ import {
   type AccountClientMessages,
   type CosmeticSlot,
   DEFAULT_COSMETICS,
+  parsePlayerName,
 } from "@solitaire-clash/shared";
 
 /**
@@ -20,6 +21,11 @@ export function parseBuyProduct(payload: unknown): AccountClientMessages["buyPro
 export function parseEquip(payload: unknown): AccountClientMessages["equip"] | null {
   const { slot, itemId } = fieldsOf(payload);
   return isSlot(slot) && isId(itemId) ? { slot, itemId } : null;
+}
+
+/** The name as it is stored. Null if it is not allowed. */
+export function parseDisplayName(payload: unknown): string | null {
+  return parsePlayerName(fieldsOf(payload).displayName);
 }
 
 function fieldsOf(payload: unknown): Readonly<Record<string, unknown>> {

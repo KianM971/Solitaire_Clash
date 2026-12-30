@@ -3,9 +3,9 @@ import { connect } from "node:net";
 import { afterEach, expect, test, vi } from "vitest";
 import { DEFAULT_MATCH_CONFIG, readMatchConfig } from "./match/config.ts";
 import {
+  createDevAccounts,
   createDevDeals,
   createDevEconomy,
-  createDevGuestLogin,
   createDevServices,
 } from "./match/dev-services.ts";
 import { requireServices } from "./match/services.ts";
@@ -66,7 +66,7 @@ test("a server that shuts down ends its matches without a winner", async () => {
 });
 
 test("production does not start while a real service is missing", async () => {
-  expect(() => requireServices({})).toThrow("deals, authenticate, store, economy");
+  expect(() => requireServices({})).toThrow("deals, accounts, store, economy");
   const server = spawn(process.execPath, ["src/main.ts"], {
     cwd: new URL("..", import.meta.url),
     env: { ...process.env, NODE_ENV: "production", PORT: "0" },
@@ -82,7 +82,7 @@ test("production does not start while a real service is missing", async () => {
 
 test("guest login and artificial deals are impossible in production", () => {
   vi.stubEnv("NODE_ENV", "production");
-  expect(() => createDevGuestLogin()).toThrow("Development only");
+  expect(() => createDevAccounts()).toThrow("Development only");
   expect(() => createDevDeals()).toThrow("Development only");
   expect(() => createDevEconomy()).toThrow("Development only");
   expect(() => createDevServices()).toThrow("Development only");

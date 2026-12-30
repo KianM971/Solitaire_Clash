@@ -14,9 +14,11 @@ import { DEFAULT_MATCH_CONFIG } from "../match/config.ts";
 import { createDevEconomy } from "../match/dev-services.ts";
 import type { MatchStartRecord, MoveRecord, SeriesEndRecord } from "../match/services.ts";
 import { SERIES_SEEDS, startMatch, winningMoves } from "../match/test-helpers.ts";
+import { Accounts } from "../players/accounts.ts";
 import { createPostgresDeals } from "./deals.ts";
 import { PostgresMatchStore } from "./match-store.ts";
-import type { TestDatabase } from "./test-helpers.ts";
+import { createPostgresProfiles } from "./profile-store.ts";
+import { createFakeAuth, type TestDatabase } from "./test-helpers.ts";
 
 let t: TestDatabase;
 beforeAll(async () => {
@@ -363,10 +365,10 @@ test("the match room records a whole Best of 3, with deals from the pool", async
     deals: createPostgresDeals(t.db),
     store: new PostgresMatchStore(t.db),
     economy: createDevEconomy(),
-    authenticate: async (token: string) => {
-      const name = token.replace("guest:", "");
-      return { playerId: ids[name] as string, displayName: name, title: null };
-    },
+    accounts: new Accounts({
+      auth: createFakeAuth(t.db, ids),
+      profiles: createPostgresProfiles(t.db),
+    }),
   };
   const server = createGameServer(services, {
     ...DEFAULT_MATCH_CONFIG,

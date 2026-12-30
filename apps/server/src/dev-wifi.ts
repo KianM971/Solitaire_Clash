@@ -8,7 +8,7 @@ import { createGameServer } from "./index.ts";
 import { findLanAddresses } from "./lan-address.ts";
 import { readMatchConfig } from "./match/config.ts";
 import { readDevPoolSeeds } from "./match/dev-pool.ts";
-import { createDevDeals, createDevEconomy, createDevGuestLogin } from "./match/dev-services.ts";
+import { createDevAccounts, createDevDeals, createDevEconomy } from "./match/dev-services.ts";
 import { MemoryMatchStore } from "./match/services.ts";
 
 const POOL_FILE = new URL("../../../packages/solver/pools/dev-draw-1.jsonl", import.meta.url);
@@ -24,7 +24,7 @@ try {
 
 async function start(): Promise<void> {
   // First, because this refuses to run in production.
-  const authenticate = createDevGuestLogin();
+  const accounts = createDevAccounts();
   const deals = createDevDeals(readDevPoolSeeds(POOL_FILE));
   const config = readMatchConfig(process.env);
   const port = readPort();
@@ -34,7 +34,7 @@ async function start(): Promise<void> {
   await checkPort(port, ALL_IPV4);
 
   const services = {
-    authenticate,
+    accounts,
     deals,
     store: new MemoryMatchStore(),
     economy: createDevEconomy(),

@@ -1,9 +1,10 @@
-import { type Client, logger, Room } from "@colyseus/core";
+import { type Client, CloseCode, logger, Room } from "@colyseus/core";
 import type { AccountClientMessages, AccountServerMessages } from "@solitaire-clash/shared";
 import { EconomyError, type EconomyErrorCode } from "../economy/index.ts";
 import type { MatchConfig } from "../match/config.ts";
-import { checkLogin, type MatchServices, type PlayerIdentity } from "../match/services.ts";
-import { parseBuyProduct, parseEquip } from "./requests.ts";
+import type { MatchServices } from "../match/services.ts";
+import { checkLogin, type PlayerIdentity } from "../players/accounts.ts";
+import { parseBuyProduct, parseDisplayName, parseEquip } from "./requests.ts";
 
 type RefusalReason = AccountServerMessages["accountError"]["reason"];
 
@@ -18,22 +19,23 @@ const REFUSALS: Readonly<Partial<Record<EconomyErrorCode, RefusalReason>>> = {
 };
 
 /**
- * The room for everything outside a match: coins, the daily reward, the shop. Each player gets a
+ * The room for everything outside a match: the profile, coins, the daily reward, the shop. Each player gets a
  * room of their own, and one for each device. There is nothing to come back to after a lost
  * connection, because the app simply creates a new room.
  *
  * Like in the match room, everything goes through messages and handlers return nothing.
  */
 export function createAccountRoom(
-  { authenticate, economy }: Pick<MatchServices, "authenticate" | "economy">,
+  { accounts, economy }: Pick<MatchServices, "accounts" | "economy">,
   { maxMessagesPerSecond }: Pick<MatchConfig, "maxMessagesPerSecond">,
 ) {
   return class AccountRoom extends Room {
     #stopWatching = () => {};
+    #isDeleted = false;
     #updates: Promise<void> = Promise.resolve();
 
     static override onAuth(token: string | undefined): Promise<PlayerIdentity> {
-      return checkLogin(authenticate, token);
+      return checkLogin(accounts, token);
     }
 
     override onCreate(): void {
@@ -53,7 +55,12 @@ export function createAccountRoom(
       this.onMessage("equip", (client, payload: unknown) => {
         void this.#equip(client, payload);
       });
-      // `setDisplayName` and `deleteAccount` do nothing yet: there are no real accounts.
+      this.onMessage("setDisplayName", (client, payload: unknown) => {
+        void this.#setDisplayName(client, payload);
+      });
+      this.onMessage("deleteAccount", (client) => {
+        void this.#deleteAccount(client);
+      });
       // Anything else is ignored. Without this, Colyseus would disconnect the client.
       this.onMessage("*", () => {});
     }
@@ -62,8 +69,22 @@ export function createAccountRoom(
       // Nobody else may ever join, not even while the room is closing.
       void this.lock();
       const { playerId } = client.auth as PlayerIdentity;
+      const exit = accounts.enter(playerId, {
+        onNameChange: () => this.#sendAccount(client),
+        leaveMatches: async () => {},
+        // Also in the rooms of the player's other devices.
+        onDeleted: () => {
+          this.#send(client, "accountDeleted", {});
+          this.#isDeleted = true;
+          void this.disconnect(CloseCode.CONSENTED);
+        },
+      });
       // Also hears about changes made elsewhere, such as the reward for a match.
-      this.#stopWatching = economy.watchAccount(playerId, () => this.#sendAccount(client));
+      const unwatch = economy.watchAccount(playerId, () => this.#sendAccount(client));
+      this.#stopWatching = () => {
+        exit();
+        unwatch();
+      };
       this.#sendAccount(client);
     }
 
@@ -73,20 +94,21 @@ export function createAccountRoom(
 
     /** One at a time, so that an older account never arrives after a newer one. */
     #sendAccount(client: Client, onFailure = () => {}): void {
-      const { playerId, displayName } = client.auth as PlayerIdentity;
+      const identity = client.auth as PlayerIdentity;
+      const { playerId } = identity;
       this.#updates = this.#updates
         .then(async () => {
           // Read once, so that the daily reward belongs to the time that is sent with it.
           const serverTime = Date.now();
-          const [{ balances, items }, equipped, daily] = await Promise.all([
+          const [profile, { balances, items }, equipped, daily] = await Promise.all([
+            accounts.getProfile(identity),
             economy.getAccount(playerId),
             economy.getEquipped(playerId),
             economy.getDailyReward(playerId, serverTime),
           ]);
           this.#send(client, "account", {
             serverTime,
-            // The only login so far is the guest login for development, and its names are fixed.
-            profile: { playerId, displayName, isGuest: true, canChangeName: false },
+            profile,
             balances,
             items,
             equipped,
@@ -95,6 +117,7 @@ export function createAccountRoom(
           });
         })
         .catch((error: unknown) => {
+          if (this.#isDeleted) return;
           logger.error("Could not send an account", error);
           onFailure();
         });
@@ -139,6 +162,31 @@ export function createAccountRoom(
       }
     }
 
+    /** After a success, every room of the player sends the new `account`, this one too. */
+    async #setDisplayName(client: Client, payload: unknown): Promise<void> {
+      const { playerId } = client.auth as PlayerIdentity;
+      const displayName = parseDisplayName(payload);
+      if (displayName === null) return this.#refuse(client, "setDisplayName", "invalidName");
+      try {
+        if (await accounts.changeName(playerId, displayName)) return;
+        this.#refuse(client, "setDisplayName", "nameAlreadyChanged");
+      } catch (error) {
+        logger.error("Could not change a name", error);
+        this.#refuse(client, "setDisplayName", "internal");
+      }
+    }
+
+    /** After a success, `onDeleted` tells every room of the player. */
+    async #deleteAccount(client: Client): Promise<void> {
+      const { playerId } = client.auth as PlayerIdentity;
+      try {
+        await accounts.deleteAccount(playerId);
+      } catch (error) {
+        logger.error("Could not delete an account", error);
+        this.#refuse(client, "deleteAccount", "internal");
+      }
+    }
+
     /** Logs only what the client did not cause. */
     #refuseAfter(client: Client, request: "buyProduct" | "equip", error: unknown): void {
       const reason = error instanceof EconomyError ? REFUSALS[error.code] : undefined;
@@ -156,7 +204,7 @@ export function createAccountRoom(
       type: T,
       message: AccountServerMessages[T],
     ): void {
-      client.send(type, message);
+      if (!this.#isDeleted) client.send(type, message);
     }
   };
 }
