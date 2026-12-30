@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Button } from "./Button";
-import { Chip } from "./Chip";
 import { CoinAmount } from "./CoinAmount";
 import { FilterPills } from "./FilterPills";
 import { ItemFrame } from "./ItemFrame";
@@ -72,15 +71,7 @@ export function Showcase() {
         />
         <RewardRow title="Tomorrow" detail="In 7 h 12 min" />
       </View>
-      <View style={styles.chips}>
-        <Chip color={modeColors.bestOf3} size={70} />
-        <Chip color={modeColors.oneVsOne} size={112}>
-          <Suit text="♠" />
-        </Chip>
-        <Chip color={modeColors.timeLimit} size={70} />
-        <Chip color={modeColors.solo} size={50} />
-      </View>
-      <View style={styles.chips}>
+      <View style={styles.buttons}>
         <RoundButton label="Example" onPress={nothing}>
           <Text style={styles.number} maxFontSizeMultiplier={maxScale.tight}>
             3
@@ -107,7 +98,7 @@ const styles = StyleSheet.create({
   items: { flexDirection: "row", flexWrap: "wrap", columnGap: space.gap, rowGap: 20 },
   art: { width: "44%", aspectRatio: 0.7, borderRadius: radius.small },
   rows: { gap: space.gap },
-  chips: {
+  buttons: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: space.gap,

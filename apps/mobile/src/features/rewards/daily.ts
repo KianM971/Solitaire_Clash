@@ -1,4 +1,4 @@
-/** What the Rewards screen and the ring on Home show about the daily reward. No React. */
+/** What the Rewards screen and the menu show about the daily reward. No React. */
 import type { BalanceChange, DailyReward } from "@solitaire-clash/shared";
 import type { AccountState } from "../../lib/account.ts";
 import { type Price, priceText } from "../customise/items.ts";
