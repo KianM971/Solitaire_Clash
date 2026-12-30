@@ -1,19 +1,24 @@
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
+import { useAccount } from "../../lib/accountHooks";
 import { PressableScale } from "../../ui/PressableScale";
+import { canClaim } from "../rewards/daily";
 import type { Portrait } from "./club";
 
 const room = require("../../../assets/club/room-jack.png");
+const chest = require("../../../assets/club/chest.png");
 
 interface PlayerCardProps {
   onRooms: () => void;
   avatar: Portrait;
   onAvatar: () => void;
+  onMenu: () => void;
   onClose: () => void;
 }
 
 /** Home has no server rating or room progression yet.  */
-export function PlayerCard({ onRooms, avatar, onAvatar, onClose }: PlayerCardProps) {
+export function PlayerCard({ onRooms, avatar, onAvatar, onMenu, onClose }: PlayerCardProps) {
+  const rewardReady = useAccount(canClaim);
   return (
     <Animated.View entering={FadeInDown.duration(290)} style={styles.card}>
       <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.content}>
@@ -39,6 +44,13 @@ export function PlayerCard({ onRooms, avatar, onAvatar, onClose }: PlayerCardPro
         </View>
         <Row label="Change avatar" icon={avatar.source} onPress={onAvatar} />
         <Row label="View rooms" icon={room} detail="Club Room" onPress={onRooms} />
+        <Row
+          label="More"
+          icon={chest}
+          detail={rewardReady ? "Reward ready" : "Rewards, settings"}
+          hint="Settings, stats, how to play and the daily reward"
+          onPress={onMenu}
+        />
       </ScrollView>
     </Animated.View>
   );
@@ -47,17 +59,20 @@ export function PlayerCard({ onRooms, avatar, onAvatar, onClose }: PlayerCardPro
 function Row({
   label,
   detail,
+  hint,
   icon,
   onPress,
 }: {
   label: string;
   detail?: string;
+  hint?: string;
   icon: number;
   onPress: () => void;
 }) {
   return (
     <PressableScale
       accessibilityLabel={detail ? `${label}, ${detail}` : label}
+      accessibilityHint={hint}
       onPress={onPress}
       style={styles.row}
     >
@@ -143,7 +158,13 @@ const styles = StyleSheet.create({
     borderColor: "#ad8b75",
   },
   label: { flex: 1, fontFamily: "FredokaSemiBold", fontSize: 18, color: "#32202a" },
-  note: { fontFamily: "FredokaMedium", fontSize: 14, color: "#745442" },
+  note: {
+    fontFamily: "FredokaMedium",
+    fontSize: 14,
+    color: "#745442",
+    maxWidth: 88,
+    textAlign: "right",
+  },
   arrow: {
     width: 9,
     height: 9,

@@ -19,7 +19,7 @@ export const sheetOptions: NativeStackNavigationOptions = {
 };
 
 interface SheetProps {
-  /** Leave it out for a sheet without a header, like the menu. */
+  /** Leave it out for a sheet without a header, like the preview of an item. */
   readonly title?: string;
   readonly headerRight?: ReactNode;
   readonly children: ReactNode;

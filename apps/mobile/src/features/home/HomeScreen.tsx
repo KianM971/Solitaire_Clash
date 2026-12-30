@@ -130,6 +130,7 @@ export function HomeScreen() {
           ) : (
             <PlayerCard
               onRooms={() => setPanel("room")}
+              onMenu={() => visit("/menu")}
               avatar={avatar}
               onAvatar={() => {
                 close();

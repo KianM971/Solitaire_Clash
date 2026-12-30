@@ -7,12 +7,12 @@ import { canClaim } from "../rewards/daily";
 import { MenuIcon } from "./MenuIcon";
 import { MENU_ITEMS } from "./menuItems";
 
-/** Everything that is not a game. A sheet without a header, like the reference. */
+/** Everything that is not a game. "More" in the player profile opens it. */
 export function MenuScreen() {
   const router = useRouter();
   const rewardReady = useAccount(canClaim);
   return (
-    <Sheet>
+    <Sheet title="More">
       <TileGrid>
         {MENU_ITEMS.map(({ icon, label, href }) => (
           <Tile
