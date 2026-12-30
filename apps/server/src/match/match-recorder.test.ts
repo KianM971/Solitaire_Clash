@@ -261,3 +261,32 @@ test("keeps only a limited number of moves in memory, and still saves and pays t
   expect(paid).toHaveLength(2);
   expect(errors).toEqual([expect.stringContaining("Too many moves are waiting, so match m1")]);
 });
+
+test("knows what each player was paid, and only once it is paid", async () => {
+  let pay = () => {};
+  const answer = new Promise<void>((resolve) => {
+    pay = resolve;
+  });
+  const { recorder, calls, paid } = createRecorder((write) =>
+    write === "pay ben" ? answer : undefined,
+  );
+  recorder.matchStarted(start("m1"));
+  recorder.matchEnded(end("m1"));
+  const finished = recorder.finish(rewards("m1"));
+  await vi.waitFor(() => expect(paid).toHaveLength(1));
+  expect(recorder.rewardOf("anna")).toBe(paid[0]?.[1]);
+  expect(recorder.rewardOf("ben")).toBeNull();
+  pay();
+  await finished;
+  expect(recorder.rewardOf("ben")).toBe(paid[1]?.[1]);
+  expect(paid.map(([playerId]) => playerId)).toEqual(["anna", "ben"]);
+  expect(recorder.rewardOf("carl")).toBeNull();
+  expect(calls.filter((call) => call.startsWith("pay"))).toHaveLength(2);
+});
+
+test("an aborted match has no reward to tell anyone about", async () => {
+  const { recorder } = createRecorder();
+  recorder.matchStarted(start("m1"));
+  await recorder.finish([]);
+  expect(recorder.rewardOf("anna")).toBeNull();
+});

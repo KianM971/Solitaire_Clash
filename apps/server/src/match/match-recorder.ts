@@ -40,6 +40,8 @@ export class MatchRecorder {
   /** The games whose start is saved, and those whose end is saved too. */
   readonly #started = new Set<string>();
   readonly #ended = new Set<string>();
+  /** What each player was paid, for those who were not connected when it happened. */
+  readonly #paid = new Map<string, EconomyEvent>();
   #givesUpAt = Number.POSITIVE_INFINITY;
   #hasGivenUp = false;
 
@@ -110,6 +112,11 @@ export class MatchRecorder {
     return this.#queue;
   }
 
+  /** The reward of this player, or null if it is not paid (yet). Never pays anything. */
+  rewardOf(playerId: string): EconomyEvent | null {
+    return this.#paid.get(playerId) ?? null;
+  }
+
   #add(step: () => Promise<void>): void {
     this.#queue = this.#queue.then(step).catch((error: unknown) => {
       logger.error("Could not record a match", error);
@@ -144,6 +151,7 @@ export class MatchRecorder {
       const { event } = await this.#repeat(`the reward of ${what}`, () =>
         economy.grantReward(reward),
       );
+      this.#paid.set(playerId, event);
       this.#options.onReward(playerId, event);
     } catch (error) {
       if (isAccountGone(error)) {

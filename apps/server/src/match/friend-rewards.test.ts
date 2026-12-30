@@ -244,7 +244,7 @@ test("leaving between two games pays the other player, after seriesUpdate", asyn
   expect(paid(ben)).toEqual({ "guest-ben": "friend.bestOf3.win" });
 });
 
-test("a player who is disconnected at the end is paid, and finds the coins in the account", async () => {
+test("a player who is disconnected at the end is paid once, and hears about it after coming back", async () => {
   const [anna, ben] = await start("single");
   await ben.playAll(draws(10));
   const line = await winningLine(anna);
@@ -260,8 +260,14 @@ test("a player who is disconnected at the end is paid, and finds the coins in th
   const back = await ben.reconnect();
   back.send("reconnect", { matchId });
   expect((await back.wait("reconnect")).result?.winnerId).toBe("guest-anna");
+  expect(await back.wait("economyEvent")).toMatchObject({ matchId, changes: changesOf(10, 10) });
   await back.sync();
-  expect(back.all("economyEvent")).toEqual([]);
+  expect(back.all("economyEvent")).toHaveLength(1);
+  expect((await economy.getAccount("guest-ben")).balances.coins).toBe(before + 10);
+  expect(paid(anna)).toEqual({
+    "guest-anna": "friend.single.win",
+    "guest-ben": "friend.single.loss",
+  });
 });
 
 /** Runs `work` with a server of its own. `errors` returns what was logged as an error so far. */
