@@ -57,6 +57,7 @@ function findUrlProblem(text: string): string | null {
   const { protocol, hostname, port, username, password } = new URL(text);
   if (!/^postgres(ql)?:$/.test(protocol)) return malformed;
   if (hostname === "" || username === "" || password === "") return malformed;
+  if (new URL(text).searchParams.has("host")) return malformed; // See `isLocalDatabase`.
   if (port === TRANSACTION_POOLER_PORT) {
     return "is for the transaction pooler (port 6543). Use the session pooler (port 5432)";
   }
@@ -66,7 +67,10 @@ function findUrlProblem(text: string): string | null {
 /** Whether the database runs on this computer, where nobody can listen to the connection. */
 export function isLocalDatabase(connectionString: string): boolean {
   if (!URL.canParse(connectionString)) return false;
-  return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(connectionString).hostname);
+  const { hostname, searchParams } = new URL(connectionString);
+  // The driver would connect to a host that is named there, and not to the usual one.
+  if (searchParams.has("host")) return false;
+  return ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
 }
 
 function isCertificate(text: string): boolean {

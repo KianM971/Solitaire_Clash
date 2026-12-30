@@ -1,6 +1,5 @@
 /** Brings a database up to date, and tells whether it is. */
 import { fileURLToPath } from "node:url";
-import { desc } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { bigint, pgSchema } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -16,6 +15,8 @@ const appliedMigrations = pgSchema("drizzle").table("__drizzle_migrations", {
   createdAt: bigint({ mode: "number" }),
 });
 const UNDEFINED_TABLE = "42P01";
+/** Any number that nothing else in this database uses for a lock. */
+const MIGRATION_LOCK = 20_270_101;
 
 /**
  * Applies all new migrations in one transaction, so a failure changes nothing. Safe to repeat.
@@ -33,7 +34,14 @@ export async function migrateDatabase(settings: DatabaseSettings): Promise<void>
     // The old version of the server is still running. A migration that waits for a table blocks
     // everyone else who needs it, so it must rather fail.
     await client`set lock_timeout = '10s'`;
-    await migrate(drizzle(client, databaseOptions), { migrationsFolder });
+    // Two updates at once would both find the same migration missing. The lock ends with the
+    // connection.
+    await client`select pg_advisory_lock(${MIGRATION_LOCK})`;
+    const db = drizzle(client, databaseOptions);
+    await migrate(db, { migrationsFolder });
+    if ((await countPendingMigrations(db)) > 0) {
+      throw new Error("A migration was skipped, because a newer one had been applied before it");
+    }
   } finally {
     await client.end({ timeout: 5 });
   }
@@ -45,22 +53,19 @@ export async function migrateDatabase(settings: DatabaseSettings): Promise<void>
  */
 export async function countPendingMigrations(db: Database): Promise<number> {
   const migrations = readMigrationFiles({ migrationsFolder });
-  // The same rule as in Drizzle: only the newest one counts.
-  const newest = await findNewestApplied(db);
-  return migrations.filter(({ folderMillis }) => folderMillis > newest).length;
+  const applied = await findApplied(db);
+  // Drizzle itself only looks at the newest one. It would not notice one that it skipped, for
+  // example because somebody had applied a newer one from an unfinished branch.
+  return migrations.filter(({ folderMillis }) => !applied.has(folderMillis)).length;
 }
 
-async function findNewestApplied(db: Database): Promise<number> {
+async function findApplied(db: Database): Promise<ReadonlySet<number | null>> {
   try {
-    const [row] = await db
-      .select()
-      .from(appliedMigrations)
-      .orderBy(desc(appliedMigrations.createdAt))
-      .limit(1);
-    return row?.createdAt ?? Number.NEGATIVE_INFINITY;
+    const rows = await db.select().from(appliedMigrations);
+    return new Set(rows.map(({ createdAt }) => createdAt));
   } catch (error) {
     const { code } = ((error as Error).cause ?? {}) as { code?: unknown };
-    if (code === UNDEFINED_TABLE) return Number.NEGATIVE_INFINITY; // Nothing was ever applied.
+    if (code === UNDEFINED_TABLE) return new Set(); // Nothing was ever applied.
     throw error;
   }
 }

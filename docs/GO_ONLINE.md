@@ -11,6 +11,21 @@ What you build here:
 **Before the launch this is only for us and invited testers.** Prices and rewards are placeholders,
 and all coins and items may be reset before the launch. Tell testers that.
 
+## Always start with the newest version
+
+Some of these commands change the online database, and they use the code that is in your folder. So
+**before steps 3 and 6, and before "Change a setting" and "Go back one version"**, run this:
+
+```powershell
+git switch main
+git pull
+git status
+```
+
+The last lines must say `Your branch is up to date with 'origin/main'` and
+`nothing to commit, working tree clean`. If they do not, stop and ask. With the code of an unfinished
+branch, the online database can get changes that do not fit any more later.
+
 ## What must stay secret
 
 | Secret: only in your `.env` file, at Fly.io and at GitHub | Not secret: the app has them too |
@@ -90,12 +105,14 @@ server always encrypts, so turn it on.
 
 ## 3. Test the settings and prepare the database
 
+First get the newest version, see "Always start with the newest version" above. Then:
+
 ```powershell
 pnpm install
 node --env-file=packages/db/.env apps/server/src/release.ts
 ```
 
-This checks all settings and creates the tables. You should see:
+This checks all settings and creates or updates the tables. You should see:
 
 ```
 The settings are complete, and the database is up to date.
@@ -109,6 +126,7 @@ Otherwise it says what is wrong. It never shows a value, so you can pass on the 
 | `28P01` | The database password is wrong. |
 | `ENOTFOUND`, `ECONNREFUSED` or `CONNECT_TIMEOUT` | The host in `DATABASE_URL` is wrong, your internet is down, or the project is paused. |
 | `SELF_SIGNED_CERT_IN_CHAIN` or `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | `DATABASE_CA_CERT` is not the certificate of this project. |
+| `A migration was skipped, …` | Somebody updated this database from an unfinished branch. Stop here and ask. |
 | `XX000` | Mostly a wrong user name. Copy the connection string again. |
 
 ## 4. Load the deals
@@ -166,6 +184,8 @@ You should see `Added 50000 new deals. 0 were already there.` You can run it aga
    The list shows the four names, never the values.
 
 ## 6. The first deploy
+
+Get the newest version first, see "Always start with the newest version".
 
 ```powershell
 fly deploy . --config apps/server/fly.toml --app $app --ha=false
@@ -235,7 +255,14 @@ passed. A change to the app alone does not restart the server.
 2. On GitHub, open the repo, then **Settings > Environments > New environment**. Name it `production`.
 3. Under **Deployment branches and tags**, choose **Selected branches and tags** and add the branch
    `main`. Then nothing else can get the token.
-4. Under **Environment secrets**, add `FLY_API_TOKEN` and paste the token.
+4. Under **Environment secrets**, add `FLY_API_TOKEN` and paste the token. Then remove it from your
+   clipboard. If Windows keeps a clipboard history (press the Windows key and V), clear it there too.
+   Do the same after copying the database password or the secret key.
+
+   ```powershell
+   Set-Clipboard "empty"
+   ```
+
 5. Open **Settings > Secrets and variables > Actions**, choose **Variables** (not Secrets) and add
    these two under "Repository variables":
 
@@ -248,6 +275,9 @@ passed. A change to the app alone does not restart the server.
    by hand. Look at it under **Actions**. The step "Deploy the server" must be green.
 
 To turn it off, set `DEPLOY_SERVER` to `false`.
+
+If the step is red and says `main has a newer commit`, nothing is wrong: the run of that newer commit
+puts everything online. For any other error, look at the log, and do not only click "Re-run".
 
 **Every deploy ends the running matches without a result.** Nobody loses anything, but it is annoying.
 So merge changes to the server when nobody plays.
@@ -278,32 +308,38 @@ dashboard and restore it.
 
 ## Change a setting
 
-Change it in `packages\db\.env`, run step 3 again, and then the same without `--stage`. This restarts
-the server and ends running matches:
+1. Get the newest version of the code, see "Always start with the newest version".
+2. Change the setting in `packages\db\.env`.
+3. Run step 3 of this guide again. It must say that the settings are complete.
+4. Send the settings to Fly.io. This restarts the server and ends running matches:
 
-```powershell
-cmd /c "fly secrets import --app $app < packages\db\.env"
-```
+   ```powershell
+   cmd /c "fly secrets import --app $app < packages\db\.env"
+   ```
 
 ## Go back one version
 
 If a new version is broken:
 
 1. Set `DEPLOY_SERVER` to `false` on GitHub (step 8). Otherwise the next merge brings it back.
-2. List the versions. The newest is at the top. Copy the image of the one before it
-   (`registry.fly.io/…`):
+2. Get the newest version of the code, see "Always start with the newest version".
+3. List the versions. The newest is at the top, and its image (`registry.fly.io/…`) is the broken one.
+   Go down to the first line with the status `complete` and a **different** image. Copy that image.
+   The line right below the newest can have the broken image too, because changing a setting also makes
+   a new line.
 
    ```powershell
    fly releases --image --app $app
    ```
 
-3. Put that one online:
+4. Put that one online:
 
    ```powershell
    fly deploy . --config apps/server/fly.toml --app $app --ha=false --image registry.fly.io/THE-IMAGE
    ```
 
-4. Repair the problem in the code, merge it, and set `DEPLOY_SERVER` back to `true`.
+5. When the repair is ready, **first** set `DEPLOY_SERVER` back to `true` and **then** merge it. The
+   other way round it would not go online. Look under **Actions** whether it worked.
 
 **This changes the server, not the database.** Changes to the tables stay, and nothing is lost. The
 version before works with the newer tables, because every migration is written that way (see

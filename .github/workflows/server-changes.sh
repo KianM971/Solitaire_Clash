@@ -13,20 +13,6 @@ changed_since() {
   ! git diff --quiet --no-renames "$1" HEAD -- "${@:2}"
 }
 
-# The commit of the last deploy that worked, or nothing. Comparing with that one and not with the
-# last push finds everything, also if a deploy failed or a run was skipped.
-last_deployed() {
-  local id sha worked
-  while read -r id sha; do
-    worked=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
-      --jq 'any(.[]; .state == "success")')
-    if [[ $worked == true ]]; then
-      echo "$sha"
-      return
-    fi
-  done <<<"$1"
-}
-
 test=false
 deploy=false
 if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
@@ -34,11 +20,18 @@ if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
   if changed_since HEAD^1 "${server[@]}" .github .node-version; then test=true; fi
 else
   test=true
-  deployments=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&per_page=30" \
+  # Comparing with the last deploy and not with the last push finds everything, also if a run was
+  # skipped. If that deploy failed, nobody knows what is online, so there must be a new one, even if
+  # the code is the same as before.
+  newest=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&per_page=1" \
     --jq '.[] | "\(.id) \(.sha)"')
   sha=""
-  if [[ -n $deployments ]]; then sha=$(last_deployed "$deployments"); fi
-  echo "Last deploy: ${sha:-none}"
+  if [[ -n $newest ]]; then
+    worked=$(gh api "repos/$GITHUB_REPOSITORY/deployments/${newest% *}/statuses" \
+      --jq 'any(.[]; .state == "success")')
+    if [[ $worked == true ]]; then sha=${newest#* }; fi
+  fi
+  echo "Online: ${sha:-unknown}"
   if [[ -z $sha ]] || ! git cat-file -e "$sha^{commit}" ||
     changed_since "$sha" "${server[@]}" ':(exclude)*.md' ':(exclude)*.test.ts'; then
     deploy=true

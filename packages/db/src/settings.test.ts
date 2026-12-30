@@ -41,6 +41,7 @@ test("everything that is missing or wrong is named at once, without its value", 
     [REMOTE.replace("pass-word", "pass/word"), "percent-encoded"],
     [REMOTE.replace("pass-word", "[YOUR-PASSWORD]"), "placeholder"],
     [REMOTE.replace("5432", "6543"), "session pooler"],
+    ["postgresql://postgres:pass-word@localhost:5432/postgres?host=db.example", "malformed"],
   ];
   for (const [url, problem] of wrong) {
     const problems = problemsOf({ DATABASE_URL: url, DATABASE_CA_CERT: "cGFzcy13b3Jk" });

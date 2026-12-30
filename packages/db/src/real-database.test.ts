@@ -8,6 +8,7 @@ test("only a throwaway database on this computer is used for tests", async () =>
     "postgresql://postgres:secret@localhost:5432/postgres",
     "postgresql://postgres:secret@localhost:5432/clash_test_2",
     "postgresql://postgres:secret@localhost:5432/postgres?name=_test",
+    "postgresql://postgres:secret@localhost:5432/clash_test?host=db.example",
     "clash_test",
   ]) {
     await expect(createRealDatabase(url)).rejects.toThrow("Only a local database");

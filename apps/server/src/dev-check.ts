@@ -1196,9 +1196,8 @@ async function run(
   address: string,
   format: MatchFormat,
   [host, friend, secondHost, secondFriend]: Players,
+  pool: readonly PoolRecord[],
 ): Promise<void> {
-  const pool = readPool();
-  await checkHealth(address);
   await checkLoginRequired(address);
   await Promise.all([host.openAccount(), friend.openAccount()]);
   const found = await startMatch(host, friend, format);
@@ -1275,6 +1274,9 @@ async function main(): Promise<void> {
   const address = readAddress(process.argv[2]);
   const format = readFormat(process.argv[3]);
   const { isOnline, logIn } = readLogin();
+  // First what can be wrong without them, because new guests are limited and would be left behind.
+  const pool = readPool();
+  await checkHealth(address);
   const create = async (name: string) => new Player(name, address, await logIn(name));
   const players: Players = [
     await create("host"),
@@ -1287,7 +1289,7 @@ async function main(): Promise<void> {
   const limit = new AbortController();
   try {
     await Promise.race([
-      run(address, format, players),
+      run(address, format, players, pool),
       sleep(limitMs, undefined, { signal: limit.signal }).then(() => {
         timeIsUp = true;
         throw new Error(`the check took longer than ${limitMs / 1000} seconds`);
@@ -1301,7 +1303,11 @@ async function main(): Promise<void> {
     }
   } finally {
     limit.abort();
-    if (!areDeleted) await Promise.all(players.map((player) => player.deleteAccount()));
+    if (!areDeleted) {
+      const deleted = await Promise.all(players.map((player) => player.deleteAccount()));
+      const left = deleted.filter((isDeleted) => !isDeleted).length;
+      if (left > 0) console.error(`${left} guests of this check could not be deleted.`);
+    }
     // After a failure the match may still run, and leaving ends it for the server too.
     await Promise.all(players.map((player) => player.leave()));
   }
