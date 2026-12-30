@@ -6,7 +6,8 @@
  * One player clears the deal long before the time is up, so a time-out is not checked here. A best
  * of 3 ends 2-1 for the host: the host resigns the second game, and the others are played in full.
  *
- * Two other players then start a match that the host gives up, because that must earn nothing.
+ * Then both agree on a rematch, which the host leaves after a few moves. Two other players start a
+ * match that the host gives up, because that must earn nothing.
  *
  * This is a second opinion on the server. It is written from the contract in /packages/shared and
  * must not use any of the server's own code. It never prints a seed, a deal or a transform.
@@ -46,6 +47,7 @@ import {
   type MoveAcceptedMessage,
   type PredictedState,
   predictMove,
+  type RematchState,
   type RewardGrantedEvent,
   revealCount,
   type Seed,
@@ -72,6 +74,8 @@ const FORMATS: readonly MatchFormat[] = ["single", "timeLimit", "bestOf3"];
 const NORMAL_LIMIT_SECONDS = 600;
 /** The break between two games (CLAUDE.md §7). */
 const BREAK_MS = 10_000;
+/** How long players can ask for a rematch (CLAUDE.md §7). */
+const NORMAL_REMATCH_SECONDS = 60;
 /** For timers, and because the offset to the server's clock is not exact. */
 const TOLERANCE_MS = 1_000;
 /** Moves go out in groups, so that several are on their way before the first answer. */
@@ -918,6 +922,7 @@ async function checkReward(
   player: Player,
   matchId: string,
   after: "matchEnd" | "seriesUpdate",
+  before: Balances = player.firstBalances,
 ): Promise<RewardGrantedEvent> {
   const event = await player.next("economyEvent");
   check(
@@ -933,7 +938,7 @@ async function checkReward(
     event.changes.length > 0 && event.changes.every(({ amount }) => amount > 0),
     `the ${player.name}'s reward does not only add something`,
   );
-  const expected: Record<string, number> = { ...player.firstBalances };
+  const expected: Record<string, number> = { ...before };
   for (const { currency, amount } of event.changes) {
     expected[currency] = (expected[currency] ?? 0) + amount;
   }
@@ -951,27 +956,28 @@ async function checkReward(
 /** Nothing may be paid besides the rewards in `paid`, not even after an earlier game. */
 async function checkNoOtherRewards(
   players: readonly Player[],
-  paid: ReadonlyMap<Player, RewardGrantedEvent>,
+  paid: ReadonlyMap<Player, readonly RewardGrantedEvent[]>,
 ): Promise<void> {
   await sleep(NO_REWARD_MS);
   for (const player of players) {
     const events = player.logs
       .flatMap(({ received }) => received)
       .filter(({ type }) => type === "economyEvent");
-    const expected = paid.get(player);
+    const expected = paid.get(player) ?? [];
     check(
-      events.length === (expected === undefined ? 0 : 1),
-      `the ${player.name} got ${events.length} rewards for the match`,
+      events.length === expected.length,
+      `the ${player.name} got ${events.length} rewards instead of ${expected.length}`,
     );
+    const balances = expected.at(-1)?.balances ?? player.firstBalances;
     check(
-      isDeepStrictEqual(await player.askForBalances(), expected?.balances ?? player.firstBalances),
+      isDeepStrictEqual(await player.askForBalances(), balances),
       `the ${player.name}'s account does not fit the rewards`,
     );
   }
 }
 
-/** The host won, and the friend played enough for the smaller reward. */
-async function checkBothRewards(host: Player, friend: Player, matchId: string): Promise<void> {
+/** The host won, and the friend played enough for the smaller reward. Returns both rewards. */
+async function checkBothRewards(host: Player, friend: Player, matchId: string) {
   const win = await checkReward(host, matchId, "matchEnd");
   const loss = await checkReward(friend, matchId, "matchEnd");
   check(win.id !== loss.id, "both players got the same economyEvent");
@@ -979,14 +985,125 @@ async function checkBothRewards(host: Player, friend: Player, matchId: string): 
     const won = win.changes.find((change) => change.currency === currency)?.amount ?? 0;
     check(amount < won, `a loss does not pay less ${currency} than a win`);
   }
-  await checkNoOtherRewards(
-    [host, friend],
-    new Map([
-      [host, win],
-      [friend, loss],
-    ]),
-  );
+  const paid = new Map([
+    [host, [win]],
+    [friend, [loss]],
+  ]);
+  await checkNoOtherRewards([host, friend], paid);
   ok("both got one reward after the result, and their account rooms show it");
+  return { win, loss };
+}
+
+/** The offer that comes with the result. Nobody has answered it yet. */
+async function checkRematchOffer(
+  players: readonly Player[],
+  { matchId, endedAt }: MatchEndMessage,
+): Promise<void> {
+  const setting = process.env.REMATCH_WINDOW_SECONDS || NORMAL_REMATCH_SECONDS;
+  const windowMs = Math.round(Number(setting) * 1000);
+  for (const player of players) {
+    const [offer, ...repeated] = [
+      await player.next("rematchUpdate"),
+      ...player.messages("rematchUpdate"),
+    ];
+    const { expiresAt, ...rest } = offer;
+    check(
+      isDeepStrictEqual(rest, { matchId, wantedBy: [], closed: null }),
+      `the ${player.name}'s first rematchUpdate is wrong`,
+    );
+    check(
+      Math.abs(expiresAt - endedAt - windowMs) < TOLERANCE_MS,
+      `the players do not have ${windowMs / 1000} seconds for a rematch. If the server has another ` +
+        "REMATCH_WINDOW_SECONDS, set the same for this check",
+    );
+    check(
+      repeated.every((update) => isDeepStrictEqual(update, offer)),
+      `the ${player.name} got different rematchUpdates before anyone answered`,
+    );
+    const types = player.received.map(({ type }) => type);
+    check(
+      types[types.indexOf("rematchUpdate") - 1] === "matchEnd",
+      `the ${player.name}'s rematchUpdate did not come right after matchEnd`,
+    );
+  }
+}
+
+/** Waits until both know about these answers. */
+async function checkRematchState(
+  players: readonly Player[],
+  matchId: string,
+  wantedBy: readonly string[],
+  closed: RematchState["closed"],
+): Promise<void> {
+  for (const player of players) {
+    await player.waitFor(`rematchUpdate (${closed ?? `asked by ${wantedBy.length}`})`, () => {
+      const { expiresAt: _, ...latest } = player.messages("rematchUpdate").at(-1) ?? {};
+      return isDeepStrictEqual(latest, { matchId, wantedBy, closed }) ? true : undefined;
+    });
+  }
+}
+
+/**
+ * Both agree to play again, and the host leaves the new match after a few moves. Returns its deal.
+ * `rewards` are those of the match before.
+ */
+async function checkRematch(
+  host: Player,
+  friend: Player,
+  first: MatchSnapshot,
+  end: MatchEndMessage,
+  rewards: Awaited<ReturnType<typeof checkBothRewards>>,
+  pool: readonly PoolRecord[],
+): Promise<KnownDeal> {
+  const { matchId: oldId } = end;
+  const friendId = first.opponents[0]?.playerId as string;
+  await checkRematchOffer([host, friend], end);
+  host.send("rematch", { matchId: `not ${oldId}`, wanted: false }); // Must do nothing.
+  await host.syncClock();
+  friend.send("rematch", { matchId: oldId, wanted: true });
+  await checkRematchState([host, friend], oldId, [friendId], null);
+  ok("the friend asked for a rematch, and both know until when the host can answer");
+
+  host.send("rematch", { matchId: oldId, wanted: true });
+  const find = (player: Player) =>
+    player.waitFor("matchFound for the rematch", () =>
+      player.messages("matchFound").find(({ matchId }) => matchId !== oldId),
+    );
+  const [found, forFriend] = await Promise.all([find(host), find(friend)]);
+  checkFound(host, friend, found, forFriend, first.format);
+  checkTimeLimit(found);
+  check(
+    isDeepStrictEqual(found.you, first.you) && isDeepStrictEqual(found.opponents, first.opponents),
+    "the rematch has other players",
+  );
+  if (first.series === null) check(found.series === null, "the rematch has a series");
+  else {
+    check(found.series !== null, "the rematch has no series");
+    check(found.series.seriesId !== first.series.seriesId, "the rematch has the old seriesId");
+    checkSeries(found.series, found, { gameNumber: 1, wins: [0, 0], winner: null });
+  }
+  await host.compareWithSnapshot(found.matchId, first.matchId);
+  ok("the host accepted, and a new match in the same format started from the beginning");
+
+  const { deal } = await startPlaying(host, friend, found, pool);
+  await host.playAll(Array(MOVES_BEFORE_FORFEIT).fill({ type: "draw" }));
+  await host.allAnswered();
+  await host.leaveMatch();
+  const { matchId, winnerId, reason } = await friend.next("matchEnd");
+  check(
+    matchId === found.matchId && winnerId === friendId && reason === "forfeit",
+    "leaving the rematch did not lose it",
+  );
+  await checkRematchState([friend], found.matchId, [], "left");
+  const { win, loss } = rewards;
+  const secondWin = await checkReward(friend, matchId, "matchEnd", loss.balances);
+  const paid = new Map([
+    [host, [win]],
+    [friend, [loss, secondWin]],
+  ]);
+  await checkNoOtherRewards([host, friend], paid);
+  ok("the host left the rematch: that lost only this match, and the friend was paid for it");
+  return deal;
 }
 
 /**
@@ -1020,13 +1137,25 @@ async function checkForfeit(
   } else {
     if (format === "single") host.send("resign", {});
     else await host.leaveMatch();
-    const { winnerId, reason } = await friend.next("matchEnd");
-    check(winnerId === friendId && reason === "forfeit", "giving up did not lose the match");
+    const end = await friend.next("matchEnd");
+    check(
+      end.winnerId === friendId && end.reason === "forfeit",
+      "giving up did not lose the match",
+    );
+    if (format === "single") await checkRematchOffer([host, friend], end);
   }
   const after = format === "bestOf3" ? "seriesUpdate" : "matchEnd";
   const win = await checkReward(friend, found.matchId, after);
-  await checkNoOtherRewards([host, friend], new Map([[friend, win]]));
+  await checkNoOtherRewards([host, friend], new Map([[friend, [win]]]));
   ok("in another match, the host gave up and got nothing, and the friend got the reward");
+  if (format === "single") {
+    friend.send("rematch", { matchId: found.matchId, wanted: false });
+    await checkRematchState([host, friend], found.matchId, [], "declined");
+    ok("the friend declined a rematch, and both know");
+  } else {
+    await checkRematchState([friend], found.matchId, [], "left");
+    ok("there is no rematch, because the host left");
+  }
   checkMessages([host, friend], [deal]);
 }
 
@@ -1047,10 +1176,11 @@ async function run(
     const rest = await playSeries(host, friend, found, end, pool);
     deals.push(...rest.deals);
     last = rest.end;
-    check(new Set(deals.map(({ seed }) => seed)).size === 3, "a deal was played twice");
-    ok("all three games had different deals");
   }
-  await checkBothRewards(host, friend, last.matchId);
+  const rewards = await checkBothRewards(host, friend, last.matchId);
+  deals.push(await checkRematch(host, friend, found, last, rewards, pool));
+  check(new Set(deals.map(({ seed }) => seed)).size === deals.length, "a deal was played twice");
+  ok(`all ${deals.length} games had different deals`);
   checkMessages([host, friend], deals);
   await checkForfeit(secondHost, secondFriend, format, pool);
 }
