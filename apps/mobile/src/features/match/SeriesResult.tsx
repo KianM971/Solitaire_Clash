@@ -1,14 +1,24 @@
-import { StyleSheet, Text, View } from "react-native";
+import type { ReactNode } from "react";
+import { Image, StyleSheet, Text, View } from "react-native";
 import { Button } from "../../ui/Button.tsx";
-import { colors, maxScale, radius, type } from "../../ui/theme.ts";
+import { colors, maxScale, type } from "../../ui/theme.ts";
 import { useAnnouncement } from "../how-to-play/screenReader.ts";
 import { DevPanel } from "./DevPanel.tsx";
-import { SeriesScore } from "./SeriesScore.tsx";
+import { ResultCard } from "./ResultPanel.tsx";
 import { type BreakStatus, breakStatus, type GameRow } from "./series.ts";
 import { type MatchSession, useMatchState, useServerNow } from "./useMatch.ts";
 
-/** Between two games: the score and when it goes on. The next game starts by itself. */
-export function SeriesBreak({ session, onLeave }: { session: MatchSession; onLeave: () => void }) {
+/** Between two games: when it goes on. The next game starts by itself. */
+export function SeriesBreak({
+  session,
+  onLeave,
+  children,
+}: {
+  session: MatchSession;
+  onLeave: () => void;
+  /** The game that just ended, below the countdown. */
+  children: ReactNode;
+}) {
   const nextGameAt = useMatchState(session, (state) => state.series?.nextGameAt ?? null);
   const connection = useMatchState(session, (state) => state.connection);
   const restoring = useMatchState(session, (state) => state.restoring);
@@ -30,8 +40,10 @@ export function SeriesBreak({ session, onLeave }: { session: MatchSession; onLea
   });
   return (
     <>
-      <SeriesScore session={session} />
-      <NextGame status={status} />
+      <ResultCard>
+        <NextGame status={status} />
+        {children}
+      </ResultCard>
       <Button label={connection === "closed" ? "Close" : "Leave series"} onPress={onLeave} />
       <DevPanel dev={session.dev} />
     </>
@@ -48,7 +60,16 @@ function NextGame({ status: { text, seconds } }: { status: BreakStatus }) {
       accessibilityRole="timer"
       accessibilityLabel={seconds === null ? text : `${text} ${seconds} seconds`}
     >
-      <Text style={styles.nextText}>{text}</Text>
+      <View style={styles.tile}>
+        <Image
+          source={require("../../../assets/club/timer.png")}
+          style={styles.timer}
+          resizeMode="contain"
+        />
+      </View>
+      <Text style={styles.nextText} maxFontSizeMultiplier={maxScale.large}>
+        {text}
+      </Text>
       {seconds !== null && (
         <Text style={styles.seconds} maxFontSizeMultiplier={maxScale.large}>
           {seconds}
@@ -65,7 +86,7 @@ export function SeriesGames({ rows }: { rows: readonly GameRow[] }) {
       {rows.map(({ gameNumber, outcome, verdict, detail }) => (
         <View
           key={gameNumber}
-          style={styles.game}
+          style={[styles.game, gameNumber > 1 && styles.line]}
           accessible
           accessibilityLabel={`Game ${gameNumber}: ${outcome === null ? "" : `${verdict}. `}${detail}`}
         >
@@ -90,26 +111,36 @@ export function SeriesGames({ rows }: { rows: readonly GameRow[] }) {
 const styles = StyleSheet.create({
   next: {
     alignSelf: "stretch",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    // As high with a number as with three lines of text, so the button below stays where it is.
+    minHeight: 78,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: colors.accent,
+  },
+  tile: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    // As high with a number as with two lines of text, so the button below stays where it is.
-    minHeight: 76,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radius.medium,
-    borderCurve: "continuous",
-    backgroundColor: colors.surface,
+    backgroundColor: colors.background,
   },
-  nextText: { ...type.body, alignSelf: "stretch", color: colors.text, textAlign: "center" },
-  seconds: { ...type.title, color: colors.text, fontVariant: ["tabular-nums"] },
-  games: { alignSelf: "stretch", gap: 10, paddingVertical: 4 },
+  timer: { width: 26, height: 27 },
+  nextText: { ...type.body, fontFamily: "FredokaBold", flex: 1, color: "#1b2435" },
+  seconds: { ...type.title, fontSize: 38, color: "#1b2435", fontVariant: ["tabular-nums"] },
+  games: { alignSelf: "stretch", gap: 10 },
   game: { gap: 1 },
+  line: { borderTopWidth: 1, borderColor: "#c9ae8c", paddingTop: 10 },
   gameHead: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
-  gameName: { ...type.body, fontWeight: "500", color: colors.text },
-  detail: { ...type.small, fontWeight: "400", color: colors.textDim },
-  win: { color: colors.positive },
-  loss: { color: colors.negative },
-  draw: { color: colors.text },
-  aborted: { color: colors.text },
-  unknown: { color: colors.textDim },
+  gameName: { ...type.body, fontFamily: "FredokaBold", color: "#291c24" },
+  detail: { ...type.small, color: "#594039" },
+  win: { color: "#1d5459" },
+  loss: { color: "#b82c3b" },
+  draw: { color: "#291c24" },
+  aborted: { color: "#291c24" },
+  unknown: { color: "#594039" },
 });

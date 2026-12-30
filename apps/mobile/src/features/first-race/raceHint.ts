@@ -4,7 +4,7 @@ import type { MatchState } from "../match/matchStore.ts";
 /** Only what is new compared to normal solitaire, one line at a time (CLAUDE.md §13). */
 const HINTS: readonly { readonly untilMove: number; readonly text: string }[] = [
   { untilMove: 1, text: "Clear all your cards before the ghost does." },
-  { untilMove: 7, text: "The orange bar at the top shows how far the ghost is." },
+  { untilMove: 7, text: "The blue bar at the top shows how far the ghost is." },
   { untilMove: 14, text: "If time runs out, the most cards on the foundations wins." },
 ];
 

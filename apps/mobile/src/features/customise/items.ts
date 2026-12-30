@@ -9,13 +9,13 @@ import type { AccountState, Failure } from "../../lib/account.ts";
 import type { ItemState } from "../../ui/ItemFrame.tsx";
 
 export const ITEM_NAMES: Readonly<Record<string, string>> = {
-  "back.brass": "Brass",
+  "back.brass": "Royal Flush",
   "back.burgundy": "Burgundy",
   "back.felt": "Felt",
   "back.ivory": "Ivory",
   "face.modern": "Modern",
   "face.ivory": "Ivory",
-  "table.black": "Black",
+  "table.black": "Club Room",
   "table.felt": "Felt",
   "table.burgundy": "Burgundy",
 };

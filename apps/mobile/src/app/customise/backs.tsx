@@ -1,5 +1,7 @@
+import { useLocalSearchParams } from "expo-router";
 import { CustomiseScreen } from "../../features/customise/CustomiseScreen";
 
 export default function BacksRoute() {
-  return <CustomiseScreen slot="cardBack" />;
+  const { filter } = useLocalSearchParams();
+  return <CustomiseScreen slot="cardBack" initialFilter={filter === "owned" ? "owned" : "all"} />;
 }

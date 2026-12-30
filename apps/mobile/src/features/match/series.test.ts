@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   breakStatus,
   gameRows,
+  gameTitle,
   resignWarning,
   scoreOf,
   seriesOutcome,
@@ -59,6 +60,17 @@ describe("the verdict of a series", () => {
     expect(verdict(YOU, "forfeit")).toEqual(["win", "Kim left or did not come back in time."]);
     expect(verdict(THEM, "forfeit")[1]).toMatch(/^You lost the connection/);
     expect(verdict(null, "aborted")).toEqual(["aborted", expect.stringMatching(/does not count/)]);
+  });
+});
+
+describe("gameTitle", () => {
+  it("names the game, so that nobody takes it for the whole series", () => {
+    expect((["win", "loss", "draw", "aborted"] as const).map((o) => gameTitle(2, o))).toEqual([
+      "Game 2 won!",
+      "Game 2 lost",
+      "Game 2: draw",
+      "Game 2 stopped",
+    ]);
   });
 });
 

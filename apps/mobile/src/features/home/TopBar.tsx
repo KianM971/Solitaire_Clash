@@ -1,44 +1,219 @@
-import { useRouter } from "expo-router";
-import { StyleSheet, View } from "react-native";
-import { RoundButton } from "../../ui/RoundButton";
-import { colors, MAX_CONTENT_WIDTH, space } from "../../ui/theme";
-import { CoinBalance } from "../customise/CoinBalance";
-import { DailyRing } from "../rewards/DailyRing";
+import { useIsFocused } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import { Image, Text, View } from "react-native";
+import Animated, {
+  css,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
+import { useAccount } from "../../lib/accountHooks";
+import { useCountUp } from "../../ui/CoinAmount";
+import { PressableScale } from "../../ui/PressableScale";
+import type { Portrait } from "./club";
 
-/** The daily reward, the coins and the menu. The first two show up once the account is known. */
-export function TopBar() {
-  const router = useRouter();
+const tokens = {
+  coins: require("../../../assets/club/coins.png"),
+  gems: require("../../../assets/club/gems.png"),
+};
+
+interface TopBarProps {
+  avatar: Portrait;
+  onProfile: () => void;
+  onMenu: () => void;
+  onShop: (kind: "coins" | "gems") => void;
+  top: number;
+}
+
+export function TopBar({ avatar, onProfile, onMenu, onShop, top }: TopBarProps) {
+  const balances = useAccount((state) => state.account?.balances);
+  const compact = balances && String(balances.coins).length + String(balances.gems).length > 7;
   return (
-    <View style={styles.bar}>
-      {/* As wide as the menu button, so the coins are centered and nothing moves. */}
-      <View style={styles.side}>
-        <DailyRing onPress={() => router.push("/rewards")} />
-      </View>
-      <View style={styles.middle}>
-        <CoinBalance />
-      </View>
-      <RoundButton label="Menu" onPress={() => router.push("/menu")}>
-        <View style={styles.menu}>
-          <View style={styles.menuLine} />
-          <View style={styles.menuLine} />
-          <View style={styles.menuLine} />
-        </View>
-      </RoundButton>
+    <View style={[styles.bar, { top }]}>
+      <PressableScale
+        onPress={onProfile}
+        onLongPress={onMenu}
+        accessibilityLabel="Player profile"
+        accessibilityHint="Hold for the app menu"
+      >
+        <Image source={avatar.source} style={styles.portrait} />
+        <Image source={require("../../../assets/club/shield.png")} style={styles.shield} />
+      </PressableScale>
+      <Text
+        style={[styles.brand, compact && styles.small]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        accessibilityRole="header"
+        allowFontScaling={false}
+      >
+        Soli<Text style={styles.gold}>Clash</Text>
+      </Text>
+      <Wallet onShop={onShop} />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+export function Wallet({ onShop }: { onShop: (kind: "coins" | "gems") => void }) {
+  const balances = useAccount((state) => state.account?.balances);
+  const compact = balances && String(balances.coins).length + String(balances.gems).length > 7;
+  return (
+    <View style={styles.wallet}>
+      {(["coins", "gems"] as const).map((kind) => (
+        <PressableScale
+          key={kind}
+          onPress={() => onShop(kind)}
+          outerStyle={styles.hit}
+          accessibilityLabel={`${balances ? balances[kind] : "Unknown"} ${kind}. Open shop`}
+        >
+          <Counter kind={kind} amount={balances?.[kind]} compact={compact} />
+        </PressableScale>
+      ))}
+    </View>
+  );
+}
+/** Let the count-up start when the player gets back from a reward or purchase. */
+function Counter({
+  kind,
+  amount,
+  compact,
+}: {
+  kind: keyof typeof tokens;
+  amount?: number;
+  compact?: boolean;
+}) {
+  const focused = useIsFocused();
+  const previous = useRef(amount);
+  const [collecting, setCollecting] = useState(false);
+  const scale = useSharedValue(1);
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    if (!focused && amount !== undefined) return;
+    const from = previous.current;
+    previous.current = amount;
+    if (amount !== undefined && from !== undefined && from < amount && !reduce) {
+      setCollecting(true);
+      scale.value = withDelay(
+        420,
+        withSequence(withTiming(1.16, { duration: 160 }), withTiming(1, { duration: 300 })),
+      );
+      const timer = setTimeout(() => setCollecting(false), 960);
+      return () => clearTimeout(timer);
+    }
+    setCollecting(false);
+  }, [amount, focused, reduce, scale]);
+  const pulse = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const target = focused ? amount : previous.current;
+  return (
+    <Animated.View style={[styles.counter, compact && styles.tight, pulse]}>
+      <View>
+        <Image source={tokens[kind]} style={styles.icon} />
+        {focused &&
+          collecting &&
+          [0, 70, 140, 210, 280].map((delay) => (
+            <Animated.Image
+              key={delay}
+              pointerEvents="none"
+              source={tokens[kind]}
+              style={[styles.flight, { animationDelay: delay }]}
+            />
+          ))}
+      </View>
+      {target === undefined ? <Text style={styles.amount}>–</Text> : <Amount amount={target} />}
+    </Animated.View>
+  );
+}
+
+function Amount({ amount }: { amount: number }) {
+  const shown = useCountUp(amount);
+  return (
+    <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} style={styles.amount}>
+      {shown}
+    </Text>
+  );
+}
+
+const styles = css.create({
   bar: {
+    position: "absolute",
+    left: "4%",
+    right: "4%",
     flexDirection: "row",
     alignItems: "center",
-    width: "100%",
-    maxWidth: MAX_CONTENT_WIDTH,
-    alignSelf: "center",
-    paddingHorizontal: space.side,
   },
-  side: { width: 44, height: 44 },
-  middle: { flex: 1, alignItems: "center" },
-  menu: { gap: 4 },
-  menuLine: { width: 16, height: 2, borderRadius: 1, backgroundColor: colors.text },
+  portrait: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "#f9e9d2",
+    borderColor: "#e8ba64",
+    borderWidth: 3,
+  },
+  shield: { position: "absolute", width: 25, height: 28, right: -11, bottom: -8 },
+  brand: {
+    flex: 1,
+    marginLeft: 15,
+    marginRight: 6,
+    paddingVertical: 4,
+    paddingRight: 3,
+    fontFamily: "Shrikhand",
+    fontSize: 25,
+    letterSpacing: -1.15,
+    color: "#fff1dc",
+    transform: [{ rotate: "-4deg" }],
+    textShadowOffset: { width: 0, height: 3 },
+    textShadowColor: "#37151a",
+    textShadowRadius: 0,
+  },
+  small: { fontSize: 19 },
+  gold: { color: "#ffcc74" },
+  wallet: { flexDirection: "row", gap: 8, maxWidth: "56%" },
+  hit: { minHeight: 44, justifyContent: "center", flexShrink: 1 },
+  counter: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingLeft: 6,
+    paddingRight: 12,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "rgba(20,14,16,0.78)",
+    borderWidth: 1.5,
+    borderColor: "#a87a3c",
+    boxShadow: "0 3px 4px #0e050638, inset 0 2px 3px #0005",
+  },
+  tight: { paddingRight: 8, gap: 4 },
+  icon: { width: 24, height: 24 },
+  flight: {
+    position: "absolute",
+    width: 24,
+    height: 24,
+    opacity: 0,
+    animationDuration: 630,
+    animationTimingFunction: "ease-in-out",
+    animationName: {
+      from: {
+        opacity: 0,
+        transform: [{ translateX: -95 }, { translateY: 300 }, { scale: 0.3 }, { rotate: "-30deg" }],
+      },
+      "32%": {
+        opacity: 1,
+        transform: [{ translateX: -132 }, { translateY: 208 }, { scale: 1.3 }, { rotate: "24deg" }],
+      },
+      "90%": { opacity: 1 },
+      to: {
+        opacity: 0,
+        transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 0.7 }, { rotate: "0deg" }],
+      },
+    },
+  },
+  amount: {
+    flexShrink: 1,
+    fontFamily: "FredokaSemiBold",
+    fontVariant: ["tabular-nums"],
+    fontSize: 17,
+    color: "#f9e8d4",
+  },
 });

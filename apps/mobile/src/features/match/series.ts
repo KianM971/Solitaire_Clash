@@ -30,6 +30,20 @@ export function seriesOutcome({ result }: SeriesState, you: string): MatchOutcom
   return result.winnerId === you ? "win" : "loss";
 }
 
+/** Over the result of one game, so that nobody takes it for the end of the series. */
+export function gameTitle(gameNumber: number, outcome: MatchOutcome): string {
+  switch (outcome) {
+    case "win":
+      return `Game ${gameNumber} won!`;
+    case "loss":
+      return `Game ${gameNumber} lost`;
+    case "draw":
+      return `Game ${gameNumber}: draw`;
+    case "aborted":
+      return `Game ${gameNumber} stopped`;
+  }
+}
+
 /** Why the series ended. */
 export function seriesReasonText(
   result: NonNullable<SeriesState["result"]>,

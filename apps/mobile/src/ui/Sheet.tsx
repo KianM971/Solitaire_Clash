@@ -47,7 +47,11 @@ export function Sheet({ title, headerRight, children }: SheetProps) {
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: colors.sheet },
+  sheet: {
+    flex: 1,
+    backgroundColor: colors.sheet,
+    backgroundImage: "radial-gradient(ellipse at 50% 0%, #482531, #1f1219 72%)",
+  },
   content: {
     width: "100%",
     maxWidth: MAX_CONTENT_WIDTH,

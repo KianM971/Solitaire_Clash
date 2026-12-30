@@ -1,6 +1,6 @@
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, StyleSheet, Text } from "react-native";
+import { Alert, Image, StyleSheet, Text } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSoloStats } from "../../lib/settingsStorage";
 import { preloadSounds } from "../../lib/sound";
@@ -64,6 +64,11 @@ export function SinglePlayerScreen() {
       >
         {won && (
           <Animated.View entering={FadeInDown.delay(900).duration(350)} style={styles.winPanel}>
+            <Image
+              source={require("../../../assets/club/cool.png")}
+              resizeMode="contain"
+              style={{ width: 94, height: 112 }}
+            />
             <Text style={styles.winTitle} maxFontSizeMultiplier={maxScale.large}>
               Cleared!
             </Text>
@@ -102,7 +107,7 @@ function Clock({ game }: { game: SinglePlayerGame }) {
 const styles = StyleSheet.create({
   stat: {
     color: colors.text,
-    fontSize: 15,
+    ...type.heading,
     fontVariant: ["tabular-nums"],
   },
   winPanel: {
@@ -114,7 +119,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.large,
     alignItems: "center",
     gap: 8,
-    backgroundColor: colors.sheet,
+    backgroundColor: "#123e39",
+    boxShadow: "0 5px #a87a3c",
     borderWidth: 1,
     borderColor: colors.line,
     zIndex: 5000,

@@ -4,6 +4,7 @@ import Animated, { FadeOut, ZoomIn } from "react-native-reanimated";
 import { haptic } from "../../lib/haptics.ts";
 import { colors, maxScale, radius, type } from "../../ui/theme.ts";
 import { countdownText } from "./countdown.ts";
+import { Versus } from "./QueueScene";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
 
 /** The countdown before a match, from the server's start time. */
@@ -18,7 +19,16 @@ export function CountdownOverlay({
   const startsAt = useMatchState(session, (state) =>
     state.phase === "playing" ? (state.info?.startsAt ?? null) : null,
   );
-  return <Countdown startsAt={startsAt} now={session.client.serverNow} caption={caption} />;
+  const rival = useMatchState(session, (state) => state.info?.opponents[0]);
+  return (
+    <Countdown
+      rival={rival?.displayName}
+      ghost={rival?.isGhost}
+      startsAt={startsAt}
+      now={session.client.serverNow}
+      caption={caption}
+    />
+  );
 }
 
 interface CountdownProps {
@@ -27,13 +37,15 @@ interface CountdownProps {
   /** The clock that `startsAt` belongs to. */
   readonly now: () => number;
   readonly caption?: string;
+  readonly rival?: string;
+  readonly ghost?: boolean;
 }
 
 /**
  * A large 3-2-1-Go! over the board. Touches go through, so the first move is not blocked while
  * "Go!" fades.
  */
-export function Countdown({ startsAt, now, caption }: CountdownProps) {
+export function Countdown({ startsAt, now, caption, rival, ghost }: CountdownProps) {
   const [text, setText] = useState<string | null>(null);
 
   useEffect(() => {
@@ -55,7 +67,15 @@ export function Countdown({ startsAt, now, caption }: CountdownProps) {
     if (text !== null) haptic(text === "Go!" ? "foundation" : "draw");
   }, [text]);
 
-  if (text === null) return null;
+  if (text === null || startsAt === null) return null;
+  if (rival && text !== "Go!")
+    return (
+      <Versus
+        rival={rival}
+        caption={ghost ? "Ghost race" : (caption ?? "Same deck")}
+        count={text}
+      />
+    );
   return (
     <View style={styles.overlay} pointerEvents="none">
       <Animated.View
@@ -117,7 +137,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 92,
     lineHeight: 110,
-    fontWeight: "400",
+    fontFamily: "LilitaOne",
     fontVariant: ["tabular-nums"],
   },
   go: { color: colors.positive, fontSize: 60 },

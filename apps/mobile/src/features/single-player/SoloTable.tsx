@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../ui/Button";
 import { colors, maxScale } from "../../ui/theme";
 import { Board } from "../board/Board";
+import { TableBackground } from "../board/TableBackground";
 import type { LocalGameControls } from "./useLocalGame";
 
 interface SoloTableProps {
@@ -36,6 +37,7 @@ export function SoloTable({
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <TableBackground />
       <View style={styles.header}>
         <Pressable accessibilityRole="button" onPress={onHome} hitSlop={12}>
           <Text style={styles.headerButton} maxFontSizeMultiplier={maxScale.tight}>
@@ -47,6 +49,7 @@ export function SoloTable({
 
       <View style={styles.boardArea}>
         <Board
+          continuousTable
           state={controls.view}
           dealKey={controls.game.seed}
           onMove={controls.play}
@@ -83,7 +86,8 @@ const styles = StyleSheet.create({
   },
   headerButton: {
     color: colors.textDim,
-    fontSize: 16,
+    fontFamily: "FredokaSemiBold",
+    fontSize: 18,
   },
   stats: {
     flexDirection: "row",
@@ -99,7 +103,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 10,
     gap: 10,
-    backgroundColor: colors.surface,
+    backgroundColor: "rgba(7,22,25,.38)",
   },
   toolbarMiddle: {
     flex: 1,

@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useEffect } from "react";
-import { ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { haptic } from "../../lib/haptics";
 import { useSettings } from "../../lib/settingsStorage";
@@ -17,9 +17,17 @@ export function SettingsScreen() {
   return (
     <SafeAreaView style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title} accessibilityRole="header">
-          Settings
-        </Text>
+        <View style={styles.banner}>
+          <Image source={require("../../../assets/club/room-jack.png")} style={styles.scene} />
+          <Image
+            source={require("../../../assets/club/cool.png")}
+            resizeMode="contain"
+            style={styles.king}
+          />
+          <Text style={styles.title} accessibilityRole="header">
+            Settings
+          </Text>
+        </View>
         <View style={styles.group}>
           <SettingRow
             label="Sound"
@@ -83,8 +91,25 @@ function SettingRow({ label, detail, value, onChange }: SettingRowProps) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, padding: 24 },
   content: { gap: 24, paddingBottom: 24 },
-  title: { ...type.title, color: colors.text },
-  group: { borderRadius: radius.large, backgroundColor: colors.surface, paddingHorizontal: 18 },
+  banner: {
+    height: 120,
+    borderWidth: 2,
+    borderColor: "#a87a3c",
+    borderRadius: 24,
+    backgroundColor: "#421923",
+    overflow: "hidden",
+    justifyContent: "center",
+  },
+  scene: { width: "100%", height: "100%", position: "absolute", opacity: 0.42 },
+  king: { width: "43%", position: "absolute", height: 150, bottom: -40, right: 0 },
+  title: { ...type.title, fontSize: 32, paddingLeft: 18, color: colors.text },
+  group: {
+    borderWidth: 2,
+    borderColor: colors.line,
+    borderRadius: radius.large,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 18,
+  },
   row: { flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 16 },
   texts: { flex: 1, gap: 4 },
   label: { ...type.heading, color: colors.text },

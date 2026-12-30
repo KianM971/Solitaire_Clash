@@ -1,5 +1,5 @@
 import { type ComponentRef, useEffect, useRef } from "react";
-import { AccessibilityInfo, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../ui/Button";
 import { colors, maxScale, radius, type } from "../../ui/theme";
@@ -40,6 +40,15 @@ export function TimeLimitResultPanel({ ending, onPlayAgain, onDone }: TimeLimitR
         >
           {result.cleared ? "Cleared!" : "Time's up"}
         </Text>
+        <Image
+          resizeMode="contain"
+          style={{ width: 136, height: 144 }}
+          source={
+            result.cleared
+              ? require("../../../assets/club/cool.png")
+              : require("../../../assets/club/sad.png")
+          }
+        />
         <View style={styles.result} accessible>
           <Text
             style={styles.value}
@@ -76,13 +85,15 @@ export function TimeLimitResultPanel({ ending, onPlayAgain, onDone }: TimeLimitR
 const styles = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: colors.scrim,
+    backgroundColor: colors.background,
+    backgroundImage: "radial-gradient(ellipse at 50% 25%, #943141,#140e10)",
     // Above the board, whose cards raise themselves while they move.
     zIndex: 5000,
   },
   center: { flexGrow: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24 },
   card: {
-    backgroundColor: colors.sheet,
+    backgroundColor: "#123e39",
+    boxShadow: "0 5px #9f6b3f",
     borderColor: colors.line,
     borderWidth: 1,
     borderRadius: radius.large,
@@ -92,7 +103,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 380,
   },
-  title: { ...type.title, color: colors.text, textAlign: "center" },
+  title: { ...type.display, color: colors.text, textAlign: "center" },
   result: { alignItems: "center", gap: 2 },
   value: {
     ...type.display,
