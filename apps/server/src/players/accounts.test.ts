@@ -132,6 +132,13 @@ test("only the database decides whether the account is gone", async () => {
   await expect(checkLogin(lost.accounts, "anna")).rejects.toThrow("unauthorized");
 });
 
+test("a valid login without a user is refused, and the log says why but not who", async () => {
+  const { accounts } = setUp({ profiles: { findOrCreate: async () => null } });
+  await expect(checkLogin(accounts, "anna")).rejects.toThrow("unauthorized");
+  expect(log.join()).toContain("no such user");
+  expect(log.join()).not.toContain("anna");
+});
+
 test("a room that a player has left hears nothing more", async () => {
   const { accounts } = setUp();
   await checkLogin(accounts, "anna");

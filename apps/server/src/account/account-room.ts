@@ -19,9 +19,9 @@ const REFUSALS: Readonly<Partial<Record<EconomyErrorCode, RefusalReason>>> = {
 };
 
 /**
- * The room for everything outside a match: the profile, coins, the daily reward, the shop. Each player gets a
- * room of their own, and one for each device. There is nothing to come back to after a lost
- * connection, because the app simply creates a new room.
+ * The room for everything outside a match: the profile, coins, the daily reward, the shop. Each
+ * player gets a room of their own, and one for each device. There is nothing to come back to after a
+ * lost connection, because the app simply creates a new room.
  *
  * Like in the match room, everything goes through messages and handlers return nothing.
  */

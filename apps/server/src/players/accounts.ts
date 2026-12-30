@@ -108,7 +108,11 @@ export class Accounts {
     const { playerId, isGuest } = login;
     this.#checkOpen(playerId);
     const profile = await this.#soon(() => this.#profiles.findOrCreate(playerId));
-    if (profile === null) return null;
+    if (profile === null) {
+      // Normal now and then. If it happens to everyone, the database is from another project.
+      logger.warn("A valid login was refused, because the database has no such user");
+      return null;
+    }
     return { playerId, displayName: profile.displayName, title: null, isGuest };
   }
 

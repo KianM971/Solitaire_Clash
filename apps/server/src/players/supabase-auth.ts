@@ -53,5 +53,18 @@ function keyHeaders(key: string): Record<string, string> {
     throw new Error("The Supabase key is the public one, but the server needs the secret one");
   }
   // The new keys are no tokens and go only into `apikey`. The older ones are needed in both.
-  return key.startsWith("sb_") ? { apikey: key } : { apikey: key, authorization: `Bearer ${key}` };
+  if (key.startsWith("sb_")) return { apikey: key };
+  if (roleOf(key) !== "service_role") {
+    throw new Error("The Supabase key is not the secret one (service_role)");
+  }
+  return { apikey: key, authorization: `Bearer ${key}` };
+}
+
+/** What one of the older keys may do. They are tokens, and the public one looks the same. */
+function roleOf(key: string): unknown {
+  try {
+    return JSON.parse(Buffer.from(key.split(".")[1] ?? "", "base64url").toString()).role;
+  } catch {
+    return null;
+  }
 }

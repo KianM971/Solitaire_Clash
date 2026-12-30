@@ -181,6 +181,17 @@ test("rewards are given up in time too", async () => {
   ]);
 });
 
+test("a reward for a deleted account does not leave the player's id in the log", async () => {
+  const { recorder, paid } = createRecorder((write) => {
+    if (write !== "pay ben") return;
+    throw Object.assign(new Error("Gone"), { constraint: "ledger_player_id_profiles_id_fk" });
+  });
+  await play(recorder);
+  expect(paid.map(([playerId]) => playerId)).toEqual(["anna"]);
+  expect(errors).toEqual([]);
+  expect(warnings).toEqual(["A reward came too late: the player has deleted the account"]);
+});
+
 test("a broken rule is not tried again, and only a match that is saved pays", async () => {
   for (const [at, attempts, paidCount] of [
     ["start m1", ["start m1"], 0],

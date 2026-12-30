@@ -85,7 +85,7 @@ test("while nothing is going on: all data goes, and the old token is worth nothi
   const deleteUser = async (id: string) =>
     ((await t.client.query("delete from auth.users where id = $1", [id])).affectedRows ?? 0) > 0;
   const supabase = await startFakeSupabase(deleteUser);
-  const start = () => startOnlineServer(t.db, {}, {}, createSupabaseAuth(supabase.settings, 500));
+  const start = () => startOnlineServer(t.db, {}, {}, createSupabaseAuth(supabase.settings, 1_500));
   let server = await start();
   try {
     const playerId = randomUUID();

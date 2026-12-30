@@ -91,6 +91,8 @@ export function createLoginCheck(options: {
 
 /** Throws unless the URL is safe to send logins and keys to. */
 export function projectOrigin(projectUrl: string): string {
+  // `new URL` would quote the value in its error, and that can be a key in the wrong setting.
+  if (!URL.canParse(projectUrl)) throw new Error("The Supabase project URL is malformed");
   const url = new URL(projectUrl);
   const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1";
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocal)) {

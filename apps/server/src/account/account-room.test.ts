@@ -325,6 +325,28 @@ test("deleting the account closes every room of the player, and nobody can use i
   await ben.waitForAccount(2);
 });
 
+test("nothing follows the news that the account is deleted", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const phone = await open("eager");
+  phone.room.send("deleteAccount", {});
+  for (let count = 0; count < 20; count++) phone.room.send("getAccount", {});
+  await vi.waitFor(() => expect(phone.closeCodes).toEqual([4000]));
+  expect(phone.received.at(-1)?.type).toBe("accountDeleted");
+  log.mockRestore();
+});
+
+test("a closed room is forgotten", async () => {
+  const [left, stays] = [await open("leaver"), await open("leaver")];
+  const before = watching;
+  await left.room.leave();
+  await vi.waitFor(() => expect(watching).toBe(before - 1));
+  const getProfile = vi.spyOn(services.accounts, "getProfile");
+  stays.room.send("setDisplayName", { displayName: "Leaver" });
+  await stays.waitForAccount(2);
+  expect(getProfile).toHaveBeenCalledOnce();
+  getProfile.mockRestore();
+});
+
 test("a client that floods the server is disconnected", async () => {
   const anna = await open("flood");
   for (let count = 0; count < 500; count++) anna.room.send("getAccount", {});
