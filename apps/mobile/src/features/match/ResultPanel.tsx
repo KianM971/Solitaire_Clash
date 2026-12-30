@@ -15,6 +15,8 @@ import type { MatchOutcome } from "./matchStore.ts";
 
 /** On a phone this low the king of a series makes room, so that less has to scroll. */
 const LOW_SCREEN = 700;
+/** Height to width of rays.png. */
+const RAYS_RATIO = 940 / 780;
 
 /** A verdict over the board. Mount a new one for each verdict: it plays the sound and takes the focus. */
 export function ResultPanel({
@@ -34,7 +36,7 @@ export function ResultPanel({
   /** Below the king: first the card, which he stands behind. */
   children: ReactNode;
 }) {
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const heading = useRef<ComponentRef<typeof Text>>(null);
   useEffect(() => {
     if (outcome === "win") giveFeedback({ sounds: ["win"], haptic: "win" });
@@ -50,10 +52,13 @@ export function ResultPanel({
       contentContainerStyle={styles.center}
       alwaysBounceVertical={false}
     >
+      {outcome === "win" && (
+        <Image
+          source={require("../../../assets/club/rays.png")}
+          style={[styles.rays, { width, height: width * RAYS_RATIO }]}
+        />
+      )}
       <View style={styles.content} accessibilityViewIsModal>
-        {outcome === "win" && (
-          <Image source={require("../../../assets/club/rays.png")} style={styles.rays} />
-        )}
         <Text
           ref={heading}
           style={[styles.title, styles[outcome]]}
@@ -104,7 +109,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#e8ba64",
     backgroundImage: "radial-gradient(ellipse at 50% 32%,#f8e0ac,#e8ba64 48%,#c9963f)",
   },
-  rays: { position: "absolute", width: "100%", height: 410, top: 0 },
+  /** From edge to edge, so that they do not end in the middle of the screen. */
+  rays: { position: "absolute", top: 0, left: 0 },
   king: { width: "100%", height: 196, marginBottom: -30 },
   smallKing: { height: 118, marginBottom: -24 },
   center: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 24 },
