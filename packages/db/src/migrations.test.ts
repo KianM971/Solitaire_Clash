@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { expect, test } from "vitest";
-import { cosmeticSlot, matches, matchPlayers } from "./schema.ts";
+import { cosmeticSlot, ledger, matches, matchPlayers } from "./schema.ts";
 import { createEmptyDatabase, migrationsFolder } from "./test-database.ts";
 
 /** Applies only the first migrations, like a database that was not updated for a while. */
@@ -58,6 +58,20 @@ test("a database with rows from before formats and series can be updated", async
   await db.update(matchPlayers).set({ playerId: player, result: "draw" });
   const equipped = await client.query("select slot, item_id from equipped_cosmetics");
   expect(equipped.rows).toEqual([{ slot: "cardBack", item_id: "back.felt" }]);
+  // Nobody knows the balances of that time, so the old ledger row says so. New rows can follow it.
+  const [oldEntry] = await db.select().from(ledger);
+  expect(oldEntry).toMatchObject({ rewardId: null, coinsAfter: null, itemsAfter: null });
+  await db.insert(ledger).values({
+    playerId: player,
+    idempotencyKey: "new",
+    type: "rewardGranted",
+    reason: "quest",
+    items: [{ itemId: "back.felt", quantity: 1 }],
+    coinsAfter: 0,
+    gemsAfter: 0,
+    xpAfter: 0,
+    itemsAfter: [{ itemId: "back.felt", count: 2 }],
+  });
   const slots = await client.query<{ slot: string }>(
     "select unnest(enum_range(null::cosmetic_slot))::text as slot",
   );

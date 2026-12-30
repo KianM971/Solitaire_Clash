@@ -46,7 +46,7 @@ export async function chargeEntryFees(
     const charge = (playerId: string) =>
       ledger.applyIn(tx, {
         playerId,
-        idempotencyKey: keyFrom("entryFee", matchId, playerId),
+        idempotencyKey: keyFrom("entryFee", matchId),
         rewardId: null,
         event: {
           type: "entryFee",

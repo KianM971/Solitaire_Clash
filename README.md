@@ -25,6 +25,7 @@ On Windows, run `corepack enable pnpm` once in a terminal opened as administrato
 | `pnpm test` | Run every package's tests (Vitest) |
 | `pnpm server:wifi` | Start a test server for phones on the same Wi-Fi. It prints the address. Testing only: guest login, no database |
 | `pnpm server:check http://<address>:2567 [format]` | Play a whole match and a rematch against that server, from another terminal on the same computer. The format is `single` (default), `timeLimit` or `bestOf3` |
+| `pnpm --filter @solitaire-clash/server import-deals <file>` | Load a pool file into the database in `DATABASE_URL` (or `packages/db/.env`). Safe to repeat, and it never shows a deal |
 
 CI runs lint, typecheck and tests on every pull request.
 

@@ -9,12 +9,14 @@
     "dev:wifi": "node src/dev-wifi.ts",
     "dev:check": "node src/dev-check.ts",
     "start": "node src/main.ts",
+    "import-deals": "node --env-file-if-exists=../../packages/db/.env src/storage/import-deals.ts",
     "typecheck": "tsc",
     "test": "vitest run"
   },
   "dependencies": {
     "@colyseus/core": "^0.18.30",
     "@colyseus/ws-transport": "^0.18.5",
+    "@solitaire-clash/db": "workspace:*",
     "@solitaire-clash/shared": "workspace:*"
   },
   "devDependencies": {

@@ -36,10 +36,11 @@ export async function rewardFriendInvite(
 ): Promise<FriendInviteResult> {
   if (invite.inviterId === invite.invitedId) return { status: "selfInvite" };
   const playerId = rewardedPlayer(invite);
-  const idempotencyKey = keyFrom("friendInvite", playerId);
+  const idempotencyKey = keyFrom("friendInvite");
 
   return ledger.store.transaction<FriendInviteResult>(async (tx) => {
-    if ((await tx.findEntry(idempotencyKey)) !== null) return { status: "alreadyRewarded" };
+    if ((await tx.findEntry(playerId, idempotencyKey)) !== null)
+      return { status: "alreadyRewarded" };
     const { changes, items } = config.friendInvite;
     const result = await ledger.applyIn(tx, {
       playerId,

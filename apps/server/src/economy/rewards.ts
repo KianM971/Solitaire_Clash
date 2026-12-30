@@ -42,9 +42,9 @@ export async function grantRewardIn(
 ): Promise<LedgerResult> {
   const { playerId, reason, rewardId, matchId } = request;
   const sourceId = request.reason === "matchPlayed" ? request.matchId : request.sourceId;
-  const idempotencyKey = rewardKey(reason, playerId, sourceId);
+  const idempotencyKey = rewardKey(reason, sourceId);
 
-  const earlier = await tx.findEntry(idempotencyKey);
+  const earlier = await tx.findEntry(playerId, idempotencyKey);
   if (earlier !== null) {
     const { event } = earlier;
     const isSameRequest =
@@ -67,11 +67,7 @@ export async function grantRewardIn(
   });
 }
 
-/** The ledger key of a granted reward, to grant it or to look it up. */
-export function rewardKey(
-  reason: ConfiguredRewardReason,
-  playerId: string,
-  sourceId: string,
-): string {
-  return keyFrom("reward", reason, playerId, sourceId);
+/** The ledger key of a player's granted reward, to grant it or to look it up. */
+export function rewardKey(reason: ConfiguredRewardReason, sourceId: string): string {
+  return keyFrom("reward", reason, sourceId);
 }

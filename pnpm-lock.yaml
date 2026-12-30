@@ -279,6 +279,9 @@ importers:
       '@colyseus/ws-transport':
         specifier: ^0.18.5
         version: 0.18.5(@colyseus/core@0.18.30)(express@5.3.0(supports-color@8.1.1))
+      '@solitaire-clash/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@solitaire-clash/shared':
         specifier: workspace:*
         version: link:../../packages/shared

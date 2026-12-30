@@ -55,7 +55,7 @@ async function runRandomOperations(seed: number) {
       const answer = await economy.rewardFriendInvite(invite);
       return answer.status === "rewarded" ? [answer.result] : [];
     },
-    // Uses up items, with a key that is sometimes reused for another player.
+    // Uses up items, with a key that other players use too.
     async () => [
       await ledger.apply(
         draft(pick(PLAYERS), `use ${below(80)}`, [], [{ itemId: "fakeFreeze", quantity: -4 }]),
@@ -80,9 +80,7 @@ async function runRandomOperations(seed: number) {
   const errors: string[] = [];
   const pending: Promise<void>[] = [];
   for (const player of PLAYERS) {
-    results.push(
-      await ledger.apply(draft(player, `start ${player}`, [{ currency: "coins", amount: 200 }])),
-    );
+    results.push(await ledger.apply(draft(player, "start", [{ currency: "coins", amount: 200 }])));
   }
   for (let count = 0; count < 800; count++) {
     pending.push(

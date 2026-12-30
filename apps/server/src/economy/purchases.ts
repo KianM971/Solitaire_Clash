@@ -20,10 +20,10 @@ export async function buyProduct(
   ledger: Ledger,
   { playerId, purchaseId, productId }: PurchaseRequest,
 ): Promise<LedgerResult> {
-  const idempotencyKey = keyFrom("purchase", playerId, purchaseId);
+  const idempotencyKey = keyFrom("purchase", purchaseId);
 
   return ledger.store.transaction(async (tx) => {
-    const earlier = await tx.findEntry(idempotencyKey);
+    const earlier = await tx.findEntry(playerId, idempotencyKey);
     if (earlier !== null) {
       if (earlier.event.type !== "purchase" || earlier.event.productId !== productId) {
         throw new EconomyError("conflict", `Purchase ${purchaseId} was for another product`);

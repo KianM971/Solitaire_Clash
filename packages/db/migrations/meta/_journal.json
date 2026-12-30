@@ -36,6 +36,20 @@
       "when": 1797965900070,
       "tag": "0004_series_seats",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798650585985,
+      "tag": "0005_ledger_per_player",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798650595419,
+      "tag": "0006_ledger_balances_checked",
+      "breakpoints": true
     }
   ]
 }

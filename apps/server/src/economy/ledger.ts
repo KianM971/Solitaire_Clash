@@ -11,7 +11,10 @@ type WithoutResult<Event> = Event extends EconomyEvent
 /** A change to make to one account. The ledger adds the id, the time and the new balances. */
 export interface EntryDraft {
   readonly playerId: string;
-  /** Names this change. However often it is sent, it is applied at most once. See `keyFrom`. */
+  /**
+   * Names this change to this player. However often it is sent, it is applied at most once. Two
+   * players can have the same key. It must not contain the player id. See `keyFrom`.
+   */
   readonly idempotencyKey: string;
   readonly rewardId: string | null;
   readonly event: WithoutResult<EconomyEvent>;
@@ -47,7 +50,7 @@ export interface LedgerOptions {
   readonly newId?: () => string;
 }
 
-const CURRENCIES: readonly Currency[] = ["coins", "gems", "xp"];
+export const CURRENCIES: readonly Currency[] = ["coins", "gems", "xp"];
 
 export function createLedger(options: LedgerOptions): Ledger {
   const { now = Date.now, newId = () => crypto.randomUUID() } = options;
@@ -57,7 +60,7 @@ export function createLedger(options: LedgerOptions): Ledger {
     checkDraft(draft);
     const { playerId, idempotencyKey, rewardId } = draft;
 
-    const earlier = await tx.findEntry(idempotencyKey);
+    const earlier = await tx.findEntry(playerId, idempotencyKey);
     if (earlier !== null) {
       if (!isDeepStrictEqual(contentOf(earlier), contentOf(draft))) {
         throw new EconomyError("conflict", `Key ${idempotencyKey} was used for another change`);
@@ -110,6 +113,10 @@ function checkDraft({ playerId, idempotencyKey, event }: EntryDraft): void {
   ];
   if ([playerId, idempotencyKey, ...itemIds].includes("")) {
     throw new EconomyError("invalid", "Ids must not be empty");
+  }
+  // The key is kept when the account is deleted, and must not say whose it was.
+  if (idempotencyKey.includes(playerId)) {
+    throw new EconomyError("invalid", "A key must not contain the player id");
   }
   if (amounts.length === 0) throw new EconomyError("invalid", "An entry must change something");
   if (!amounts.every((amount) => Number.isSafeInteger(amount) && amount !== 0)) {

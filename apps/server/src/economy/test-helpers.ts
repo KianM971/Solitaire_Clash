@@ -39,7 +39,19 @@ export const FAKE_CONFIG: EconomyConfigInput = {
   },
 };
 
-export function createTestEconomy(store: EconomyStore = createMemoryStore()) {
+let createStore = createMemoryStore;
+
+/** Runs the tests of this folder against another store. See `storage/economy-tests.ts`. */
+export function useTestStore(create: () => EconomyStore): void {
+  createStore = create;
+}
+
+/** An empty store of the kind that is being tested. */
+export function createTestStore(): EconomyStore {
+  return createStore();
+}
+
+export function createTestEconomy(store: EconomyStore = createTestStore()) {
   let nextId = 1;
   const clock = { time: 1_000 };
   const ledger = createLedger({
@@ -53,23 +65,21 @@ export function createTestEconomy(store: EconomyStore = createMemoryStore()) {
   return { economy: withConfig(FAKE_CONFIG), ledger, clock, withConfig };
 }
 
-/** An entry with any content, to test the ledger itself and to fill accounts. */
+/** An entry with any content, to test the ledger itself and to fill accounts. Paying is a purchase. */
 export function draft(
   playerId: string,
   idempotencyKey: string,
   changes: readonly BalanceChange[],
   items: readonly ItemChange[] = [],
 ): EntryDraft {
-  return {
-    playerId,
-    idempotencyKey,
-    rewardId: null,
-    event: { type: "rewardGranted", reason: "quest", matchId: null, changes, items },
-  };
+  const event: EntryDraft["event"] = changes.some(({ amount }) => amount < 0)
+    ? { type: "purchase", purchaseId: idempotencyKey, productId: "fake", changes, items }
+    : { type: "rewardGranted", reason: "quest", matchId: null, changes, items };
+  return { playerId, idempotencyKey, rewardId: null, event };
 }
 
 export async function giveCoins(ledger: Ledger, playerId: string, amount: number): Promise<void> {
-  await ledger.apply(draft(playerId, `give ${playerId}`, [{ currency: "coins", amount }]));
+  await ledger.apply(draft(playerId, "give", [{ currency: "coins", amount }]));
 }
 
 /**
@@ -78,7 +88,7 @@ export async function giveCoins(ledger: Ledger, playerId: string, amount: number
  */
 export function createBusyStore(
   shouldRetry: () => boolean,
-  inner: EconomyStore = createMemoryStore(),
+  inner: EconomyStore = createTestStore(),
 ): EconomyStore {
   const lostRace = new Error("Lost against a simultaneous transaction");
   return {
@@ -102,7 +112,7 @@ function pausing(tx: EconomyTransaction): EconomyTransaction {
   const pause = () => new Promise<void>((resolve) => setImmediate(resolve));
   return {
     getAccount: (playerId) => pause().then(() => tx.getAccount(playerId)),
-    findEntry: (key) => pause().then(() => tx.findEntry(key)),
+    findEntry: (playerId, key) => pause().then(() => tx.findEntry(playerId, key)),
     listEntries: (playerId) => pause().then(() => tx.listEntries(playerId)),
     appendEntry: (entry) => pause().then(() => tx.appendEntry(entry)),
     getEquipped: (playerId) => pause().then(() => tx.getEquipped(playerId)),

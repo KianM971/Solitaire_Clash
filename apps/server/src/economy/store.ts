@@ -7,7 +7,7 @@ export interface ItemCount {
 
 export interface Account {
   readonly balances: Balances;
-  /** Items the player owns. Items with a count of 0 are left out. */
+  /** Items the player owns, in any order. Items with a count of 0 are left out. */
   readonly items: readonly ItemCount[];
 }
 
@@ -17,7 +17,7 @@ export type EquippedCosmetics = Readonly<Partial<Record<CosmeticSlot, string>>>;
 /** One change to one player's account. Never edited or removed once written. */
 export interface LedgerEntry {
   readonly playerId: string;
-  /** Unique across all entries. */
+  /** Unique for this player. Never contains the player id, because it outlives the account. */
   readonly idempotencyKey: string;
   /** Which configured reward was granted. Null for everything that is not a reward. */
   readonly rewardId: string | null;
@@ -54,7 +54,7 @@ export interface TableMatch {
  *   `work` can therefore run more than once and must have no effects outside of `tx`.
  *
  * In Postgres: isolation level SERIALIZABLE, run again on serialization failures, deadlocks and
- * violations of the unique `idempotencyKey` or `matchId`. Amounts need `bigint` columns.
+ * unique violations of `idempotencyKey` (per player) or `matchId`. Amounts need `bigint` columns.
  */
 export interface EconomyStore {
   /** Do not start a transaction inside another one. */
@@ -64,12 +64,13 @@ export interface EconomyStore {
 export interface EconomyTransaction {
   /** A player without entries has an empty account. */
   getAccount(playerId: string): Promise<Account>;
-  findEntry(idempotencyKey: string): Promise<LedgerEntry | null>;
+  findEntry(playerId: string, idempotencyKey: string): Promise<LedgerEntry | null>;
   /** All entries of a player, oldest first. */
   listEntries(playerId: string): Promise<readonly LedgerEntry[]>;
   /**
    * Adds an entry and sets the account to its `balances` and `itemCounts`. There is no other way to
-   * change those. Only the ledger calls this.
+   * change those. Rejects if they do not follow from the account and the changes of the entry, or if
+   * the player already has an entry with this key. Only the ledger calls this.
    */
   appendEntry(entry: LedgerEntry): Promise<void>;
 

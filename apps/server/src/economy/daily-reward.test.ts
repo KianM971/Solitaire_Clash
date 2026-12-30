@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { createMemoryStore, type EconomyStore, LOGIN_REWARD_IDS } from "./index.ts";
-import { createBusyStore, createTestEconomy } from "./test-helpers.ts";
+import { type EconomyStore, LOGIN_REWARD_IDS } from "./index.ts";
+import { createBusyStore, createTestEconomy, createTestStore } from "./test-helpers.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const MIDNIGHT = Date.UTC(2027, 0, 1);
@@ -130,7 +130,7 @@ describe("simultaneous claims", () => {
   });
 
   test("a claim that lost against another one is not claimable", async () => {
-    const inner = createMemoryStore();
+    const inner = createTestStore();
     const rival = setUp(inner);
     let runs = 0;
     const { claimAt, rewardIds } = setUp(createBusyStore(() => ++runs === 1, inner));
