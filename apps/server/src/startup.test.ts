@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { connect } from "node:net";
 import { afterEach, expect, test, vi } from "vitest";
 import { DEFAULT_MATCH_CONFIG, readMatchConfig } from "./match/config.ts";
@@ -8,7 +8,6 @@ import {
   createDevEconomy,
   createDevServices,
 } from "./match/dev-services.ts";
-import { requireServices } from "./match/services.ts";
 import { startMatch, startTestServer, WINNING_MOVES } from "./match/test-helpers.ts";
 
 afterEach(() => {
@@ -65,19 +64,46 @@ test("a server that shuts down ends its matches without a winner", async () => {
   expect(store.ends).toEqual([]);
 });
 
-test("production does not start while a real service is missing", async () => {
-  expect(() => requireServices({})).toThrow("deals, accounts, store, economy");
-  const server = spawn(process.execPath, ["src/main.ts"], {
+/** Runs one of the scripts for production until it ends, with only these settings. */
+function runOnline(script: string, settings: Record<string, string>) {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [`src/${script}`], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, NODE_ENV: "production", PORT: "0" },
+    encoding: "utf8",
+    env: { SystemRoot: process.env.SystemRoot, NODE_ENV: "production", PORT: "0", ...settings },
   });
-  let errors = "";
-  server.stderr.on("data", (data) => {
-    errors += data;
+  return { status, output: stdout + stderr };
+}
+
+test("production does not start without its settings, and names all of them", () => {
+  for (const script of ["main.ts", "release.ts"]) {
+    const { status, output } = runOnline(script, {
+      SUPABASE_URL: "secret-value",
+      RECONNECT_GRACE_SECONDS: "secret-value",
+    });
+    expect(status).toBe(1);
+    expect(output).toContain("start. These settings are missing or wrong:");
+    for (const problem of [
+      "DATABASE_URL is missing",
+      "DATABASE_CA_CERT is missing",
+      "SUPABASE_URL is malformed",
+      "SUPABASE_SECRET_KEY is missing",
+      "RECONNECT_GRACE_SECONDS must be",
+    ]) {
+      expect(output).toContain(`- ${problem}`);
+    }
+    expect(output).not.toContain("secret-value");
+  }
+});
+
+test("a release without a database fails at once, and does not say where it should be", () => {
+  const { status, output } = runOnline("release.ts", {
+    DATABASE_URL: "postgresql://postgres:secret-value@127.0.0.1:1/postgres", // Nothing is there.
+    SUPABASE_URL: "https://supabase.example",
+    SUPABASE_SECRET_KEY: "sb_secret_value",
   });
-  const exitCode = await new Promise((resolve) => server.on("close", resolve));
-  expect(exitCode).not.toBe(0);
-  expect(errors).toContain("Refusing to start");
+  expect(status).toBe(1);
+  expect(output).toContain("The database query failed (ECONNREFUSED)");
+  expect(output).not.toMatch(/secret|127\.0\.0\.1/);
 });
 
 test("guest login and artificial deals are impossible in production", () => {
