@@ -11,7 +11,7 @@ import {
   startMatch,
   startTestServer,
   TEST_SEED,
-  type TestPlayer,
+  TestPlayer,
   WINNING_MOVES,
   winningMoves,
   winningStates,
@@ -42,11 +42,11 @@ async function checkFullMatch(format: MatchFormat): Promise<void> {
   try {
     const [anna, ben] = await startMatch(server.port, undefined, { format });
     expect(await anna.wait("matchFound")).toMatchObject({ format, series: null });
-    // Anna plays the whole game and loses her connection once.
+    // Anna plays the whole game, and her app is closed and started again once.
     const annaPlays = async () => {
       await anna.playAll(WINNING_MOVES.slice(0, 100));
       await anna.loseConnection();
-      const back = await anna.reconnect();
+      const back = await TestPlayer.returnWith(server.port, anna.room.reconnectionToken);
       back.send("reconnect", { matchId: (await anna.wait("matchFound")).matchId });
       await back.wait("reconnect");
       await back.playAll(WINNING_MOVES.slice(100));
