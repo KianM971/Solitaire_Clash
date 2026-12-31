@@ -1,14 +1,14 @@
 import type { CosmeticSlot } from "@solitaire-clash/shared";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { account, useAccount } from "../../lib/accountHooks";
 import { useEquipped } from "../../lib/cosmeticsStorage";
 import { Button } from "../../ui/Button";
 import { FilterPills } from "../../ui/FilterPills";
 import { PressableScale } from "../../ui/PressableScale";
-import { colors, type } from "../../ui/theme";
+import { colors, maxScale, type } from "../../ui/theme";
 import { itemsFor, priceText, statusText } from "../customise/items";
 import { type Portrait, portraits } from "../home/club";
 
@@ -63,6 +63,8 @@ export function Vault({ avatar, onAvatar, start, onDesigns }: Props) {
   const connection = useAccount((state) => state.connection);
   const equipping = useAccount((state) => state.equipping);
   const router = useRouter();
+  // With large text there is no room beside the picture.
+  const stacked = useWindowDimensions().fontScale > 1.3;
   const items = itemsFor(slot, equipped, { account: snapshot, ownedItems });
   const choices: Choice[] =
     category === "avatar"
@@ -109,10 +111,16 @@ export function Vault({ avatar, onAvatar, start, onDesigns }: Props) {
   }
   return (
     <>
-      <Animated.View key={current.name} entering={FadeInDown.duration(240)} style={styles.hero}>
+      <Animated.View
+        key={current.name}
+        entering={FadeInDown.duration(240)}
+        style={[styles.hero, stacked && styles.stacked]}
+      >
         <View style={styles.art}>{picture(current, 155)}</View>
-        <View style={styles.details}>
-          <Text style={styles.name}>{current.name}</Text>
+        <View style={stacked ? styles.below : styles.details}>
+          <Text style={styles.name} maxFontSizeMultiplier={maxScale.large}>
+            {current.name}
+          </Text>
           <Text style={styles.note}>
             {category === "avatar"
               ? null
@@ -157,7 +165,12 @@ export function Vault({ avatar, onAvatar, start, onDesigns }: Props) {
             <View style={[styles.picture, choice === current && styles.chosen]}>
               {picture(choice, 94)}
             </View>
-            <Text style={styles.label} adjustsFontSizeToFit numberOfLines={2}>
+            <Text
+              style={styles.label}
+              adjustsFontSizeToFit
+              numberOfLines={2}
+              maxFontSizeMultiplier={maxScale.tight}
+            >
               {choice.name}
             </Text>
           </PressableScale>
@@ -168,8 +181,10 @@ export function Vault({ avatar, onAvatar, start, onDesigns }: Props) {
 }
 const styles = StyleSheet.create({
   hero: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 182 },
+  stacked: { flexDirection: "column" },
   art: { width: "45%", alignItems: "center" },
   details: { flex: 1, gap: 12 },
+  below: { alignSelf: "stretch", gap: 12 },
   name: { ...type.title, color: colors.text },
   note: { ...type.body, color: colors.textDim },
   grid: {

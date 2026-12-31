@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { PressableScale } from "../../ui/PressableScale";
 import { SheetHeader } from "../../ui/SheetHeader";
-import { colors, type } from "../../ui/theme";
+import { colors, maxScale, type } from "../../ui/theme";
 
 const badges = [
   require("../../../assets/club/badge-14.png"),
@@ -56,6 +56,7 @@ export function Rooms({ onPlay, onClose }: { onPlay: () => void; onClose: () => 
       <SheetHeader onBack={onClose} title="Road to Ace" />
 
       <ScrollView contentContainerStyle={styles.scroll}>
+        <Text style={[styles.note, styles.preview]}>Concept preview</Text>
         {rooms.map(({ rank, image, name }, i) => (
           <PressableScale
             key={rank}
@@ -66,10 +67,23 @@ export function Rooms({ onPlay, onClose }: { onPlay: () => void; onClose: () => 
             <Image source={image} style={styles.art} />
             <Image style={{ width: 50, height: 57 }} source={badges[i]} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.title}>{labels[i]}</Text>
-              <Text style={styles.note}>{name}</Text>
+              <Text
+                style={styles.title}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                maxFontSizeMultiplier={maxScale.large}
+              >
+                {labels[i]}
+              </Text>
+              <Text style={styles.note} maxFontSizeMultiplier={maxScale.tight}>
+                {name}
+              </Text>
             </View>
-            {rank === selected && <Text style={styles.play}>Play</Text>}
+            {rank === selected && (
+              <Text style={styles.play} maxFontSizeMultiplier={maxScale.tight}>
+                Play
+              </Text>
+            )}
           </PressableScale>
         ))}
       </ScrollView>
@@ -88,6 +102,7 @@ const styles = StyleSheet.create({
   },
   scroll: { gap: 12, paddingBottom: 56 },
   note: { ...type.body, color: colors.textDim },
+  preview: { textAlign: "center" },
   card: {
     borderRadius: 20,
     borderWidth: 2,

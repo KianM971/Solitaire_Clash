@@ -1,5 +1,6 @@
 import { Platform, Settings } from "react-native";
 import { useStore } from "zustand";
+import { createSavedAvatar } from "./avatar";
 import { createFirstRun } from "./firstRun";
 import { createSettingsStore, type SettingsState, type SettingsStorage } from "./settings";
 import { createSoloStats, type SoloStats } from "./soloStats";
@@ -19,6 +20,8 @@ export const phoneStorage: SettingsStorage =
 export const settingsStore = createSettingsStore(phoneStorage);
 
 export const firstRun = createFirstRun(phoneStorage);
+
+export const savedAvatar = createSavedAvatar(phoneStorage);
 
 export const soloStats = createSoloStats(phoneStorage);
 

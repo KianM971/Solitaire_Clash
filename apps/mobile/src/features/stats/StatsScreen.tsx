@@ -25,7 +25,11 @@ export function StatsScreen() {
             resizeMode="contain"
             style={{ width: 56, height: 56 }}
           />
-          <Text style={styles.title} accessibilityRole="header">
+          <Text
+            style={styles.title}
+            accessibilityRole="header"
+            maxFontSizeMultiplier={maxScale.large}
+          >
             Your stats
           </Text>
           <Text style={styles.note}>
@@ -79,7 +83,7 @@ const styles = StyleSheet.create({
   column: { width: "100%", maxWidth: MAX_CONTENT_WIDTH, alignSelf: "center" },
   content: { gap: 24, paddingBottom: 24 },
   heading: { alignItems: "center", gap: 8 },
-  title: { ...type.title, color: colors.text },
+  title: { ...type.title, color: colors.text, textAlign: "center" },
   note: { ...type.body, textAlign: "center", color: colors.textDim, fontSize: 15, lineHeight: 21 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   /** Two in a row: each takes at least 40% and they share the rest. */

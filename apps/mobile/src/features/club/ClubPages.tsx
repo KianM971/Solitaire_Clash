@@ -5,7 +5,7 @@ import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { Button } from "../../ui/Button";
 import { PressableScale } from "../../ui/PressableScale";
-import { colors, type } from "../../ui/theme";
+import { colors, maxScale, type } from "../../ui/theme";
 import type { Portrait } from "../home/club";
 import type { StageLayout } from "../home/stage";
 import { Wallet } from "../home/TopBar";
@@ -55,6 +55,7 @@ export function ClubPages({ page, open, layout, avatar, onAvatar, vaultStart, pr
           accessibilityRole="header"
           numberOfLines={1}
           adjustsFontSizeToFit
+          maxFontSizeMultiplier={maxScale.tight}
         >
           {page[0]?.toUpperCase() + page.slice(1)}
         </Text>
@@ -94,17 +95,27 @@ function Quests({ open }: Pick<Props, "open">) {
   const weekday = (date.getUTCDay() + 6) % 7;
   return (
     <>
-      <PressableScale onPress={() => open("Daily")} style={styles.paper}>
+      <PressableScale
+        onPress={() => open("Daily")}
+        accessibilityLabel="Today’s Royal Deal. Can you beat the clock?"
+        style={styles.paper}
+      >
         <View style={styles.row}>
           <Image source={require("../../../assets/club/deal.png")} style={styles.deal} />
           <View style={styles.flex}>
-            <Text style={styles.title}>Today’s Royal Deal</Text>
+            <Text style={styles.title} maxFontSizeMultiplier={maxScale.large}>
+              Today’s Royal Deal
+            </Text>
             <Text style={styles.detail}>Can you beat the clock?</Text>
           </View>
         </View>
         <View style={styles.calendar}>
           {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day, i) => (
-            <Text key={day} style={[styles.day, i === weekday && styles.today]}>
+            <Text
+              key={day}
+              style={[styles.day, i === weekday && styles.today]}
+              maxFontSizeMultiplier={maxScale.tight}
+            >
               {day[0]}
             </Text>
           ))}
@@ -112,8 +123,12 @@ function Quests({ open }: Pick<Props, "open">) {
       </PressableScale>
       <View style={styles.paper}>
         <View style={styles.row}>
-          <Text style={[styles.title, styles.flex]}>Daily quests</Text>
-          <Text style={styles.detail}>Preview</Text>
+          <Text style={[styles.title, styles.flex]} maxFontSizeMultiplier={maxScale.large}>
+            Daily quests
+          </Text>
+          <Text style={styles.detail} maxFontSizeMultiplier={maxScale.tight}>
+            Preview
+          </Text>
         </View>
         {goals.map(({ label, icon }) => (
           <View style={styles.row} key={label}>
@@ -121,7 +136,9 @@ function Quests({ open }: Pick<Props, "open">) {
               <Image source={icon} style={{ width: 24, height: 24 }} resizeMode="contain" />
             </View>
             <View style={styles.flex}>
-              <Text style={styles.goalName}>{label}</Text>
+              <Text style={styles.goalName} maxFontSizeMultiplier={maxScale.label}>
+                {label}
+              </Text>
               <View style={styles.track} />
             </View>
           </View>
@@ -130,7 +147,9 @@ function Quests({ open }: Pick<Props, "open">) {
         <View style={styles.row}>
           <Image style={styles.chest} source={require("../../../assets/club/chest.png")} />
           <View style={styles.flex}>
-            <Text style={styles.title}>Royal chest</Text>
+            <Text style={styles.title} maxFontSizeMultiplier={maxScale.large}>
+              Royal chest
+            </Text>
             <Text style={styles.detail}>Finish all 3 daily quests</Text>
           </View>
         </View>
@@ -141,9 +160,14 @@ function Quests({ open }: Pick<Props, "open">) {
           style={{ width: 42, height: 47 }}
         />
         <View style={styles.flex}>
-          <Text style={styles.goalName}>Win 10 ranked matches</Text>
+          <Text style={styles.goalName} maxFontSizeMultiplier={maxScale.tight}>
+            Win 10 ranked matches
+          </Text>
           <View style={styles.track} />
         </View>
+        <Text style={styles.detail} maxFontSizeMultiplier={maxScale.tight}>
+          Preview
+        </Text>
       </View>
     </>
   );
@@ -169,8 +193,10 @@ function DailyDeal() {
         <Image source={require("../../../assets/club/deal.png")} style={styles.dailyCard} />
       </View>
       <View style={styles.paper}>
-        <Text style={styles.title}>Today’s Royal Deal</Text>
-        <Text style={styles.detail}>
+        <Text style={styles.title} maxFontSizeMultiplier={maxScale.large}>
+          Today’s Royal Deal
+        </Text>
+        <Text style={styles.detail} maxFontSizeMultiplier={maxScale.label}>
           {date.toLocaleDateString("en-GB", {
             weekday: "long",
             day: "numeric",
@@ -182,12 +208,20 @@ function DailyDeal() {
         <Text style={styles.detail}>You · Not played</Text>
       </View>
       <View style={styles.paper}>
-        <Text style={styles.title}>
+        <Text style={styles.title} maxFontSizeMultiplier={maxScale.large}>
           {date.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" })} trophy
         </Text>
-        <View style={styles.calendar}>
+        <View
+          style={styles.calendar}
+          accessible
+          accessibilityLabel={`Calendar. Today is day ${date.getUTCDate()} of ${days}`}
+        >
           {Array.from({ length: days }, (_, i) => i + 1).map((day) => (
-            <Text key={day} style={[styles.day, day === date.getUTCDate() && styles.today]}>
+            <Text
+              key={day}
+              style={[styles.day, day === date.getUTCDate() && styles.today]}
+              maxFontSizeMultiplier={maxScale.tight}
+            >
               {day}
             </Text>
           ))}
@@ -206,22 +240,42 @@ function Social({ avatar }: Pick<Props, "avatar">) {
     <>
       <View style={styles.paper}>
         <View style={styles.row}>
-          <Text style={[styles.title, styles.flex]}>This week</Text>
-          <Text style={styles.detail}>Ends Sunday</Text>
+          <Text style={[styles.title, styles.flex]} maxFontSizeMultiplier={maxScale.tight}>
+            This week
+          </Text>
+          <Text style={styles.detail} maxFontSizeMultiplier={maxScale.tight}>
+            Ends Sunday
+          </Text>
         </View>
         <View style={styles.row}>
-          <Text style={[styles.detail, styles.flex]}>Player</Text>
-          <Text style={styles.detail}>Lead</Text>
-          <Text style={styles.detail}>Wins</Text>
+          <Text style={[styles.detail, styles.flex]} maxFontSizeMultiplier={maxScale.tight}>
+            Player
+          </Text>
+          <Text style={styles.detail} maxFontSizeMultiplier={maxScale.tight}>
+            Lead
+          </Text>
+          <Text style={styles.detail} maxFontSizeMultiplier={maxScale.tight}>
+            Wins
+          </Text>
         </View>
-        <View style={[styles.row, styles.me]}>
+        <View
+          style={[styles.row, styles.me]}
+          accessible
+          accessibilityLabel="You. No lead or wins yet"
+        >
           <Image source={avatar.source} style={styles.face} />
-          <Text style={[styles.title, styles.flex]}>You</Text>
-          <Text style={styles.detail}>—　　 —</Text>
+          <Text style={[styles.title, styles.flex]} maxFontSizeMultiplier={maxScale.tight}>
+            You
+          </Text>
+          <Text style={styles.detail} maxFontSizeMultiplier={maxScale.tight}>
+            —　　 —
+          </Text>
         </View>
       </View>
       <View style={styles.paper}>
-        <Text style={styles.title}>Invites</Text>
+        <Text style={styles.title} maxFontSizeMultiplier={maxScale.large}>
+          Invites
+        </Text>
         <View style={styles.switch}>
           {["Inbound", "Outbound"].map((label) => {
             const active = (label === "Inbound") === inbound;
@@ -233,7 +287,12 @@ function Social({ avatar }: Pick<Props, "avatar">) {
                 accessibilityState={{ selected: active }}
                 style={[styles.option, active && styles.today]}
               >
-                <Text style={[styles.detail, !active && { color: colors.text }]}>{label}</Text>
+                <Text
+                  style={[styles.detail, !active && { color: colors.text }]}
+                  maxFontSizeMultiplier={maxScale.tight}
+                >
+                  {label}
+                </Text>
               </PressableScale>
             );
           })}
