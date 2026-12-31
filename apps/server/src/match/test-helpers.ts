@@ -21,7 +21,7 @@ import { createGameServer } from "../index.ts";
 import { DEFAULT_MATCH_CONFIG, type MatchConfig } from "./config.ts";
 import { createDevDeals, createDevEconomy, createDevGuestLogin } from "./dev-services.ts";
 import { createFriendMatchRoom } from "./friend-match-room.ts";
-import { MemoryMatchStore } from "./services.ts";
+import { type DealSource, MemoryMatchStore } from "./services.ts";
 
 export const TEST_SEED: Seed = "8".padStart(64, "0");
 
@@ -95,10 +95,11 @@ export async function startTestServer(
   rooms: Readonly<Record<string, Partial<MatchConfig>>> = {},
   seeds: readonly Seed[] = [TEST_SEED],
   economy: Economy = createDevEconomy(),
+  deals: DealSource = createDevDeals(seeds),
 ) {
   const store = new MemoryMatchStore();
   const services = {
-    deals: createDevDeals(seeds),
+    deals,
     authenticate: createDevGuestLogin(),
     store,
     economy,

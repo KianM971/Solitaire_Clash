@@ -18,7 +18,7 @@ beforeAll(async () => {
     {
       realTimes: { seriesBreakMs: 10_000, startDelayMs: 3_000 },
       longBreak: { seriesBreakMs: 400 },
-      shortGrace: { reconnectGraceMs: 400 },
+      shortGrace: { reconnectGraceMs: 400, rematchWindowMs: 100 },
       graceInBreak: { reconnectGraceMs: 200, seriesBreakMs: 1_000 },
       countdown: { startDelayMs: 1_000 },
       timed: { timeLimitMs: 150 },

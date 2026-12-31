@@ -29,7 +29,7 @@ const ROOMS = {
   shortGrace: { reconnectGraceMs: 200 },
   longBreak: { seriesBreakMs: 1_000 },
   timed: { timeLimitMs: 500 },
-  impatient: { reconnectGraceMs: 100, rewardWaitMs: 100 },
+  impatient: { reconnectGraceMs: 100, rematchWindowMs: 100, rewardWaitMs: 100 },
 };
 
 /** Every reward that a room asked for, also if it was refused. */
@@ -111,7 +111,11 @@ test.each(["single", "timeLimit"] as const)(
     await Promise.all([anna.sync(), ben.sync()]);
     for (const player of [anna, ben]) {
       expect(player.all("economyEvent")).toHaveLength(1);
-      expect(typesAfter(player, "matchEnd")).toEqual(["economyEvent", "clockSync"]);
+      expect(typesAfter(player, "matchEnd")).toEqual([
+        "rematchUpdate",
+        "economyEvent",
+        "clockSync",
+      ]);
     }
   },
 );
@@ -191,7 +195,7 @@ test.each(FORMATS)("%s: whoever leaves or does not come back gets nothing", asyn
     if (how === "left") await anna.room.leave();
     else await anna.loseConnection();
     await ben.wait("economyEvent");
-    expect(typesAfter(ben, "matchEnd")).toEqual(["economyEvent"]);
+    expect(typesAfter(ben, "matchEnd")).toEqual(["rematchUpdate", "economyEvent"]);
     expect(paid(ben)).toEqual({ "guest-ben": `friend.${format}.win` });
   }
 });
@@ -236,7 +240,7 @@ test("leaving between two games pays the other player, after seriesUpdate", asyn
   const { matchId } = await anna.wait("matchEnd");
   await anna.room.leave();
   expect(await ben.wait("economyEvent")).toMatchObject({ matchId, changes: changesOf(120, 50) });
-  expect(typesAfter(ben, "seriesUpdate")).toEqual(["economyEvent"]);
+  expect(typesAfter(ben, "seriesUpdate")).toEqual(["rematchUpdate", "economyEvent"]);
   expect(paid(ben)).toEqual({ "guest-ben": "friend.bestOf3.win" });
 });
 

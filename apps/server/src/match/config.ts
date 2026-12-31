@@ -9,6 +9,8 @@ export interface MatchConfig {
   readonly startDelayMs: number;
   /** Time between the end of a game and showing the next deal, in formats with several games. */
   readonly seriesBreakMs: number;
+  /** How long after the result of an unrated match the players can agree on a rematch. */
+  readonly rematchWindowMs: number;
   /** How long an invite waits for the friend, and for a creator who lost the connection. */
   readonly inviteLifetimeMs: number;
   /** How often a player's progress is sent to the opponent. Faster gives away single moves. */
@@ -19,6 +21,8 @@ export interface MatchConfig {
   readonly minMovesWithoutWin: number;
   /** How long a closed room waits for rewards that are not saved yet. */
   readonly rewardWaitMs: number;
+  /** How long two players who are ready wait for their deal before the room gives up. */
+  readonly dealWaitMs: number;
 }
 
 export const DEFAULT_MATCH_CONFIG: MatchConfig = {
@@ -27,11 +31,13 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   reconnectGraceMs: 30_000,
   startDelayMs: 3_000,
   seriesBreakMs: 10_000,
+  rematchWindowMs: 60_000, // Placeholder
   inviteLifetimeMs: 10 * 60_000,
   progressIntervalMs: 1_000,
   maxMessagesPerSecond: 100,
   minMovesWithoutWin: 10, // CLAUDE.md §10
   rewardWaitMs: 5_000,
+  dealWaitMs: 10_000,
 };
 
 /** The time limit of one game. Null means no time limit. */
@@ -58,6 +64,7 @@ export function readMatchConfig(env: Readonly<Record<string, string | undefined>
     timeLimitMs: milliseconds("MATCH_TIME_LIMIT_SECONDS", 1) ?? defaults.timeLimitMs,
     reconnectGraceMs: milliseconds("RECONNECT_GRACE_SECONDS", 1) ?? defaults.reconnectGraceMs,
     startDelayMs: milliseconds("MATCH_START_DELAY_SECONDS", 0) ?? defaults.startDelayMs,
+    rematchWindowMs: milliseconds("REMATCH_WINDOW_SECONDS", 1) ?? defaults.rematchWindowMs,
     inviteLifetimeMs: milliseconds("INVITE_LIFETIME_SECONDS", 1) ?? defaults.inviteLifetimeMs,
   };
 }
