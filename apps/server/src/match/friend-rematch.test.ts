@@ -350,7 +350,8 @@ test("coming back before the new match shows the result and then the rematch", a
   const back = await ben.reconnect();
   back.send("reconnect", { matchId });
   const update = await back.wait("rematchUpdate");
-  expect(typesOf(back)).toEqual(["reconnect", "rematchUpdate"]);
+  await back.wait("economyEvent");
+  expect(typesOf(back)).toEqual(["reconnect", "rematchUpdate", "economyEvent"]);
   expect(await back.wait("reconnect")).toMatchObject({ matchId, result: end });
   expect(update).toMatchObject({ wantedBy: ["guest-anna"], closed: null });
   expect(update).toEqual(await anna.wait("rematchUpdate"));
@@ -358,8 +359,9 @@ test("coming back before the new match shows the result and then the rematch", a
   // Anna has made no move, so she gets `matchFound` again without asking.
   await anna.loseConnection();
   const annaBack = await anna.reconnect();
-  await annaBack.wait("rematchUpdate");
-  expect(typesOf(annaBack)).toEqual(["matchFound", "rematchUpdate"]);
+  await annaBack.sync();
+  // Without a reward, because she resigned.
+  expect(typesOf(annaBack)).toEqual(["matchFound", "rematchUpdate", "clockSync"]);
   expect(await annaBack.wait("matchFound")).toMatchObject({ matchId, result: end });
   ask(back, matchId);
   await Promise.all([annaBack.wait("matchFound", 2), back.wait("matchFound")]);

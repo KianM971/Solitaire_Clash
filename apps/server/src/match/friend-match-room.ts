@@ -30,6 +30,8 @@ interface Player {
   /** The player who created the match and shares the invite. */
   readonly isHost: boolean;
   connected: boolean;
+  /** Came back and did not ask for the match yet, so a reward may have been missed. */
+  hasJustReturned: boolean;
   /** Quit after the first game started, or did not come back in time. This is final. */
   hasLeft: boolean;
   /** The seat of a player who was disconnected, until they come back or their time is up. */
@@ -166,6 +168,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
         },
         isHost: players.length === 0,
         connected: true,
+        hasJustReturned: false,
         hasLeft: false,
         heldSeat: null,
         exit,
@@ -197,6 +200,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       const player = this.#players.get(client.sessionId);
       if (player === undefined) return;
       player.connected = true;
+      player.hasJustReturned = true;
       player.heldSeat = null;
       this.#match?.reconnected(player.info.playerId);
       this.#sendProgress(player);
@@ -573,6 +577,15 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       if (player === undefined || this.#series === null) return;
       this.#send(sessionId, type, this.#series.snapshot(player.info.playerId));
       this.#sendRematch(sessionId);
+      // After the snapshot, because the app ignores a reward for a match that it does not know.
+      if (player.hasJustReturned) this.#repeatReward(player);
+      if (type === "reconnect") player.hasJustReturned = false;
+    }
+
+    /** For a player who was away when it was paid. The app ignores one that it has already. */
+    #repeatReward(player: Player): void {
+      const reward = this.#recorder?.rewardOf(player.info.playerId) ?? null;
+      if (reward !== null) this.#send(player.sessionId, "economyEvent", reward);
     }
 
     #sendInvite(sessionId: string): void {
