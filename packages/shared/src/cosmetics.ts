@@ -8,15 +8,29 @@ export interface Cosmetic {
   readonly isDefault: boolean;
 }
 
-/** Every cosmetic there is. Prices are not here, because the server's config decides them. */
+/**
+ * Every cosmetic there is. Prices are not here, because the server's config decides them, and also
+ * which ones are for sale. An id stays valid for whoever owns the item, even when it is not sold
+ * any more.
+ */
 export const COSMETICS: readonly Cosmetic[] = [
   { itemId: "back.brass", slot: "cardBack", isDefault: true },
+  { itemId: "back.candy", slot: "cardBack", isDefault: false },
+  { itemId: "back.midnight", slot: "cardBack", isDefault: false },
+  { itemId: "back.sakura", slot: "cardBack", isDefault: false },
+  { itemId: "back.winter", slot: "cardBack", isDefault: false },
+  { itemId: "back.pirate", slot: "cardBack", isDefault: false },
   { itemId: "back.burgundy", slot: "cardBack", isDefault: false },
   { itemId: "back.felt", slot: "cardBack", isDefault: false },
   { itemId: "back.ivory", slot: "cardBack", isDefault: false },
   { itemId: "face.modern", slot: "cardFace", isDefault: true },
   { itemId: "face.ivory", slot: "cardFace", isDefault: false },
   { itemId: "table.black", slot: "table", isDefault: true },
+  { itemId: "table.velvet", slot: "table", isDefault: false },
+  { itemId: "table.throne", slot: "table", isDefault: false },
+  { itemId: "table.midnight", slot: "table", isDefault: false },
+  { itemId: "table.lounge", slot: "table", isDefault: false },
+  { itemId: "table.harbour", slot: "table", isDefault: false },
   { itemId: "table.felt", slot: "table", isDefault: false },
   { itemId: "table.burgundy", slot: "table", isDefault: false },
 ];

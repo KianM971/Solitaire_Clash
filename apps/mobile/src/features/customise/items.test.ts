@@ -18,6 +18,7 @@ const FELT = product("back.felt");
 function account(shop: readonly ShopProduct[], coins = 600): AccountSnapshot {
   return {
     serverTime: 0,
+    profile: { playerId: "kim", displayName: "Kim", isGuest: true, canChangeName: false },
     balances: { coins, gems: 0, xp: 0 },
     items: [],
     equipped: DEFAULT_COSMETICS,
@@ -59,6 +60,18 @@ describe("items", () => {
 
   it("has a name for every cosmetic", () => {
     expect(Object.keys(ITEM_NAMES).sort()).toEqual(COSMETICS.map(({ itemId }) => itemId).sort());
+  });
+
+  it("never shows two items of a slot under the same name", () => {
+    for (const slot of ["cardFace", "cardBack", "table"] as const) {
+      const shop = COSMETICS.map(({ itemId }) => product(itemId));
+      const names = itemsFor(slot, DEFAULT_COSMETICS[slot], {
+        account: account(shop),
+        ownedItems: [],
+      }).map(({ name }) => name);
+      expect(names).toHaveLength(COSMETICS.filter((item) => item.slot === slot).length);
+      expect(new Set(names).size).toBe(names.length);
+    }
   });
 });
 

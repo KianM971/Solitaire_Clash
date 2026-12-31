@@ -69,6 +69,12 @@ const SERIES_RESULT_FIELDS = fieldsOf<NonNullable<SeriesState["result"]>>({
 /** Every message that a friend match may send, with its fields. Anything else could be a leak. */
 const MESSAGE_FIELDS: { readonly [T in keyof ServerMessages]?: readonly string[] } = {
   inviteCreated: fieldsOf<ServerMessages["inviteCreated"]>({ code: true, expiresAt: true }),
+  rematchUpdate: fieldsOf<ServerMessages["rematchUpdate"]>({
+    matchId: true,
+    wantedBy: true,
+    expiresAt: true,
+    closed: true,
+  }),
   matchFound: SNAPSHOT_FIELDS,
   reconnect: SNAPSHOT_FIELDS,
   moveAccepted: fieldsOf<MoveAcceptedMessage>({ seq: true, revealed: true }),
@@ -207,6 +213,10 @@ export function findMessageProblem(
 function hasContractFields(type: keyof ServerMessages, payload: object): boolean {
   const fields = MESSAGE_FIELDS[type];
   if (fields === undefined || !hasExactly(payload, fields)) return false;
+  if (type === "rematchUpdate") {
+    const { wantedBy } = payload as ServerMessages["rematchUpdate"];
+    return wantedBy.every((playerId) => typeof playerId === "string");
+  }
   if (type === "opponentProgress") return isOnlyBoard((payload as OpponentProgress).board);
   if (type === "matchEnd") {
     const { standings, series } = payload as MatchEndMessage;

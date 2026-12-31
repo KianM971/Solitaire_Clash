@@ -26,8 +26,19 @@ describe("looks", () => {
   });
 });
 
-test("every back that is for sale has a grey picture of its own", () => {
-  const forSale = COSMETICS.filter((item) => item.slot === "cardBack" && !item.isDefault);
+/** The backs of the SoliClash design. They have no grey pictures yet. */
+const WITHOUT_GREY = ["back.candy", "back.midnight", "back.sakura", "back.winter", "back.pirate"];
+
+test("every back has a picture of its own", () => {
+  const pictures = Object.values(BACK_LOOKS).map(({ image }) => image);
+  expect(new Set(pictures).size).toBe(pictures.length);
+});
+
+test("every older back that is for sale has a grey picture of its own", () => {
+  const forSale = COSMETICS.filter(
+    ({ itemId, slot, isDefault }) =>
+      slot === "cardBack" && !isDefault && !WITHOUT_GREY.includes(itemId),
+  );
   const pictures = forSale.map(({ itemId }) => BACK_LOOKS[itemId]?.lockedImage);
   expect(pictures).not.toContain(undefined);
   expect(new Set(pictures).size).toBe(forSale.length);

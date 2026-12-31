@@ -1,6 +1,11 @@
 /** Native artwork by stable cosmetic ID. The default back and table use the Club Edition design. */
 import { DEFAULT_COSMETICS } from "@solitaire-clash/shared";
+import candyBack from "../../../assets/club/candy.png";
+import midnightBack from "../../../assets/club/midnight.png";
+import pirateBack from "../../../assets/club/pirate.png";
 import royalBack from "../../../assets/club/royal.png";
+import sakuraBack from "../../../assets/club/sakura.png";
+import winterBack from "../../../assets/club/winter.png";
 import lockedBurgundyBack from "../../../assets/cosmetics/back.burgundy.locked.png";
 import burgundyBack from "../../../assets/cosmetics/back.burgundy.png";
 import lockedFeltBack from "../../../assets/cosmetics/back.felt.locked.png";
@@ -35,7 +40,10 @@ export interface FaceLook {
 
 export interface BackLook {
   readonly image: number;
-  /** The same in grey, for the shop. Missing for the default, which everyone has. */
+  /**
+   * The same in grey, for the shop. Missing for the default, which everyone has, and for the backs
+   * of the SoliClash design, which are shown in color until their grey pictures are made.
+   */
   readonly lockedImage?: number;
   /** Shown until the picture is there, so a card is never see-through. */
   readonly fill: string;
@@ -69,6 +77,11 @@ export const FACE_LOOKS: Readonly<Record<string, FaceLook>> = {
 
 export const BACK_LOOKS: Readonly<Record<string, BackLook>> = {
   "back.brass": { image: royalBack, fill: art.lacquer },
+  "back.candy": { image: candyBack, fill: "#FBD3DE" },
+  "back.midnight": { image: midnightBack, fill: "#2A1150" },
+  "back.sakura": { image: sakuraBack, fill: "#FFF3EC" },
+  "back.winter": { image: winterBack, fill: "#1E5B80" },
+  "back.pirate": { image: pirateBack, fill: "#E3C48E" },
   "back.burgundy": { image: burgundyBack, lockedImage: lockedBurgundyBack, fill: art.burgundy },
   "back.felt": { image: feltBack, lockedImage: lockedFeltBack, fill: art.deepFelt },
   "back.ivory": { image: ivoryBack, lockedImage: lockedIvoryBack, fill: art.ivory },
@@ -80,6 +93,12 @@ export const TABLE_LOOKS: Readonly<Record<string, TableLook>> = {
     slot: "#D5B997",
     shade: "radial-gradient(ellipse at 50% 43%, #22575a, #103436 68%, #0a262a)",
   },
+  // The colors of assets/club/room-*.png, because a table cannot be a picture yet.
+  "table.velvet": { color: "#8E1D2A", shade: shade("#8E1D2A", "#3A0A10"), slot: "#E8BA64" },
+  "table.throne": { color: "#1B2435", shade: shade("#1B2435", "#0C1019"), slot: "#E8BA64" },
+  "table.midnight": { color: "#2A3A86", shade: shade("#2A3A86", "#0E1538"), slot: "#E8BA64" },
+  "table.lounge": { color: "#7A3358", shade: shade("#7A3358", "#2C0F20"), slot: "#E8BA64" },
+  "table.harbour": { color: "#38546A", shade: shade("#38546A", "#152A38"), slot: "#E8D3A8" },
   "table.felt": {
     color: art.felt,
     shade: shade(art.felt, art.deepFelt),

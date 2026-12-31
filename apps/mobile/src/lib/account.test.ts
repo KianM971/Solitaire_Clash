@@ -25,6 +25,7 @@ function memory(): SettingsStorage {
 function snapshot(change: Partial<AccountSnapshot> = {}): AccountSnapshot {
   return {
     serverTime: Date.now(),
+    profile: { playerId: "kim", displayName: "Kim", isGuest: true, canChangeName: false },
     balances: { coins: 600, gems: 0, xp: 0 },
     items: [],
     equipped: DEFAULT_COSMETICS,
