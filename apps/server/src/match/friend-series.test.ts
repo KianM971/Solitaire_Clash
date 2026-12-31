@@ -19,6 +19,8 @@ beforeAll(async () => {
       realTimes: { seriesBreakMs: 10_000, startDelayMs: 3_000 },
       longBreak: { seriesBreakMs: 400 },
       shortGrace: { reconnectGraceMs: 400, rematchWindowMs: 100 },
+      // Enough for a busy computer: both the break and the grace period have to be hit.
+      graceAfterBreak: { seriesBreakMs: 500, reconnectGraceMs: 1_500 },
       graceInBreak: { reconnectGraceMs: 200, seriesBreakMs: 1_000 },
       countdown: { startDelayMs: 1_000 },
       timed: { timeLimitMs: 150 },
@@ -237,14 +239,14 @@ test("not coming back between games loses the series, also before the next game 
 });
 
 test("if both are disconnected, whoever's grace period ends first loses the series", async () => {
-  const [anna, ben] = await startSeries("shortGrace");
+  const [anna, ben] = await startSeries("graceAfterBreak");
   const { matchId } = await ben.wait("matchFound");
   anna.send("resign", {});
   await ben.wait("matchEnd");
   await anna.loseConnection();
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
   await ben.loseConnection();
-  await new Promise((resolve) => setTimeout(resolve, 280));
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
   const back = await ben.reconnect();
   back.send("reconnect", { matchId });
   expect((await back.wait("reconnect")).series).toMatchObject({
@@ -278,7 +280,7 @@ test("the next game waits for a disconnected player and starts when they are bac
 });
 
 test("a player who never comes back while the next game waits loses the series", async () => {
-  const [anna, ben] = await startSeries("shortGrace");
+  const [anna, ben] = await startSeries("graceAfterBreak");
   anna.send("resign", {});
   await ben.wait("matchEnd");
   await ben.loseConnection();

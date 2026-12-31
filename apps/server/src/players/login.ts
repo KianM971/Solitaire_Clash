@@ -1,7 +1,12 @@
 import { createPublicKey, type JsonWebKey, type KeyObject, verify } from "node:crypto";
 
 export type LoginResult =
-  | { readonly ok: true; readonly playerId: string }
+  | {
+      readonly ok: true;
+      readonly playerId: string;
+      /** Signed in anonymously, without Apple or any other way to come back. */
+      readonly isGuest: boolean;
+    }
   | {
       readonly ok: false;
       /**
@@ -31,6 +36,9 @@ const KEYS_MAX_AGE_MS = 10 * 60_000;
 const UNKNOWN_KEY_REFETCH_MS = 30_000;
 
 const FETCH_TIMEOUT_MS = 5_000;
+
+/** Supabase's user ids, always written like this. */
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const INVALID: LoginResult = { ok: false, reason: "invalidToken" };
 
@@ -69,19 +77,22 @@ export function createLoginCheck(options: {
       return INVALID;
     }
 
-    const { iss, aud, exp, nbf, sub } = claims;
+    const { iss, aud, exp, nbf, sub, is_anonymous } = claims;
     const seconds = now() / 1000;
     if (iss !== issuer) return INVALID;
     if (aud !== AUDIENCE && !(Array.isArray(aud) && aud.includes(AUDIENCE))) return INVALID;
-    if (typeof sub !== "string" || sub === "") return INVALID;
+    if (typeof sub !== "string" || !UUID.test(sub)) return INVALID;
     if (nbf !== undefined && !(typeof nbf === "number" && nbf <= seconds)) return INVALID;
     if (typeof exp !== "number") return INVALID;
     if (exp <= seconds) return { ok: false, reason: "expiredToken" };
-    return { ok: true, playerId: sub };
+    return { ok: true, playerId: sub, isGuest: is_anonymous === true };
   };
 }
 
-function projectOrigin(projectUrl: string): string {
+/** Throws unless the URL is safe to send logins and keys to. */
+export function projectOrigin(projectUrl: string): string {
+  // `new URL` would quote the value in its error, and that can be a key in the wrong setting.
+  if (!URL.canParse(projectUrl)) throw new Error("The Supabase project URL is malformed");
   const url = new URL(projectUrl);
   const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1";
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocal)) {

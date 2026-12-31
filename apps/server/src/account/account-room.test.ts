@@ -6,6 +6,7 @@ import {
   type AccountServerMessages,
   COSMETICS,
   DEFAULT_COSMETICS,
+  parsePlayerName,
 } from "@solitaire-clash/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadDevEconomyConfig } from "../economy/dev-config.ts";
@@ -91,7 +92,7 @@ test("sends the account after joining and when asked", async () => {
       playerId: "guest-first",
       displayName: "first",
       isGuest: true,
-      canChangeName: false,
+      canChangeName: true,
     },
     balances: { coins: 0, gems: 0, xp: 0 },
     items: [],
@@ -246,18 +247,104 @@ test("junk messages change nothing, and bad requests are refused without an erro
   log.mockRestore();
 });
 
-test("changing the name and deleting the account do nothing yet", async () => {
-  const anna = await open("keeper");
-  await giveCoins(ledger, "guest-keeper", 5);
-  const { profile } = await anna.waitForAccount(2);
-  for (const payload of [{ displayName: "Somebody" }, { displayName: 5 }, {}, null, undefined]) {
-    anna.room.send("setDisplayName", payload);
-    anna.room.send("deleteAccount", payload);
+describe("the player's name", () => {
+  const refusal = (reason: string) => ({
+    type: "accountError",
+    message: { request: "setDisplayName", reason },
+  });
+  const change = (device: Awaited<ReturnType<typeof open>>, displayName: unknown) =>
+    device.room.send("setDisplayName", { displayName });
+
+  test("a name that is not allowed is refused and does not use up the change", async () => {
+    const anna = await open("picky");
+    const payloads = [undefined, null, 5, {}, "Anna", ["Anna"]];
+    const names = [5, null, "", "ab", "a\nbc", " ab ", "x".repeat(21), "a\u202ebc", ["Anna"]];
+    for (const payload of payloads) anna.room.send("setDisplayName", payload);
+    for (const name of names) change(anna, name);
+    const count = payloads.length + names.length;
+    await vi.waitFor(() => expect(anna.received).toHaveLength(1 + count));
+    expect(anna.received.slice(1)).toEqual(Array(count).fill(refusal("invalidName")));
+    change(anna, "  Änna   B 🂡 ");
+    expect((await anna.waitForAccount(2)).profile).toEqual({
+      playerId: "guest-picky",
+      displayName: "Änna B 🂡",
+      isGuest: true,
+      canChangeName: false,
+    });
+  });
+
+  test("it can be changed once, on every device together", async () => {
+    const [phone, tablet] = [await open("namer"), await open("namer")];
+    // The name the player has already uses nothing up.
+    change(phone, "namer");
+    for (const device of [phone, tablet]) {
+      expect((await device.waitForAccount(2)).profile.canChangeName).toBe(true);
+    }
+    change(phone, "Anna");
+    for (const device of [phone, tablet]) {
+      const { profile } = await device.waitForAccount(3);
+      expect(profile).toMatchObject({ displayName: "Anna", canChangeName: false });
+    }
+    change(tablet, "Berta");
+    await vi.waitFor(() => expect(tablet.received.at(-1)).toEqual(refusal("nameAlreadyChanged")));
+    // As after a lost answer.
+    change(tablet, " Anna ");
+    expect((await tablet.waitForAccount(4)).profile.displayName).toBe("Anna");
+    const later = await open("namer");
+    expect(later.accounts()[0]?.profile).toMatchObject({
+      displayName: "Anna",
+      canChangeName: false,
+    });
+  });
+
+  test("the test server gives a longer name to a guest whose name is too short", async () => {
+    for (const [guest, displayName] of [
+      ["A", "Player-A"],
+      ["Al", "Player-Al"],
+      ["Ali", "Ali"],
+    ] as const) {
+      const [account] = (await open(guest)).accounts();
+      expect(account?.profile).toMatchObject({ playerId: `guest-${guest}`, displayName });
+      expect(parsePlayerName(displayName)).toBe(displayName);
+    }
+  });
+});
+
+test("deleting the account closes every room of the player, and nobody can use it again", async () => {
+  const [phone, tablet, ben] = [await open("gone"), await open("gone"), await open("ben")];
+  // Whatever comes with it does not matter, and a second tap does no harm.
+  phone.room.send("deleteAccount", null);
+  phone.room.send("deleteAccount", { playerId: "guest-ben" });
+  for (const device of [phone, tablet]) {
+    await vi.waitFor(() => expect(device.closeCodes).toEqual([4000]));
+    expect(device.received.map(({ type }) => type)).toEqual(["account", "accountDeleted"]);
   }
-  anna.room.send("getAccount", {});
-  expect(await anna.waitForAccount(3)).toMatchObject({ profile, balances: { coins: 5 } });
-  expect(anna.received).toHaveLength(3);
-  expect(anna.closeCodes).toEqual([]);
+  await expect(createClient(port, "gone").create(ACCOUNT_ROOM)).rejects.toThrow("unauthorized");
+  await expect(createClient(port, "gone").create("friendMatch")).rejects.toThrow("unauthorized");
+  ben.room.send("getAccount", {});
+  await ben.waitForAccount(2);
+});
+
+test("nothing follows the news that the account is deleted", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const phone = await open("eager");
+  phone.room.send("deleteAccount", {});
+  for (let count = 0; count < 20; count++) phone.room.send("getAccount", {});
+  await vi.waitFor(() => expect(phone.closeCodes).toEqual([4000]));
+  expect(phone.received.at(-1)?.type).toBe("accountDeleted");
+  log.mockRestore();
+});
+
+test("a closed room is forgotten", async () => {
+  const [left, stays] = [await open("leaver"), await open("leaver")];
+  const before = watching;
+  await left.room.leave();
+  await vi.waitFor(() => expect(watching).toBe(before - 1));
+  const getProfile = vi.spyOn(services.accounts, "getProfile");
+  stays.room.send("setDisplayName", { displayName: "Leaver" });
+  await stays.waitForAccount(2);
+  expect(getProfile).toHaveBeenCalledOnce();
+  getProfile.mockRestore();
 });
 
 test("a client that floods the server is disconnected", async () => {

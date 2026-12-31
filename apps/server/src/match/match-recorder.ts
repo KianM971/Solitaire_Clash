@@ -146,6 +146,10 @@ export class MatchRecorder {
       );
       this.#options.onReward(playerId, event);
     } catch (error) {
+      if (isAccountGone(error)) {
+        logger.warn("A reward came too late: the player has deleted the account");
+        return;
+      }
       // Whoever pays by hand must not pay twice.
       const advice = isTemporary(error) ? ", or got no answer. Check the ledger first" : "";
       logger.error(`Could not reward ${what}${advice}`, error);
@@ -158,4 +162,13 @@ export class MatchRecorder {
       onDelay: (error) => logger.warn(`Will try again to save ${what}`, error),
     });
   }
+}
+
+/** The ledger found no such player. Their id must then not be kept anywhere, not in a log either. */
+function isAccountGone(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "constraint" in error &&
+    error.constraint === "ledger_player_id_profiles_id_fk"
+  );
 }

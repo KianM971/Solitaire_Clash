@@ -2,6 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { type Database, deals, matches, profiles, sql } from "@solitaire-clash/db";
 import type { createTestDatabase } from "@solitaire-clash/db/test-database";
+import {
+  ACCOUNT_ROOM,
+  type AccountServerMessages,
+  type AccountSnapshot,
+} from "@solitaire-clash/shared";
+import { expect, vi } from "vitest";
 import type {
   EconomyStore,
   EconomyTransaction,
@@ -10,25 +16,37 @@ import type {
 } from "../economy/index.ts";
 import { createGameServer } from "../index.ts";
 import { DEFAULT_MATCH_CONFIG, type MatchConfig } from "../match/config.ts";
+import { createClient } from "../match/test-helpers.ts";
+import type { AuthProvider } from "../players/accounts.ts";
 import { createPostgresEconomyStore } from "./economy-store.ts";
-import { createOnlineServices } from "./online-services.ts";
+import { createDatabaseServices } from "./online-services.ts";
 
 export type TestDatabase = Awaited<ReturnType<typeof createTestDatabase>>;
 
-/**
- * A game server with the services for online play. Only the login is fake: the token "guest:anna"
- * belongs to the player `ids.anna`.
- */
+/** In place of Supabase Auth: the token "guest:anna" belongs to the player `ids.anna`. */
+export function createFakeAuth(db: Database, ids: Readonly<Record<string, string>>): AuthProvider {
+  return {
+    async checkToken(token) {
+      const playerId = ids[String(token).replace("guest:", "")];
+      return playerId === undefined
+        ? { ok: false, reason: "invalidToken" }
+        : { ok: true, playerId, isGuest: true };
+    },
+    async deleteUser(playerId) {
+      await db.execute(sql`delete from auth.users where id = ${playerId}`);
+    },
+  };
+}
+
+/** A game server with the services for online play. Only the login is fake. */
 export async function startOnlineServer(
   db: Database,
   ids: Readonly<Record<string, string>>,
   config: Partial<MatchConfig> = {},
+  auth: AuthProvider = createFakeAuth(db, ids),
+  waits?: Parameters<typeof createDatabaseServices>[2],
 ) {
-  const services = createOnlineServices(db, async (token) => {
-    const displayName = token.replace("guest:", "");
-    const playerId = ids[displayName];
-    return playerId === undefined ? null : { playerId, displayName, title: null };
-  });
+  const services = createDatabaseServices(db, auth, waits);
   const server = createGameServer(services, {
     ...DEFAULT_MATCH_CONFIG,
     startDelayMs: 0,
@@ -40,6 +58,36 @@ export async function startOnlineServer(
   await server.listen(0, "127.0.0.1");
   const address = server.transport.server?.address() as AddressInfo;
   return { port: address.port, services, stop: () => server.gracefullyShutdown(false) };
+}
+
+const WAIT = { timeout: 10_000 };
+
+/** Opens an account room. The login is the one of `createFakeAuth`, unless there is a token. */
+export async function openAccount(port: number, name: string, token = `guest:${name}`) {
+  const client = createClient(port, name);
+  client.auth.token = token;
+  const room = await client.create(ACCOUNT_ROOM);
+  room.reconnection.enabled = false;
+  const received: { type: string; message: unknown }[] = [];
+  const closeCodes: number[] = [];
+  room.onMessage("*", (type, message) => received.push({ type: String(type), message }));
+  room.onLeave((code) => {
+    closeCodes.push(code);
+  });
+  const all = <T extends keyof AccountServerMessages>(type: T) =>
+    received
+      .filter((item) => item.type === type)
+      .map((item) => item.message) as never as AccountServerMessages[T][];
+  const wait = <T extends keyof AccountServerMessages>(type: T, count = 1) =>
+    vi.waitFor(() => {
+      const messages = all(type);
+      if (messages.length < count) throw new Error(`Still waiting for ${type}`);
+      return messages.at(-1) as AccountServerMessages[T];
+    }, WAIT);
+  /** Waits for an account that is like this. */
+  const waitFor = (expected: Partial<AccountSnapshot>) =>
+    vi.waitFor(() => expect(all("account").at(-1)).toMatchObject(expected), WAIT);
+  return { room, closeCodes, all, wait, waitFor };
 }
 
 /** Leaves only these deals to be played. */

@@ -1,5 +1,5 @@
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
-import { type Client, CloseCode, ErrorCode, logger, Room, ServerError } from "@colyseus/core";
+import { type Client, CloseCode, type Deferred, ErrorCode, logger, Room } from "@colyseus/core";
 import {
   createDeal,
   DEAL_TRANSFORMS,
@@ -10,6 +10,7 @@ import {
   type RematchState,
   type ServerMessages,
 } from "@solitaire-clash/shared";
+import { checkLogin, type PlayerIdentity, refusal } from "../players/accounts.ts";
 import { type MatchConfig, timeLimitFor } from "./config.ts";
 import type { Match, PlayResult, UndoResult } from "./match.ts";
 import { MatchRecorder } from "./match-recorder.ts";
@@ -17,19 +18,24 @@ import { Rematch } from "./rematch.ts";
 import { withLimit, withRetries } from "./retry.ts";
 import { findRewards } from "./rewards.ts";
 import { Series } from "./series.ts";
-import type { Deal, MatchServices, MoveRecord, PlayerIdentity } from "./services.ts";
+import type { Deal, MatchServices, MoveRecord } from "./services.ts";
 
 /** What a host can choose. */
 const PLAYABLE_FORMATS: readonly MatchFormat[] = ["single", "timeLimit", "bestOf3"];
 
 interface Player {
   readonly sessionId: string;
-  readonly info: PlayerInfo;
+  /** For the next match. A running one keeps what it started with. */
+  info: PlayerInfo;
   /** The player who created the match and shares the invite. */
   readonly isHost: boolean;
   connected: boolean;
   /** Quit after the first game started, or did not come back in time. This is final. */
   hasLeft: boolean;
+  /** The seat of a player who was disconnected, until they come back or their time is up. */
+  heldSeat: Deferred<Client> | null;
+  /** Tells the accounts that this room has nothing more to do for the player. */
+  readonly exit: () => void;
   /** Runs while this player has moves that the opponent has not been told about. */
   progressTimer: NodeJS.Timeout | undefined;
 }
@@ -75,15 +81,8 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
     #deadline: NodeJS.Timeout | undefined;
     #inviteEndsAt = 0;
 
-    static override async onAuth(token: string | undefined): Promise<PlayerIdentity> {
-      let identity: PlayerIdentity | null = null;
-      try {
-        if (token !== undefined) identity = await services.authenticate(token);
-      } catch (error) {
-        logger.error("Login check failed", error);
-      }
-      if (identity === null) throw refusal(ErrorCode.AUTH_FAILED, "unauthorized");
-      return identity;
+    static override onAuth(token: string | undefined): Promise<PlayerIdentity> {
+      return checkLogin(services.accounts, token);
     }
 
     /**
@@ -147,8 +146,17 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       if (players.some(({ info }) => info.playerId === identity.playerId)) {
         throw refusal(ErrorCode.APPLICATION_ERROR, "alreadyInMatch");
       }
-      this.#players.set(client.sessionId, {
-        sessionId: client.sessionId,
+      const { sessionId } = client;
+      const exit = services.accounts.enter(identity.playerId, {
+        onNameChange: (displayName) => {
+          const player = this.#players.get(sessionId);
+          if (player !== undefined) player.info = { ...player.info, displayName };
+        },
+        leaveMatches: () => this.#dismiss(sessionId),
+        onDeleted: () => {},
+      });
+      this.#players.set(sessionId, {
+        sessionId,
         info: {
           playerId: identity.playerId,
           displayName: identity.displayName,
@@ -159,16 +167,18 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
         isHost: players.length === 0,
         connected: true,
         hasLeft: false,
+        heldSeat: null,
+        exit,
         progressTimer: undefined,
       });
-      if (players.length === 0) this.#sendInvite(client.sessionId);
+      if (players.length === 0) this.#sendInvite(sessionId);
       void this.#startWhenReady();
     }
 
     /** The connection was lost. Keeps the seat, then Colyseus calls onReconnect or onLeave. */
     override onDrop(client: Client): void {
       const player = this.#players.get(client.sessionId);
-      if (player === undefined || this.#closing) return;
+      if (player === undefined || player.hasLeft || this.#closing) return;
       // Sharing the invite usually means leaving the app, so a waiting host gets longer.
       const holdMs =
         this.#match === null && player.isHost
@@ -178,7 +188,8 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       this.#match?.disconnected(player.info.playerId, Date.now() + holdMs);
       this.#sendProgress(player);
       // Rejects if the player does not come back. Colyseus then calls onLeave by itself.
-      this.allowReconnection(client, holdMs / 1000).catch(() => {});
+      player.heldSeat = this.allowReconnection(client, holdMs / 1000);
+      player.heldSeat.catch(() => {});
       this.#announceWait();
     }
 
@@ -186,6 +197,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       const player = this.#players.get(client.sessionId);
       if (player === undefined) return;
       player.connected = true;
+      player.heldSeat = null;
       this.#match?.reconnected(player.info.playerId);
       this.#sendProgress(player);
       if (this.#match === null && player.isHost) this.#sendInvite(player.sessionId);
@@ -202,17 +214,32 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
     /** The player quit, or did not come back in time. */
     override onLeave(client: Client): void {
       const player = this.#players.get(client.sessionId);
-      if (player === undefined || this.#closing) return;
+      if (player === undefined || player.hasLeft || this.#closing) return;
+      this.#leave(player, player.connected ? "quit" : "disconnect");
+    }
+
+    #leave(player: Player, kind: "quit" | "disconnect"): void {
       if (this.#series !== null) {
         player.hasLeft = true;
-        const kind = player.connected ? "quit" : "disconnect";
         // Once the series has a result, this changes nothing about it.
         this.#endSeries((series) => series.leave(player.info.playerId, kind, Date.now()));
         this.#closeRematch("left");
         return;
       }
       this.#players.delete(player.sessionId);
+      player.exit();
       if (player.isHost) this.#close();
+    }
+
+    /** The player is deleting the account. Resolves when their matches here are saved and paid. */
+    async #dismiss(sessionId: string): Promise<void> {
+      const player = this.#players.get(sessionId);
+      if (player !== undefined && !player.hasLeft && !this.#closing) {
+        this.#leave(player, "quit");
+        player.heldSeat?.reject(new Error("The account is being deleted"));
+        this.clients.get(sessionId)?.leave(CloseCode.CONSENTED);
+      }
+      await Promise.all(this.#unsaved);
     }
 
     /** The server is restarting. That is nobody's fault, so the match ends without a result. */
@@ -227,6 +254,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       clearTimeout(this.#deadline);
       for (const player of this.#players.values()) clearTimeout(player.progressTimer);
       await this.#waitUntilSaved();
+      for (const player of this.#players.values()) player.exit();
     }
 
     /** The running game, or the last one between games. Null until the first one starts. */
@@ -593,11 +621,6 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       void this.disconnect(code);
     }
   };
-}
-
-/** Refuses a player who wants to join. The app gets the reason as the error's `message`. */
-function refusal(code: number, reason: ErrorReason): ServerError {
-  return new ServerError(code, reason);
 }
 
 /** Returns one of the known names or "single", never the value that the client sent. */

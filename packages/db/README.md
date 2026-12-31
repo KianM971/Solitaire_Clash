@@ -48,6 +48,9 @@ that was already applied somewhere.
   accounts with the same keys can all be deleted. New rows always need a player.
 - **In order.** `ledger.seq` is the order in which the rows of a player were booked.
 - **Friend invite reward** at most once per account.
+- **One name change per player.** `profiles.name_changed_at` is null while the name is the automatic
+  one. Once it is set, neither it nor `display_name` can change. To replace an offensive name by
+  hand, the trigger `profiles_name_changed_once` has to be disabled for that moment.
 - **Matches:** one deal and transform per match, at most one winner, one move per match, seat and
   `seq`, one rating per player and mode.
 - **Series:** a match belongs to a series exactly when its format is `bestOf3`. Its game number is 1
@@ -115,8 +118,15 @@ the rest in the same transaction:
 `matches`, `match_moves`, `series`, `deals` and `seasons` hold no account data. A match that has
 ledger rows cannot be deleted, and neither can a deal that was played or a series that has matches.
 
-The server must do two things first: end or forfeit a running match, and revoke the Sign in with
-Apple token, which Apple requires.
+The game server does this when a player asks for it (`apps/server/src/players/accounts.ts`). First it
+lets nobody in for this player, gives up their running match and waits a moment until that is saved.
+Afterwards it looks whether the profile is gone, because only that proves that it worked.
+
+An access token stays valid until it expires, also without its account. It cannot create a new
+profile, because `profiles.id` must exist in `auth.users`.
+
+**Still missing:** revoking the Sign in with Apple token, which Apple requires. It must come with
+Sign in with Apple.
 
 Needs a decision or legal advice:
 
@@ -126,4 +136,6 @@ Needs a decision or legal advice:
   anonymized at once for now.
 - **New account, same person:** nothing is kept to recognize a returning player, so the friend
   invite reward can be earned again after deleting an account.
+- **Supabase's own logs** (`auth.audit_log_entries`) can still name the deleted user, with the email
+  address. Decide whether they are kept, and for how long.
 - **Backups** keep deleted data until they expire. The privacy policy must say for how long.

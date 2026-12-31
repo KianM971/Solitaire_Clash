@@ -10,22 +10,10 @@ import {
   series,
 } from "@solitaire-clash/db";
 import { createTestDatabase } from "@solitaire-clash/db/test-database";
-import {
-  ACCOUNT_ROOM,
-  type AccountServerMessages,
-  type AccountSnapshot,
-  DEFAULT_COSMETICS,
-  type Move,
-} from "@solitaire-clash/shared";
+import { DEFAULT_COSMETICS, type Move } from "@solitaire-clash/shared";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import {
-  createClient,
-  SERIES_SEEDS,
-  startMatch,
-  type TestPlayer,
-  winningMoves,
-} from "../match/test-helpers.ts";
-import { startOnlineServer, type TestDatabase, useDeals } from "./test-helpers.ts";
+import { SERIES_SEEDS, startMatch, type TestPlayer, winningMoves } from "../match/test-helpers.ts";
+import { openAccount, startOnlineServer, type TestDatabase, useDeals } from "./test-helpers.ts";
 
 let t: TestDatabase;
 beforeAll(async () => {
@@ -37,26 +25,6 @@ afterAll(() => t.client.close());
 
 const WAIT = { timeout: 10_000 };
 const draws = (count: number): Move[] => Array(count).fill({ type: "draw" });
-
-async function openAccount(port: number, name: string) {
-  const room = await createClient(port, name).create(ACCOUNT_ROOM);
-  const received: { type: string; message: unknown }[] = [];
-  room.onMessage("*", (type, message) => received.push({ type: String(type), message }));
-  const all = <T extends keyof AccountServerMessages>(type: T) =>
-    received
-      .filter((item) => item.type === type)
-      .map((item) => item.message) as never as AccountServerMessages[T][];
-  const wait = <T extends keyof AccountServerMessages>(type: T, count = 1) =>
-    vi.waitFor(() => {
-      const messages = all(type);
-      if (messages.length < count) throw new Error(`Still waiting for ${type}`);
-      return messages.at(-1) as AccountServerMessages[T];
-    }, WAIT);
-  /** Waits for an account that is like this. */
-  const waitFor = (expected: Partial<AccountSnapshot>) =>
-    vi.waitFor(() => expect(all("account").at(-1)).toMatchObject(expected), WAIT);
-  return { room, all, wait, waitFor };
-}
 
 const matchRow = async (matchId: string) =>
   (await t.db.select().from(matches).where(eq(matches.id, matchId)))[0];

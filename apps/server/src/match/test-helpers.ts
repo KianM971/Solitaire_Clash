@@ -19,7 +19,7 @@ import { vi } from "vitest";
 import type { Economy } from "../economy/index.ts";
 import { createGameServer } from "../index.ts";
 import { DEFAULT_MATCH_CONFIG, type MatchConfig } from "./config.ts";
-import { createDevDeals, createDevEconomy, createDevGuestLogin } from "./dev-services.ts";
+import { createDevAccounts, createDevDeals, createDevEconomy } from "./dev-services.ts";
 import { createFriendMatchRoom } from "./friend-match-room.ts";
 import { type DealSource, MemoryMatchStore } from "./services.ts";
 
@@ -100,7 +100,7 @@ export async function startTestServer(
   const store = new MemoryMatchStore();
   const services = {
     deals,
-    authenticate: createDevGuestLogin(),
+    accounts: createDevAccounts(),
     store,
     economy,
   };

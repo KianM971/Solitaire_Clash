@@ -130,6 +130,25 @@ describe("profiles and ratings", () => {
     expect(await failure(rename)).toBe("profiles_display_name_not_blank");
   });
 
+  test("the name can be changed once, and that cannot be undone", async () => {
+    const [id, other] = [await t.addPlayer(), await t.addPlayer()];
+    const update = (values: Partial<typeof profiles.$inferInsert>) =>
+      t.db.update(profiles).set(values).where(eq(profiles.id, id));
+    const nameChangedAt = new Date();
+    await update({ displayName: "Anna", nameChangedAt });
+    const refused = "23001";
+    expect(await failure(update({ displayName: "Berta" }))).toBe(refused);
+    expect(await failure(update({ displayName: "Berta", nameChangedAt: new Date(0) }))).toBe(
+      refused,
+    );
+    expect(await failure(update({ nameChangedAt: null }))).toBe(refused);
+    // What stays the same may be written again, and other players are not affected.
+    await update({ displayName: "Anna", nameChangedAt });
+    await t.db.update(profiles).set({ displayName: "Anna" }).where(eq(profiles.id, other));
+    const [stored] = await t.db.select().from(profiles).where(eq(profiles.id, id));
+    expect(stored).toMatchObject({ displayName: "Anna", nameChangedAt });
+  });
+
   test("one rating per player and mode", async () => {
     const playerId = await t.addPlayer();
     await t.db.insert(ratings).values([
