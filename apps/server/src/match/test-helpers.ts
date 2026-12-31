@@ -1,4 +1,4 @@
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { Client, type Room } from "@colyseus/sdk";
 import {
   applyMove,
@@ -113,6 +113,44 @@ export async function startTestServer(
   return { port: address.port, store, stop: () => server.gracefullyShutdown(false) };
 }
 
+/** A phone's way to the server, which can fail like a real one. Connect to `port`. */
+export async function startPhoneNetwork(serverPort: number) {
+  const sockets = new Set<Socket>();
+  let silent = false;
+  const forward = (from: Socket, to: Socket) => {
+    sockets.add(from);
+    from.on("data", (data) => {
+      if (!silent) to.write(data);
+    });
+    from.on("error", () => {});
+    from.on("close", () => {
+      if (!silent) to.destroy();
+    });
+  };
+  const network = createServer((phone) => {
+    const server = connect(serverPort, "127.0.0.1");
+    forward(phone, server);
+    forward(server, phone);
+  });
+  await new Promise<void>((resolve) => network.listen(0, "127.0.0.1", resolve));
+  const cut = () => {
+    for (const socket of sockets) socket.destroy();
+  };
+  return {
+    port: (network.address() as AddressInfo).port,
+    /** The server notices at once that the connection is gone, but gets no goodbye. */
+    cut,
+    /** Nothing gets through any more, and the server still thinks that the phone is connected. */
+    goSilent: () => {
+      silent = true;
+    },
+    stop: () => {
+      cut();
+      network.close();
+    },
+  };
+}
+
 type Received = {
   [T in keyof ServerMessages]: { readonly type: T; readonly message: ServerMessages[T] };
 }[keyof ServerMessages];
@@ -180,6 +218,12 @@ export class TestPlayer {
   async reconnect(): Promise<TestPlayer> {
     const room = await this.#client.reconnect(this.room.reconnectionToken);
     return new TestPlayer(this.#client, room, this.view);
+  }
+
+  /** What an app does that was closed: it starts again and knows only the token it had stored. */
+  static async returnWith(port: number, reconnectionToken: string): Promise<TestPlayer> {
+    const client = new Client(`http://127.0.0.1:${port}`);
+    return new TestPlayer(client, await client.reconnect(reconnectionToken));
   }
 
   /** Cuts the connection without telling the server that the player quits. */
