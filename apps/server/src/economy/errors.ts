@@ -16,6 +16,15 @@ export type EconomyErrorCode =
   /** No such reward, product, cosmetic, table or table match. */
   | "notFound";
 
+/**
+ * Whether the same request can work a little later, because the connection to the database was lost.
+ * It may have been carried out all the same, if only the answer got lost. So repeat it only if that
+ * does no harm. A store marks such an error with `isTemporary: true`.
+ */
+export function isTemporary(error: unknown): boolean {
+  return error instanceof Error && "isTemporary" in error && error.isTemporary === true;
+}
+
 /** Nothing was changed when this is thrown. */
 export class EconomyError extends Error {
   readonly code: EconomyErrorCode;

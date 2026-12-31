@@ -19,8 +19,16 @@ export interface MatchConfig {
   readonly maxMessagesPerSecond: number;
   /** Who did not win and has fewer moves gets no reward. Moves that were undone do not count. */
   readonly minMovesWithoutWin: number;
-  /** How long a closed room waits for rewards that are not saved yet. */
-  readonly rewardWaitMs: number;
+  /**
+   * How long a closed room waits until its matches are saved and paid. A stop of the server waits
+   * for this too, so it must be clearly below `kill_timeout` in fly.toml.
+   */
+  readonly saveWaitMs: number;
+  /**
+   * How long after its end a match is still saved and paid if the database cannot be reached. After
+   * that it is lost. This goes on when the room is closed, but not when the server stops.
+   */
+  readonly saveRetryMs: number;
   /** How long two players who are ready wait for their deal before the room gives up. */
   readonly dealWaitMs: number;
 }
@@ -36,7 +44,8 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   progressIntervalMs: 1_000,
   maxMessagesPerSecond: 100,
   minMovesWithoutWin: 10, // CLAUDE.md §10
-  rewardWaitMs: 5_000,
+  saveWaitMs: 15_000,
+  saveRetryMs: 5 * 60_000,
   dealWaitMs: 10_000,
 };
 

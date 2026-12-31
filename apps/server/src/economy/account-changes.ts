@@ -1,3 +1,4 @@
+import { isTemporary } from "./errors.ts";
 import type { EconomyStore, EconomyTransaction } from "./store.ts";
 
 /** Must not throw: the change is already saved, and whoever made it would see an error. */
@@ -19,15 +20,29 @@ export function watchStore(inner: EconomyStore): {
   readonly watchAccount: WatchAccount;
 } {
   const listeners = new Map<string, Set<AccountListener>>();
+  /** Watched players whose change may have been saved, although the connection was lost. */
+  const unsure = new Set<string>();
 
   async function transaction<T>(work: (tx: EconomyTransaction) => Promise<T>): Promise<T> {
     let changed = new Set<string>();
-    // Throws if the transaction fails, so nobody hears about a change that was not saved.
-    const result = await inner.transaction((tx) => {
-      // The store may run this again, and only what the last run changed counts.
-      changed = new Set();
-      return work(recordChanges(tx, changed));
-    });
+    let result: T;
+    try {
+      result = await inner.transaction((tx) => {
+        // The store may run this again, and only what the last run changed counts.
+        changed = new Set();
+        return work(recordChanges(tx, changed));
+      });
+    } catch (error) {
+      // Nobody hears about a change that was not saved. If it is not clear, repeating the change may
+      // find it done and change nothing, so the listeners must hear about it in another way.
+      if (isTemporary(error)) {
+        for (const playerId of changed) if (listeners.has(playerId)) unsure.add(playerId);
+      }
+      throw error;
+    }
+    // The database answers again, so whoever may have missed something can read it now.
+    for (const playerId of unsure) changed.add(playerId);
+    unsure.clear();
     for (const playerId of changed) {
       for (const listener of [...(listeners.get(playerId) ?? [])]) listener();
     }
@@ -50,7 +65,7 @@ export function watchStore(inner: EconomyStore): {
 function recordChanges(tx: EconomyTransaction, changed: Set<string>): EconomyTransaction {
   return {
     getAccount: (playerId) => tx.getAccount(playerId),
-    findEntry: (key) => tx.findEntry(key),
+    findEntry: (playerId, key) => tx.findEntry(playerId, key),
     listEntries: (playerId) => tx.listEntries(playerId),
     appendEntry: async (entry) => {
       await tx.appendEntry(entry);

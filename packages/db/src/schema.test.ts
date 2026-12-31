@@ -414,10 +414,7 @@ test("deleting the auth user removes the player and keeps the opponent's history
     "wallets",
   ]);
 
-  // Supabase Auth deletes users with its own role, which has no access to our tables.
-  await t.client.exec("set role supabase_auth_admin");
-  await t.client.query("delete from auth.users where id = $1", [deleted]);
-  await t.client.exec("reset role");
+  await t.deletePlayer(deleted);
 
   expect(await tablesContaining(deleted)).toEqual([]);
 
@@ -476,20 +473,15 @@ test("the result of a series survives when both accounts are deleted", async () 
       .innerJoin(matches, eq(matches.id, matchPlayers.matchId))
       .where(eq(matches.seriesId, seriesId))
       .orderBy(matches.gameNumber, matchPlayers.seat);
-  const remove = async (id: string) => {
-    await t.client.exec("set role supabase_auth_admin");
-    await t.client.query("delete from auth.users where id = $1", [id]);
-    await t.client.exec("reset role");
-  };
   const expected = (loserId: string | null, winnerId: string | null) =>
     [1, 2].flatMap((gameNumber) => [
       { gameNumber, seat: 0, playerId: loserId, result: "loss" },
       { gameNumber, seat: 1, playerId: winnerId, result: "win" },
     ]);
 
-  await remove(winner);
+  await t.deletePlayer(winner);
   expect(await seats()).toEqual(expected(loser, null));
-  await remove(loser);
+  await t.deletePlayer(loser);
   expect(await seats()).toEqual(expected(null, null));
   const stored = await t.db.select().from(series).where(eq(series.id, seriesId));
   expect(stored).toEqual([{ id: seriesId, ...result }]);

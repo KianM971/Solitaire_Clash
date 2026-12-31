@@ -4,8 +4,11 @@ import {
   DEFAULT_COSMETICS,
 } from "@solitaire-clash/shared";
 
-/** Plenty for a UUID and for every id in the config. Longer ones are not worth storing. */
-const MAX_ID_LENGTH = 100;
+/**
+ * Plenty for a UUID and for every id in the config. Longer ones are not worth storing, and some
+ * characters outside of ASCII cannot be stored by Postgres or not told apart there.
+ */
+const ID = /^[\x20-\x7e]{1,100}$/;
 
 /** Null if the client sent anything else than the contract says. */
 export function parseBuyProduct(payload: unknown): AccountClientMessages["buyProduct"] | null {
@@ -26,7 +29,7 @@ function fieldsOf(payload: unknown): Readonly<Record<string, unknown>> {
 }
 
 function isId(value: unknown): value is string {
-  return typeof value === "string" && value !== "" && value.length <= MAX_ID_LENGTH;
+  return typeof value === "string" && ID.test(value);
 }
 
 function isSlot(value: unknown): value is CosmeticSlot {

@@ -10,10 +10,11 @@ import {
   type RematchState,
   type ServerMessages,
 } from "@solitaire-clash/shared";
-import type { RewardRequest } from "../economy/index.ts";
 import { type MatchConfig, timeLimitFor } from "./config.ts";
 import type { Match, PlayResult, UndoResult } from "./match.ts";
+import { MatchRecorder } from "./match-recorder.ts";
 import { Rematch } from "./rematch.ts";
+import { withLimit, withRetries } from "./retry.ts";
 import { findRewards } from "./rewards.ts";
 import { Series } from "./series.ts";
 import type { Deal, MatchServices, MoveRecord, PlayerIdentity } from "./services.ts";
@@ -46,6 +47,10 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
     #format: MatchFormat = "single";
     /** Null until the first game starts. A rematch is a new series. */
     #series: Series | null = null;
+    /** Saves the series and pays for it. A new one for each series. */
+    #recorder: MatchRecorder | null = null;
+    /** One for each series in this room that is over but not saved and paid yet. Never reject. */
+    readonly #unsaved = new Set<Promise<void>>();
     /** Null while a match runs, and after one that allows no rematch. */
     #rematch: Rematch | null = null;
     /** Every game in this room so far. */
@@ -69,9 +74,6 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
      */
     #deadline: NodeJS.Timeout | undefined;
     #inviteEndsAt = 0;
-    #writes: Promise<void> = Promise.resolve();
-    /** For all matches in this room. Never rejects. */
-    #rewards: Promise<unknown> = Promise.resolve();
 
     static override async onAuth(token: string | undefined): Promise<PlayerIdentity> {
       let identity: PlayerIdentity | null = null;
@@ -224,7 +226,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
     override async onDispose(): Promise<void> {
       clearTimeout(this.#deadline);
       for (const player of this.#players.values()) clearTimeout(player.progressTimer);
-      await Promise.all([this.#writes, this.#waitForRewards()]);
+      await this.#waitUntilSaved();
     }
 
     /** The running game, or the last one between games. Null until the first one starts. */
@@ -259,7 +261,11 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
     }
 
     async #takeUnusedDeal(): Promise<Deal> {
-      const deal = await withLimit(services.deals.take(this.#usedDealIds), config.dealWaitMs);
+      const givesUpAt = Date.now() + config.dealWaitMs;
+      const taking = withRetries(() => services.deals.take(this.#usedDealIds), {
+        givesUpAt: () => givesUpAt,
+      });
+      const deal = await withLimit(taking, config.dealWaitMs);
       if (this.#usedDealIds.includes(deal.dealId)) throw new Error("Got a deal that was used");
       return deal;
     }
@@ -292,10 +298,11 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
           breakMs: config.seriesBreakMs,
         } as const;
         this.#series = new Series(options, game);
+        this.#recorder = this.#createRecorder();
       } else {
         this.#series.startGame(game);
       }
-      const { match } = this.#series;
+      const { match, state } = this.#series;
       this.#rematch = null;
       this.#matchIds.add(match.matchId);
       this.#gameDue = false;
@@ -305,17 +312,18 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
 
       clearTimeout(this.#deadline);
       this.#scheduleDecision();
-      this.#record(() =>
-        services.store.matchStarted({
-          matchId: match.matchId,
-          mode: match.mode,
-          playerIds: [host.info.playerId, friend.info.playerId],
-          dealId,
-          transform,
-          startsAt,
-          endsAt,
-        }),
-      );
+      this.#recorder?.matchStarted({
+        matchId: match.matchId,
+        mode: match.mode,
+        format: match.format,
+        seriesId: state?.seriesId ?? null,
+        gameNumber: state?.gameNumber ?? null,
+        playerIds: [host.info.playerId, friend.info.playerId],
+        dealId,
+        transform,
+        startsAt,
+        endsAt,
+      });
       for (const sessionId of this.#players.keys()) this.#sendSnapshot(sessionId, "matchFound");
     }
 
@@ -364,8 +372,8 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       if (result.type === "accepted" && move !== null && this.#match !== null) {
         const { matchId } = this.#match;
         const { playerId } = player.info;
-        const record = { matchId, playerId, seq: result.message.seq, move, playedAt: now };
-        this.#record(() => services.store.moveAccepted(record));
+        const { seq } = result.message;
+        this.#recorder?.moveAccepted({ matchId, playerId, seq, move, playedAt: now });
         // Once a player has cleared the deal, the opponent must know at once how long is left.
         if (this.#match.progress(playerId).clearedAt === null) this.#publishSoon(player);
         else if (this.#match.result === null && this.#match.publishBoard(playerId)) {
@@ -405,8 +413,7 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       series.countGame(Date.now());
       const { winnerId, reason, endedAt } = match.result;
       if (reason !== "aborted") {
-        const record = { matchId: match.matchId, winnerId, reason, endedAt };
-        this.#record(() => services.store.matchEnded(record));
+        this.#recorder?.matchEnded({ matchId: match.matchId, winnerId, reason, endedAt });
       }
       const message = series.endMessage();
       for (const player of this.#players.values()) {
@@ -444,17 +451,34 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
 
     /** Happens once for each series, after the players got the result. */
     #finishSeries(): void {
-      if (this.#series?.allowsRematch) this.#openRematch(this.#series.match.matchId);
+      const series = this.#series;
+      const recorder = this.#recorder;
+      if (series === null || recorder === null) return;
+      if (series.allowsRematch) this.#openRematch(series.match.matchId);
       else this.#closeLater();
-      const finished = this.#series?.finished ?? null;
-      if (finished === null) return;
-      const rewards = findRewards(finished, config.minMovesWithoutWin);
-      // Side by side, so that a problem with one reward does not affect the other.
-      // Those of an earlier match may still be on their way.
-      this.#rewards = Promise.all([
-        this.#rewards,
-        ...rewards.map((reward) => this.#payReward(reward)),
-      ]);
+
+      const { state, finished } = series;
+      if (state !== null && state.result !== null && state.result.reason !== "aborted") {
+        const { winnerId, reason } = state.result;
+        const { seriesId } = state;
+        recorder.seriesEnded({ seriesId, winnerId, reason, endedAt: Date.now() });
+      }
+      const rewards = finished === null ? [] : findRewards(finished, config.minMovesWithoutWin);
+      const saved = recorder.finish(rewards).then(() => {
+        this.#unsaved.delete(saved);
+      });
+      this.#unsaved.add(saved);
+    }
+
+    #createRecorder(): MatchRecorder {
+      return new MatchRecorder({
+        services,
+        saveRetryMs: config.saveRetryMs,
+        onReward: (playerId, event) => {
+          const player = [...this.#players.values()].find(({ info }) => info.playerId === playerId);
+          if (player !== undefined) this.#send(player.sessionId, "economyEvent", event);
+        },
+      });
     }
 
     #openRematch(matchId: string): void {
@@ -492,24 +516,16 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       if (this.#rematch !== null) this.#send(sessionId, "rematchUpdate", this.#rematch.state);
     }
 
-    /** The match never waits for this. Only a closed room does, for a moment. */
-    async #payReward(request: RewardRequest): Promise<void> {
-      const { playerId, matchId } = request;
+    /** Only a closed room waits for this, and not for ever. */
+    async #waitUntilSaved(): Promise<void> {
       try {
-        const { event } = await services.economy.grantReward(request);
-        const player = [...this.#players.values()].find(({ info }) => info.playerId === playerId);
-        if (player !== undefined) this.#send(player.sessionId, "economyEvent", event);
-      } catch (error) {
-        logger.error(`Could not reward player ${playerId} for match ${matchId}`, error);
-      }
-    }
-
-    async #waitForRewards(): Promise<void> {
-      try {
-        await withLimit(this.#rewards, config.rewardWaitMs);
+        await withLimit(Promise.all(this.#unsaved), config.saveWaitMs);
       } catch {
+        // They are still tried again for a while, but a stop of the server ends that.
         const matchIds = [...this.#matchIds].join(", ");
-        logger.error(`Stopped waiting for the rewards of a room with these matches: ${matchIds}`);
+        logger.error(
+          `Stopped waiting for the rewards and records of a room with these matches: ${matchIds}`,
+        );
       }
     }
 
@@ -553,14 +569,6 @@ export function createFriendMatchRoom(services: MatchServices, config: MatchConf
       this.clients.get(sessionId)?.send(type, message);
     }
 
-    /** Writes one at a time and in order. The match goes on if a write fails. */
-    #record(write: () => Promise<void>): void {
-      const matchId = this.#match?.matchId; // By the time it fails, the next game may be running.
-      this.#writes = this.#writes.then(write).catch((error: unknown) => {
-        logger.error(`Could not save match ${matchId}`, error);
-      });
-    }
-
     #setDeadline(delayMs: number, onDeadline: () => void): void {
       clearTimeout(this.#deadline);
       this.#deadline = setTimeout(onDeadline, delayMs);
@@ -596,19 +604,6 @@ function refusal(code: number, reason: ErrorReason): ServerError {
 function readFormat(options: unknown): MatchFormat {
   const format = field(options, "format");
   return PLAYABLE_FORMATS.find((playable) => playable === format) ?? "single";
-}
-
-/** Rejects if the work is not done in time. */
-async function withLimit<T>(work: Promise<T>, limitMs: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`Not done after ${limitMs} ms`)), limitMs);
-  });
-  try {
-    return await Promise.race([work, limit]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 function field(payload: unknown, name: string): unknown {

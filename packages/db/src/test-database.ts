@@ -1,10 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { databaseOptions } from "./client.ts";
-import { deals, ledger, matches, matchPlayers, profiles, series } from "./schema.ts";
+import {
+  deals,
+  inventory,
+  ledger,
+  matches,
+  matchPlayers,
+  profiles,
+  series,
+  wallets,
+} from "./schema.ts";
+
+type LedgerRow = typeof ledger.$inferInsert;
 
 /** The parts of a Supabase project that the migrations and the security tests rely on. */
 const SUPABASE_SETUP = `
@@ -37,6 +49,13 @@ export async function createTestDatabase() {
     await client.query("insert into auth.users (id) values ($1)", [id]);
     await db.insert(profiles).values({ id, displayName: "Player" });
     return id;
+  }
+
+  /** Deletes an account like Supabase Auth does: with its own role, which has no access to our tables. */
+  async function deletePlayer(id: string): Promise<void> {
+    await client.exec("set role supabase_auth_admin");
+    await client.query("delete from auth.users where id = $1", [id]);
+    await client.exec("reset role");
   }
 
   async function addDeal(): Promise<string> {
@@ -91,21 +110,104 @@ export async function createTestDatabase() {
     return matchId;
   }
 
-  /** Gives a player coins, gems, XP or items through the ledger. */
-  async function reward(
-    playerId: string,
-    changes: Pick<typeof ledger.$inferInsert, "coins" | "gems" | "xp" | "items">,
-  ): Promise<void> {
-    await db.insert(ledger).values({
-      playerId,
+  /** Adds the balances that this row leads to, and a key if it has none. */
+  async function withBalances(entry: Partial<LedgerRow> & Pick<LedgerRow, "type">) {
+    const playerId = entry.playerId ?? randomUUID();
+    const [wallet] = await db.select().from(wallets).where(eq(wallets.playerId, playerId));
+    const owned = await db.select().from(inventory).where(eq(inventory.playerId, playerId));
+    const counts = new Map(owned.map(({ itemId, quantity }) => [itemId, quantity]));
+    // Some tests pass broken lists on purpose.
+    const items = Array.isArray(entry.items) ? entry.items : [];
+    for (const { itemId, quantity } of items) {
+      counts.set(itemId, (counts.get(itemId) ?? 0) + quantity);
+    }
+    return {
       idempotencyKey: randomUUID(),
-      type: "rewardGranted",
-      reason: "quest",
-      ...changes,
-    });
+      coinsAfter: (wallet?.coins ?? 0) + (entry.coins ?? 0),
+      gemsAfter: (wallet?.gems ?? 0) + (entry.gems ?? 0),
+      xpAfter: (wallet?.xp ?? 0) + (entry.xp ?? 0),
+      itemsAfter: [...new Set(items.map(({ itemId }) => itemId))].map((itemId) => ({
+        itemId,
+        count: counts.get(itemId) ?? 0,
+      })),
+      ...entry,
+    };
   }
 
-  return { client, db, addPlayer, addDeal, addMatch, addSeries, addGame, reward };
+  /** Inserts a ledger row with the balances it leads to. */
+  async function book(entry: Parameters<typeof withBalances>[0]): Promise<void> {
+    await db.insert(ledger).values(await withBalances(entry));
+  }
+
+  /** Gives a player coins, gems, XP or items through the ledger. */
+  function reward(
+    playerId: string,
+    changes: Pick<LedgerRow, "coins" | "gems" | "xp" | "items">,
+  ): Promise<void> {
+    return book({ playerId, type: "rewardGranted", reason: "quest", ...changes });
+  }
+
+  return {
+    client,
+    db,
+    addPlayer,
+    deletePlayer,
+    addDeal,
+    addMatch,
+    addSeries,
+    addGame,
+    withBalances,
+    book,
+    reward,
+  };
+}
+
+/** When the connection breaks: before anything ran, before the commit, or with the commit's answer. */
+export type ConnectionLoss = "begin" | "beforeCommit" | "afterCommit";
+
+/**
+ * The same database over a connection that can break. `loss` is asked once for each transaction,
+ * and for each query outside of one. The errors are like those of the real driver, address included.
+ */
+export function createUnreliableDatabase(client: PGlite, loss: () => ConnectionLoss | null) {
+  async function run<T>(work: () => Promise<T>): Promise<T> {
+    const lossNow = loss();
+    // A single query commits by itself, so there is nothing between running it and the commit.
+    if (lossNow === "begin" || lossNow === "beforeCommit") throw connectionLost();
+    const result = await work();
+    if (lossNow === "afterCommit") throw connectionLost();
+    return result;
+  }
+  const unreliable = new Proxy(client, {
+    get(target, name) {
+      if (name === "query") {
+        return (...args: Parameters<PGlite["query"]>) => run(() => target.query(...args));
+      }
+      if (name === "transaction") {
+        return async (work: Parameters<PGlite["transaction"]>[0]) => {
+          const lossNow = loss();
+          if (lossNow === "begin") throw connectionLost();
+          const result = await target.transaction(async (tx) => {
+            const result = await work(tx);
+            if (lossNow === "beforeCommit") throw connectionLost();
+            return result;
+          });
+          if (lossNow === "afterCommit") throw connectionLost();
+          return result;
+        };
+      }
+      const value: unknown = Reflect.get(target, name, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return drizzle({ client: unreliable, ...databaseOptions });
+}
+
+function connectionLost(): Error {
+  const code = "CONNECTION_CLOSED";
+  const address = "db.example";
+  const error = new Error(`write ${code} ${address}:5432`);
+  return Object.assign(error, { code, errno: code, address, port: 5432 });
 }
 
 /** Runs a query that must fail and returns the Postgres error code and constraint. */

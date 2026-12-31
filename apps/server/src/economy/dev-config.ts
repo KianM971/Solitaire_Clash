@@ -1,23 +1,19 @@
 /** DEVELOPMENT ONLY. Refuses to load in production. */
 import { COSMETICS } from "@solitaire-clash/shared";
-import {
-  type EconomyConfig,
-  type EconomyConfigInput,
-  FRIEND_INVITE_REWARD,
-  parseEconomyConfig,
-} from "./config.ts";
-
-/** What every cosmetic costs. Low enough to try the shop after the first daily reward. */
-const COSMETIC_PRICE = { coins: 20 };
+import { type EconomyConfig, parseEconomyConfig } from "./config.ts";
+import { ONLINE_ECONOMY, productsFor } from "./online-config.ts";
 
 /**
- * DEVELOPMENT ONLY: placeholder numbers, so that the app has something to show. The real ones come
- * from the owner's "Solitaire economy model" sheet.
+ * DEVELOPMENT ONLY: the placeholder numbers of the online server, but friend matches give coins too,
+ * so that there is something to spend. And every cosmetic is for sale, also the ones that are not
+ * sold online any more: that is how a test player can get an old one and see that it still works.
  */
 export function loadDevEconomyConfig(): EconomyConfig {
   if (process.env.NODE_ENV === "production") throw new Error("Development only");
-  const config: EconomyConfigInput = {
+  const config = {
+    ...ONLINE_ECONOMY,
     rewards: {
+      ...ONLINE_ECONOMY.rewards,
       matchPlayed: {
         "friend.single.win": { coins: 50, xp: 20 },
         "friend.single.draw": { coins: 25, xp: 15 },
@@ -29,30 +25,10 @@ export function loadDevEconomyConfig(): EconomyConfig {
         "friend.bestOf3.draw": { coins: 60, xp: 35 },
         "friend.bestOf3.loss": { coins: 30, xp: 25 },
       },
-      quest: {},
-      streak: {
-        "login.day1": { coins: 25 },
-        "login.day2": { coins: 35 },
-        "login.day3": { coins: 50 },
-        "login.day4": { coins: 65 },
-        "login.day5": { coins: 80 },
-        "login.day6": { coins: 100 },
-        "login.day7": { coins: 150, gems: 5 },
-      },
-      levelUp: {},
-      rankUp: {},
-      season: {},
-      battlePass: {},
-      chest: {},
     },
-    friendInvite: FRIEND_INVITE_REWARD,
-    products: Object.fromEntries(
-      COSMETICS.filter(({ isDefault }) => !isDefault).map(({ itemId }) => [
-        itemId,
-        { price: COSMETIC_PRICE, items: { [itemId]: 1 } },
-      ]),
+    products: productsFor(
+      COSMETICS.filter(({ isDefault }) => !isDefault).map(({ itemId }) => itemId),
     ),
-    tables: {},
   };
   return parseEconomyConfig(config, { allowFriendMatchCoins: true });
 }

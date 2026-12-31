@@ -37,9 +37,9 @@ import { authUsers } from "drizzle-orm/supabase";
  * Every table ends in `.enableRLS()` and has no policies. That closes it to Supabase's public API;
  * the game server connects as the table owner and is not affected.
  *
- * Triggers and other things Drizzle cannot express are in migrations/0001_guards.sql and
- * migrations/0004_series_seats.sql. The README explains them, and what happens to each table when
- * an account is deleted.
+ * Triggers and other things Drizzle cannot express are in migrations/0001_guards.sql,
+ * migrations/0004_series_seats.sql and migrations/0006_ledger_balances_checked.sql. The README
+ * explains them, and what happens to each table when an account is deleted.
  */
 
 export const matchMode = pgEnum("match_mode", [
@@ -328,8 +328,8 @@ export const wallets = pgTable(
 
 /**
  * One row per `EconomyEvent`. Inserting a row also applies it to `wallets` and `inventory`, and
- * fails if a balance would go below zero. Rows can never be changed or deleted; only deleting the
- * account clears `playerId`.
+ * fails if a balance would go below zero or is not the one the row states. Rows can never be changed
+ * or deleted; only deleting the account clears `playerId`.
  */
 export const ledger = pgTable(
   "ledger",
@@ -338,27 +338,43 @@ export const ledger = pgTable(
     /** Required on insert. Null once the account is deleted. */
     playerId: uuid().references(() => profiles.id, { onDelete: "set null" }),
     /**
-     * Names the thing that happened, so it can only be booked once. Must not contain the player
-     * id, because the key outlives the account.
+     * Names the thing that happened to the player, so it can only be booked once for them. Must not
+     * contain the player id, because the key outlives the account.
      */
-    idempotencyKey: text().notNull().unique("ledger_idempotency_key_unique"),
+    idempotencyKey: text().notNull(),
     type: ledgerType().notNull(),
     /** Set exactly when `type` is "rewardGranted". */
     reason: rewardReason(),
+    /** Which reward from the economy config. Null if the row is not one of those. */
+    rewardId: text(),
     /** Changes, not balances. Negative when the player pays. */
     coins: amount().notNull().default(0),
     gems: amount().notNull().default(0),
     xp: amount().notNull().default(0),
     items: jsonb().$type<readonly ItemChange[]>().notNull().default([]),
+    /**
+     * The balances after this row, and below the new count of every item in `items`. Required on
+     * insert: whoever writes the row says what the result is, and a trigger refuses the row if the
+     * wallet or inventory says otherwise. Null only in rows from before these columns existed.
+     */
+    coinsAfter: amount(),
+    gemsAfter: amount(),
+    xpAfter: amount(),
+    itemsAfter: jsonb().$type<readonly { readonly itemId: string; readonly count: number }[]>(),
     matchId: uuid().references(() => matches.id),
     /** The Arcade coin table of an entry fee or payout. */
     tableId: text(),
-    /** For real money, Apple's transaction id. Unique, so a receipt cannot be used twice. */
-    purchaseId: text().unique("ledger_purchase_id_unique"),
+    /** Chosen by the player's app, so it is unique for that player only. */
+    purchaseId: text(),
     productId: text(),
     createdAt: time().notNull().defaultNow(),
+    /** The order in which a player's rows were booked. `createdAt` can be equal. */
+    seq: amount().generatedAlwaysAsIdentity(),
   },
   (t) => [
+    // Null player ids are never equal, so the rows of deleted accounts do not collide.
+    unique("ledger_idempotency_key_unique").on(t.playerId, t.idempotencyKey),
+    unique("ledger_purchase_id_unique").on(t.playerId, t.purchaseId),
     index("ledger_player").on(t.playerId, t.createdAt),
     uniqueIndex("ledger_friend_invite_once")
       .on(t.playerId)
@@ -370,6 +386,10 @@ export const ledger = pgTable(
     check(
       "ledger_reason_for_rewards",
       sql`(${t.type} = 'rewardGranted') = (${t.reason} is not null)`,
+    ),
+    check(
+      "ledger_reward_id_for_rewards",
+      sql`${t.rewardId} is null or ${t.type} = 'rewardGranted'`,
     ),
     check(
       "ledger_purchase_fields",
@@ -405,7 +425,7 @@ export const inventory = pgTable(
       .references(() => profiles.id, { onDelete: "cascade" }),
     /** From the item list in the game config. */
     itemId: text().notNull(),
-    quantity: integer().notNull(),
+    quantity: amount().notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.playerId, t.itemId] }),

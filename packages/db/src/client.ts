@@ -10,11 +10,21 @@ export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 export const databaseOptions = { schema, casing: "snake_case" } as const;
 
 /**
+ * A connection can go silent without being closed. The driver then keeps it, and once all of its
+ * connections are like that, nothing works any more until the network notices, which takes many
+ * minutes. After this time without an answer, it closes the connection and opens another one.
+ */
+const QUERY_TIMEOUT_SECONDS = 5;
+
+/**
  * Opens a connection pool. It connects on the first query; close it with `$client.end()`.
  *
  * Use Supabase's direct connection or session pooler. The transaction pooler (port 6543) does not
  * support the prepared statements this driver uses.
  */
 export function createDatabase(connectionString: string) {
-  return drizzle(postgres(connectionString), databaseOptions);
+  return drizzle(
+    postgres(connectionString, { query_timeout: QUERY_TIMEOUT_SECONDS }),
+    databaseOptions,
+  );
 }

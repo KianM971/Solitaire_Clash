@@ -17,9 +17,8 @@ async function walletOf(playerId: string) {
   return { coins: wallet?.coins, gems: wallet?.gems, xp: wallet?.xp };
 }
 
-function add(entry: Omit<Entry, "idempotencyKey"> & { idempotencyKey?: string }) {
-  return t.db.insert(ledger).values({ idempotencyKey: randomUUID(), ...entry });
-}
+type Row = Parameters<typeof t.book>[0];
+const add = (row: Row) => t.book(row);
 
 describe("wallets and inventory", () => {
   test("a new profile has an empty wallet", async () => {
@@ -112,8 +111,109 @@ describe("ledger", () => {
     } as const;
     await add(row);
     expect(await failure(add(row))).toBe("ledger_idempotency_key_unique");
-    await add(row).onConflictDoNothing();
+    await t.db
+      .insert(ledger)
+      .values(await t.withBalances(row))
+      .onConflictDoNothing();
     expect((await walletOf(playerId)).coins).toBe(10);
+  });
+
+  test("two players can have the same key and purchase id", async () => {
+    const purchase = { type: "purchase", purchaseId: "same", productId: "g", gems: 5 } as const;
+    for (const playerId of [await t.addPlayer(), await t.addPlayer()]) {
+      await add({ ...purchase, playerId, idempotencyKey: "same" });
+      expect((await walletOf(playerId)).gems).toBe(5);
+      const again = add({ ...purchase, playerId, idempotencyKey: "other" });
+      expect(await failure(again)).toBe("ledger_purchase_id_unique");
+    }
+  });
+
+  test("accounts with the same keys can all be deleted", async () => {
+    const players = [await t.addPlayer(), await t.addPlayer()];
+    const matchId = await t.addMatch();
+    const purchaseId = randomUUID();
+    const fee = {
+      type: "entryFee",
+      idempotencyKey: `fee ${matchId}`,
+      matchId,
+      tableId: "v",
+    } as const;
+    const buy = {
+      type: "purchase",
+      idempotencyKey: purchaseId,
+      purchaseId,
+      productId: "g",
+    } as const;
+    const invite = { type: "rewardGranted", reason: "friendInvite", gems: 100 } as const;
+    for (const playerId of players) {
+      await add({ ...buy, playerId, coins: 7 });
+      await add({ ...fee, playerId, coins: -7 });
+      await add({ ...invite, idempotencyKey: "friendInvite", playerId });
+    }
+    for (const playerId of players) await t.deletePlayer(playerId);
+    // Nothing was lost, and the next player can use the same keys.
+    const kept = await t.db.select().from(ledger).where(eq(ledger.idempotencyKey, purchaseId));
+    expect(kept).toMatchObject([
+      { playerId: null, coinsAfter: 7 },
+      { playerId: null, coinsAfter: 7 },
+    ]);
+    await add({ ...buy, playerId: await t.addPlayer(), coins: 7 });
+    // Without a player there is no unique key, so such a row must not get in.
+    expect(await failure(add({ ...buy, playerId: null, coins: 7 }))).toBe("23502");
+  });
+
+  test("a row must state the balances and item counts it leads to", async () => {
+    const playerId = await t.addPlayer();
+    await t.reward(playerId, { coins: 10, items: [{ itemId: "freeze", quantity: 2 }] });
+    const row = await t.withBalances({
+      playerId,
+      type: "purchase",
+      purchaseId: "p",
+      productId: "g",
+      coins: -3,
+      xp: 1,
+      items: [
+        { itemId: "freeze", quantity: 1 },
+        { itemId: "shield", quantity: 1 },
+      ],
+    });
+    const itemsAfter = row.itemsAfter ?? [];
+    const wrong: [string, Partial<Entry>][] = [
+      ["ledger_balances_after", { coinsAfter: 8 }],
+      ["ledger_balances_after", { gemsAfter: 1 }],
+      ["ledger_balances_after", { xpAfter: 0 }],
+      ["ledger_balances_after", { coinsAfter: null }],
+      ["ledger_balances_after", { coinsAfter: undefined }],
+      ["ledger_items_after", { itemsAfter: null }],
+      ["ledger_items_after", { itemsAfter: [] }],
+      ["ledger_items_after", { itemsAfter: [{ itemId: "freeze", count: 3 }] }],
+      ["ledger_items_after", { itemsAfter: itemsAfter.map((item) => ({ ...item, count: 2 })) }],
+      ["ledger_items_after", { itemsAfter: [...itemsAfter, { itemId: "other", count: 0 }] }],
+    ];
+    for (const [constraint, change] of wrong) {
+      const insert = t.db.insert(ledger).values({ ...row, ...change });
+      expect(await failure(insert), JSON.stringify(change)).toBe(constraint);
+    }
+    expect(await walletOf(playerId)).toEqual({ coins: 10, gems: 0, xp: 0 });
+    await t.db.insert(ledger).values({ ...row, itemsAfter: itemsAfter.toReversed() });
+    expect(await walletOf(playerId)).toEqual({ coins: 7, gems: 0, xp: 1 });
+    // The second row was calculated before the first one was booked, like in a lost race.
+    const late = { ...row, idempotencyKey: "late", purchaseId: "late" };
+    expect(await failure(t.db.insert(ledger).values(late))).toBe("ledger_balances_after");
+  });
+
+  test("rows keep the order in which they were booked", async () => {
+    const playerId = await t.addPlayer();
+    const createdAt = new Date();
+    for (const coins of [3, 1, 2]) {
+      await add({ playerId, type: "rewardGranted", reason: "quest", coins, createdAt });
+    }
+    const own = await t.db
+      .select({ coins: ledger.coins })
+      .from(ledger)
+      .where(eq(ledger.playerId, playerId))
+      .orderBy(ledger.seq);
+    expect(own.map(({ coins }) => coins)).toEqual([3, 1, 2]);
   });
 
   test("a purchase id is booked once", async () => {
@@ -151,10 +251,14 @@ describe("ledger", () => {
     const matchId = await t.addMatch(playerId);
     const reward = { playerId, type: "rewardGranted", reason: "quest", coins: 1 } as const;
     const table = { playerId, matchId, tableId: "vienna" };
-    const cases: [string, Omit<Entry, "idempotencyKey"> & { idempotencyKey?: string }][] = [
+    const cases: [string, Row][] = [
       ["23502", { ...reward, playerId: null }],
       ["ledger_key_without_player_id", { ...reward, idempotencyKey: `quest:${playerId}` }],
       ["ledger_reason_for_rewards", { ...reward, reason: null }],
+      [
+        "ledger_reward_id_for_rewards",
+        { playerId, type: "purchase", purchaseId: "r", productId: "x", gems: 1, rewardId: "r" },
+      ],
       ["ledger_changes_something", { ...reward, coins: 0 }],
       ["ledger_rewards_only_add", { ...reward, coins: -1 }],
       ["ledger_purchase_fields", { playerId, type: "purchase", gems: 1 }],
