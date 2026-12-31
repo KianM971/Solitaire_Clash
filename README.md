@@ -27,7 +27,13 @@ On Windows, run `corepack enable pnpm` once in a terminal opened as administrato
 | `pnpm server:check http://<address>:2567 [format]` | Play a whole match and a rematch against that server, from another terminal on the same computer. The format is `single` (default), `timeLimit` or `bestOf3` |
 | `pnpm --filter @solitaire-clash/server import-deals <file>` | Load a pool file into the database in `DATABASE_URL` (or `packages/db/.env`). Safe to repeat, and it never shows a deal |
 
-CI runs lint, typecheck and tests on every pull request.
+CI runs lint, typecheck and tests on every pull request. If the server changed, it also starts the
+server's Docker image and tests the database on a real Postgres.
+
+## Online server
+
+[docs/GO_ONLINE.md](docs/GO_ONLINE.md) explains step by step how to set up Supabase and Fly.io, make
+the first deploy, read the logs and go back one version.
 
 ## Layout
 

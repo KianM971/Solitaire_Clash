@@ -145,7 +145,7 @@ describe("loading a pool file", () => {
     };
     try {
       expect(run([], "")).toContain("Name one pool file");
-      expect(run([file], "")).toContain("DATABASE_URL is not set");
+      expect(run([file], "")).toContain("DATABASE_URL is missing");
       // Nothing listens on port 1.
       const unreachable = "postgresql://user:secret-password@127.0.0.1:1/none";
       expect(run([file], unreachable)).toContain("The deals were not loaded");

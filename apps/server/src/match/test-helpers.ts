@@ -208,13 +208,15 @@ export class TestPlayer {
   }
 
   async play(move: Move): Promise<void> {
-    if (this.view === null) throw new Error("The match has not started");
-    const seq = this.view.moveCount;
+    const { view } = this;
+    if (view === null) throw new Error("The match has not started");
+    const seq = view.moveCount;
     const answersBefore = this.all("moveAccepted").length;
     this.send("move", { seq, move });
     const answer = await this.wait("moveAccepted", answersBefore + 1);
     if (answer.seq !== seq) throw new Error("The answer is for another move");
-    this.view = applyMoveToView(this.view, move, answer.revealed);
+    // After a winning move, a busy computer may have received the next game already.
+    if (this.view === view) this.view = applyMoveToView(view, move, answer.revealed);
   }
 
   async undo(): Promise<void> {

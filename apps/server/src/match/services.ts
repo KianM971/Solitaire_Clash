@@ -119,20 +119,3 @@ export class MemoryMatchStore implements MatchStore {
 
   forget(): void {}
 }
-
-/** Throws unless every service is there, so the server never runs with a part missing. */
-export function requireServices(services: Partial<MatchServices>): MatchServices {
-  const { deals, accounts, store, economy } = services;
-  if (
-    deals === undefined ||
-    accounts === undefined ||
-    store === undefined ||
-    economy === undefined
-  ) {
-    const missing = Object.entries({ deals, accounts, store, economy })
-      .filter(([, service]) => service === undefined)
-      .map(([name]) => name);
-    throw new Error(`Refusing to start, not connected yet: ${missing.join(", ")}`);
-  }
-  return { deals, accounts, store, economy };
-}

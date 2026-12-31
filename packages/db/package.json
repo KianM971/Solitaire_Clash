@@ -5,13 +5,15 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./test-database": "./src/test-database.ts"
+    "./test-certificate": "./src/test-certificate.ts",
+    "./test-database": "./src/test-database.ts",
+    "./test-real-database": "./src/test-real-database.ts"
   },
   "scripts": {
     "typecheck": "tsc",
     "test": "vitest run",
     "generate": "drizzle-kit generate",
-    "migrate": "drizzle-kit migrate"
+    "migrate": "node --env-file-if-exists=.env src/migrate.ts"
   },
   "dependencies": {
     "@solitaire-clash/shared": "workspace:*",

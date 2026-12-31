@@ -4,13 +4,25 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !packages
+packages/*
+!packages/db
+!packages/shared
 !apps
 apps/*
 !apps/server
 **/node_modules
 **/.env*
 **/.turbo
+
+# Tests and development services. Without them, nobody can log in as a made-up guest in production.
 **/*.test.ts
+**/test-*
+**/*-tests.ts
+**/fake-*.ts
+**/dev*.ts
+**/memory-profiles.ts
+# These read pool files with the solver, which is not in the image either.
+**/import-*.ts
 
 # Deal pools are secret and must never be in an image.
 **/*.jsonl

@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { expect, test } from "vitest";
+import { countPendingMigrations, migrationsFolder } from "./migrator.ts";
 import { cosmeticSlot, ledger, matches, matchPlayers } from "./schema.ts";
-import { createEmptyDatabase, migrationsFolder } from "./test-database.ts";
+import { createEmptyDatabase } from "./test-database.ts";
 
 /** Applies only the first migrations, like a database that was not updated for a while. */
 async function migrateFirst(db: Parameters<typeof migrate>[0], count: number): Promise<void> {
@@ -81,3 +82,40 @@ test("a database with rows from before formats and series can be updated", async
   await migrate(db, { migrationsFolder });
   await client.close();
 }, 60_000);
+
+test("the server can tell whether migrations are missing", async () => {
+  const { client, db } = await createEmptyDatabase();
+  const { entries } = JSON.parse(
+    readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8"),
+  );
+  expect(await countPendingMigrations(db)).toBe(entries.length);
+  await migrateFirst(db, 2);
+  expect(await countPendingMigrations(db)).toBe(entries.length - 2);
+  await migrate(db, { migrationsFolder });
+  expect(await countPendingMigrations(db)).toBe(0);
+  // After going back one version, the database knows a migration that the server does not.
+  await client.exec(
+    "insert into drizzle.__drizzle_migrations (hash, created_at) values ('newer', 9999999999999)",
+  );
+  expect(await countPendingMigrations(db)).toBe(0);
+  await client.close();
+}, 60_000);
+
+test("a migration that was skipped is noticed", async () => {
+  const { client, db } = await createEmptyDatabase();
+  await migrateFirst(db, 2);
+  // As if somebody had applied a newer one from an unfinished branch.
+  await client.exec(`insert into drizzle.__drizzle_migrations (hash, created_at)
+    values ('branch', ${Date.UTC(2100, 0, 1)})`);
+  const missing = await countPendingMigrations(db);
+  expect(missing).toBeGreaterThan(0);
+  await migrate(db, { migrationsFolder });
+  expect(await countPendingMigrations(db)).toBe(missing);
+  await client.close();
+}, 60_000);
+
+test("migrations are in the order of their time, because Drizzle skips older ones", () => {
+  const journal = JSON.parse(readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8"));
+  const times: number[] = journal.entries.map(({ when }: { when: number }) => when);
+  expect(times).toEqual([...new Set(times)].sort((a, b) => a - b));
+});

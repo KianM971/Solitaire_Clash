@@ -65,7 +65,7 @@ test("the enums match the contract", () => {
 });
 
 test("createDatabase does not connect before the first query", async () => {
-  const db = createDatabase("postgresql://user@localhost:1/none");
+  const db = createDatabase({ connectionString: "postgresql://user@localhost:1/none" });
   expect(db.select().from(profiles).toSQL().sql).toContain('"display_name"');
   await db.$client.end();
 });
