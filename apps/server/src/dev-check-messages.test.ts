@@ -161,6 +161,28 @@ test("finds fields that are not in the contract, in every part of a message", ()
   );
 });
 
+test("finds more than the reward in an economyEvent", () => {
+  const reward = {
+    id: "entry",
+    createdAt: 1,
+    type: "rewardGranted",
+    reason: "matchPlayed",
+    matchId: "match",
+    changes: [{ currency: "xp", amount: 1 }],
+    items: [],
+    balances: { coins: 0, gems: 0, xp: 1 },
+  } as const;
+  const found = (field: object) =>
+    check({ type: "economyEvent", payload: { ...reward, ...field } });
+  const leak = { playerId: "friend" };
+
+  expect(found({})).toBeNull();
+  expect(found(leak)).toContain("more or less");
+  expect(found({ changes: [{ ...reward.changes[0], ...leak }] })).toContain("more or less");
+  expect(found({ balances: { ...reward.balances, ...leak } })).toContain("more or less");
+  expect(found({ items: [{ itemId: "x", quantity: 1 }] })).toContain("more or less");
+});
+
 test("finds a state that does not follow from the moves", () => {
   expect(check(ACCEPTED, rejected(DEAL))).toContain("not what the moves");
 });

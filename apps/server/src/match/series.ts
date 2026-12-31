@@ -9,6 +9,7 @@ import {
   type ServerTime,
 } from "@solitaire-clash/shared";
 import { Match, type MatchOptions } from "./match.ts";
+import type { FinishedMatch } from "./rewards.ts";
 
 export interface SeriesOptions {
   readonly seriesId: string;
@@ -72,6 +73,28 @@ export class Series {
       })),
       nextGameAt: this.#nextGameAt,
       result: this.#result,
+    };
+  }
+
+  /** What the rewards depend on. Null until the series and its last game are over. */
+  get finished(): FinishedMatch | null {
+    const { match } = this;
+    const result = this.#result;
+    if (result === null || match.result === null) return null;
+    const { mode, format, players } = this.#options;
+    const loser = players.find(({ playerId }) => playerId !== result.winnerId);
+    const leftSeries = result.reason === "forfeit" ? (loser?.playerId ?? null) : null;
+    return {
+      matchId: match.matchId,
+      mode,
+      format,
+      result,
+      // In a series, a game can be given up without giving up the series.
+      forfeitedBy: this.#hasSeveralGames ? leftSeries : (match.result.forfeit?.playerId ?? null),
+      players: players.map(({ playerId }) => ({
+        playerId,
+        keptMoves: this.#games.reduce((sum, game) => sum + game.keptMoves(playerId), 0),
+      })),
     };
   }
 

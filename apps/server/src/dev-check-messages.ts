@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import {
   addToHistory,
   applyMove,
+  type BalanceChange,
+  type Balances,
   type BoardShape,
   type Card,
   type FinalStanding,
@@ -14,6 +16,7 @@ import {
   type MoveAcceptedMessage,
   type OpponentProgress,
   type PlayerInfo,
+  type RewardGrantedEvent,
   type Seed,
   type SeriesState,
   type ServerMessages,
@@ -101,7 +104,20 @@ const MESSAGE_FIELDS: { readonly [T in keyof ServerMessages]?: readonly string[]
     rating: true,
   }),
   seriesUpdate: SERIES_FIELDS,
+  // The only economy event of a friend match: it has no entry fee and no purchases.
+  economyEvent: fieldsOf<RewardGrantedEvent>({
+    id: true,
+    createdAt: true,
+    changes: true,
+    items: true,
+    balances: true,
+    type: true,
+    reason: true,
+    matchId: true,
+  }),
 };
+const CHANGE_FIELDS = fieldsOf<BalanceChange>({ currency: true, amount: true });
+const BALANCES_FIELDS = fieldsOf<Balances>({ coins: true, gems: true, xp: true });
 const BOARD_FIELDS = fieldsOf<BoardShape>({ foundationCount: true, faceDownCounts: true });
 const RULES_FIELDS = fieldsOf<MatchRules>({
   rated: true,
@@ -197,6 +213,14 @@ function hasContractFields(type: keyof ServerMessages, payload: object): boolean
     return (
       standings.every((standing) => hasExactly(standing, STANDING_FIELDS)) &&
       (series === null || hasContractFields("seriesUpdate", series))
+    );
+  }
+  if (type === "economyEvent") {
+    const { changes, items, balances } = payload as RewardGrantedEvent;
+    return (
+      changes.every((change) => hasExactly(change, CHANGE_FIELDS)) &&
+      items.length === 0 && // Friend matches give no items.
+      hasExactly(balances, BALANCES_FIELDS)
     );
   }
   if (type === "seriesUpdate") {

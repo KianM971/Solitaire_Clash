@@ -1,4 +1,11 @@
-import type { BalanceChange, Currency, ItemChange, RewardReason } from "@solitaire-clash/shared";
+import type {
+  BalanceChange,
+  Currency,
+  ItemChange,
+  MatchFormat,
+  MatchMode,
+  RewardReason,
+} from "@solitaire-clash/shared";
 
 /**
  * The balancing values. This file says which values exist, never what they are: the real ones come
@@ -65,6 +72,15 @@ export const LOGIN_REWARD_IDS: readonly string[] = [1, 2, 3, 4, 5, 6, 7].map(
   (day) => `login.day${day}`,
 );
 
+/** The id of a `matchPlayed` reward, for example "friend.bestOf3.win". */
+export function matchRewardId(
+  mode: MatchMode,
+  format: MatchFormat,
+  outcome: "win" | "draw" | "loss",
+): string {
+  return `${mode}.${format}.${outcome}`;
+}
+
 const CURRENCIES: readonly Currency[] = ["coins", "gems", "xp"];
 
 const REWARD_REASONS: readonly ConfiguredRewardReason[] = [
@@ -78,8 +94,19 @@ const REWARD_REASONS: readonly ConfiguredRewardReason[] = [
   "chest",
 ];
 
+export interface EconomyConfigOptions {
+  /** DEVELOPMENT ONLY: friend matches may give more than XP. Refused in production. */
+  readonly allowFriendMatchCoins?: boolean;
+}
+
 /** Checks the config at startup. Throws one error that lists every problem. */
-export function parseEconomyConfig(input: unknown): EconomyConfig {
+export function parseEconomyConfig(
+  input: unknown,
+  { allowFriendMatchCoins = false }: EconomyConfigOptions = {},
+): EconomyConfig {
+  if (allowFriendMatchCoins && process.env.NODE_ENV === "production") {
+    throw new Error("Friend matches must not give coins in production");
+  }
   const problems: string[] = [];
 
   function entriesOf(value: unknown, path: string): [string, unknown][] {
@@ -193,6 +220,14 @@ export function parseEconomyConfig(input: unknown): EconomyConfig {
 
   for (const id of LOGIN_REWARD_IDS) {
     if (!config.rewards.streak.has(id)) problems.push(`config.rewards.streak.${id} is missing`);
+  }
+
+  // Two friends could play each other all day to farm coins (CLAUDE.md section 10).
+  for (const [id, { changes, items }] of config.rewards.matchPlayed) {
+    const givesOnlyXp = items.length === 0 && changes.every(({ currency }) => currency === "xp");
+    if (id.startsWith("friend.") && !givesOnlyXp && !allowFriendMatchCoins) {
+      problems.push(`config.rewards.matchPlayed.${id} gives more than XP for a friend match`);
+    }
   }
 
   // Season rewards can only be earned, never bought (CLAUDE.md section 8).

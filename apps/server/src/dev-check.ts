@@ -6,6 +6,8 @@
  * One player clears the deal long before the time is up, so a time-out is not checked here. A best
  * of 3 ends 2-1 for the host: the host resigns the second game, and the others are played in full.
  *
+ * Two other players then start a match that the host gives up, because that must earn nothing.
+ *
  * This is a second opinion on the server. It is written from the contract in /packages/shared and
  * must not use any of the server's own code. It never prints a seed, a deal or a transform.
  */
@@ -15,8 +17,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { Client, type Room } from "@colyseus/sdk";
 import {
+  ACCOUNT_ROOM,
+  type AccountServerMessages,
+  type AccountSnapshot,
   addToHistory,
   applyMove,
+  type Balances,
   type BoardShape,
   type ClientMessages,
   createDeal,
@@ -40,6 +46,7 @@ import {
   type MoveAcceptedMessage,
   type PredictedState,
   predictMove,
+  type RewardGrantedEvent,
   revealCount,
   type Seed,
   type SeriesState,
@@ -71,6 +78,10 @@ const TOLERANCE_MS = 1_000;
 const MOVES_PER_GROUP = 5;
 /** Makes at most 50 messages per second. The server allows 100. */
 const GROUP_PAUSE_MS = 100;
+/** How long to look for a reward that must not come. The others take a few milliseconds. */
+const NO_REWARD_MS = 500;
+/** Enough moves for a reward after a normal loss (CLAUDE.md §10). */
+const MOVES_BEFORE_FORFEIT = 12;
 
 /** Set when the time is up, so that nothing goes on in the background. */
 let timeIsUp = false;
@@ -108,6 +119,9 @@ class Player {
   readonly logs: GameLog[] = [{ received: [], actions: new Map() }];
   /** The most actions that were on their way at the same time. */
   mostUnanswered = 0;
+  /** What the account room sent, oldest first. */
+  readonly accounts: AccountSnapshot[] = [];
+  #accountRoom: Room | null = null;
   #room: Room | null = null;
   #game: GameHistory<PredictedState> | null = null;
   #unanswered: Unanswered[] = [];
@@ -160,6 +174,33 @@ class Player {
       if (this.#room !== room) return;
       this.#problem ??= new Error(`the ${this.name} lost the connection (code ${code})`);
     });
+  }
+
+  /** Opens the account room next to the match, like the app does. */
+  async openAccount(): Promise<void> {
+    const room = await join(`${this.name} (account)`, this.client.create(ACCOUNT_ROOM));
+    this.#accountRoom = room;
+    room.reconnection.enabled = false;
+    room.onMessage("*", (type, payload) => {
+      if (type === "account") this.accounts.push(payload as AccountServerMessages["account"]);
+      // The reward for a match belongs into the match room.
+      else this.#problem ??= new Error(`the ${this.name}'s account room sent ${String(type)}`);
+    });
+    await this.waitFor("the account", () => this.accounts[0]);
+  }
+
+  /** Asks for the balances as they are now. */
+  async askForBalances(): Promise<Balances> {
+    const skip = this.accounts.length;
+    this.#accountRoom?.send("getAccount", {});
+    return (await this.waitFor("the account", () => this.accounts[skip])).balances;
+  }
+
+  /** The balances before the match. */
+  get firstBalances(): Balances {
+    const [first] = this.accounts;
+    check(first !== undefined, `the ${this.name} has no account yet`);
+    return first.balances;
   }
 
   start(state: VisibleState): void {
@@ -281,10 +322,17 @@ class Player {
     return token;
   }
 
-  async leave(): Promise<void> {
+  async leaveMatch(): Promise<void> {
     const room = this.#room;
     this.#room = null;
     if (room !== null) await Promise.race([room.leave(), sleep(2_000)]);
+  }
+
+  async leave(): Promise<void> {
+    const account = this.#accountRoom;
+    this.#accountRoom = null;
+    await this.leaveMatch();
+    if (account !== null) await Promise.race([account.leave(), sleep(2_000)]);
   }
 
   #sent(type: Unanswered["type"], seq: number, revealed: number): void {
@@ -783,14 +831,14 @@ async function startPlaying(
   return { deal, playingSince };
 }
 
-/** The rest of a best of 3 after the host won the first game. Returns the deals. */
+/** The rest of a best of 3 after the host won the first game. Returns the deals and the end. */
 async function playSeries(
   host: Player,
   friend: Player,
   first: MatchSnapshot,
   firstEnd: MatchEndMessage,
   pool: readonly PoolRecord[],
-): Promise<KnownDeal[]> {
+): Promise<{ readonly deals: KnownDeal[]; readonly end: MatchEndMessage }> {
   checkBreak(firstEnd, first, { gameNumber: 1, wins: [1, 0], winner: null });
   // Too late for the first game, and it must not cost the host the second one.
   host.send("resign", {});
@@ -820,7 +868,7 @@ async function playSeries(
   checkSeries(end.series, first, { gameNumber: 3, wins: [2, 1], winner: "host" });
   check(end.series.nextGameAt === null, "another game is due after the series");
   ok("the host won the series 2-1");
-  return [secondDeal, thirdDeal];
+  return { deals: [secondDeal, thirdDeal], end };
 }
 
 function checkBreak(end: MatchEndMessage, found: MatchSnapshot, expected: ExpectedSeries): void {
@@ -865,25 +913,150 @@ async function nextGame(
   return forHost;
 }
 
+/** The player's reward for this match, compared with the balances in their account room. */
+async function checkReward(
+  player: Player,
+  matchId: string,
+  after: "matchEnd" | "seriesUpdate",
+): Promise<RewardGrantedEvent> {
+  const event = await player.next("economyEvent");
+  check(
+    event.type === "rewardGranted" && event.reason === "matchPlayed" && event.matchId === matchId,
+    `the ${player.name}'s economyEvent is not the reward for this match`,
+  );
+  const types = player.received.map(({ type }) => type);
+  check(
+    types.includes(after) && types.indexOf("economyEvent") > types.lastIndexOf(after),
+    `the ${player.name}'s economyEvent came before ${after}`,
+  );
+  check(
+    event.changes.length > 0 && event.changes.every(({ amount }) => amount > 0),
+    `the ${player.name}'s reward does not only add something`,
+  );
+  const expected: Record<string, number> = { ...player.firstBalances };
+  for (const { currency, amount } of event.changes) {
+    expected[currency] = (expected[currency] ?? 0) + amount;
+  }
+  // With the opponent's event, or with another reward as well, these would not fit together.
+  check(
+    isDeepStrictEqual(event.balances, expected),
+    `the ${player.name}'s balances after the reward are wrong`,
+  );
+  await player.waitFor("the new balances in the account room", () =>
+    isDeepStrictEqual(player.accounts.at(-1)?.balances, expected) ? true : undefined,
+  );
+  return event;
+}
+
+/** Nothing may be paid besides the rewards in `paid`, not even after an earlier game. */
+async function checkNoOtherRewards(
+  players: readonly Player[],
+  paid: ReadonlyMap<Player, RewardGrantedEvent>,
+): Promise<void> {
+  await sleep(NO_REWARD_MS);
+  for (const player of players) {
+    const events = player.logs
+      .flatMap(({ received }) => received)
+      .filter(({ type }) => type === "economyEvent");
+    const expected = paid.get(player);
+    check(
+      events.length === (expected === undefined ? 0 : 1),
+      `the ${player.name} got ${events.length} rewards for the match`,
+    );
+    check(
+      isDeepStrictEqual(await player.askForBalances(), expected?.balances ?? player.firstBalances),
+      `the ${player.name}'s account does not fit the rewards`,
+    );
+  }
+}
+
+/** The host won, and the friend played enough for the smaller reward. */
+async function checkBothRewards(host: Player, friend: Player, matchId: string): Promise<void> {
+  const win = await checkReward(host, matchId, "matchEnd");
+  const loss = await checkReward(friend, matchId, "matchEnd");
+  check(win.id !== loss.id, "both players got the same economyEvent");
+  for (const { currency, amount } of loss.changes) {
+    const won = win.changes.find((change) => change.currency === currency)?.amount ?? 0;
+    check(amount < won, `a loss does not pay less ${currency} than a win`);
+  }
+  await checkNoOtherRewards(
+    [host, friend],
+    new Map([
+      [host, win],
+      [friend, loss],
+    ]),
+  );
+  ok("both got one reward after the result, and their account rooms show it");
+}
+
+/**
+ * The host plays enough for a reward and then gives up the match: by resigning ("single"), by
+ * leaving ("timeLimit"), or by leaving between two games after winning one ("bestOf3").
+ */
+async function checkForfeit(
+  host: Player,
+  friend: Player,
+  format: MatchFormat,
+  pool: readonly PoolRecord[],
+): Promise<void> {
+  await Promise.all([host.openAccount(), friend.openAccount()]);
+  const found = await startMatch(host, friend, format);
+  const { deal } = await startPlaying(host, friend, found, pool);
+  await host.playAll(Array(MOVES_BEFORE_FORFEIT).fill({ type: "draw" }));
+  await host.allAnswered();
+
+  const friendId = found.opponents[0]?.playerId;
+  if (format === "bestOf3") {
+    friend.send("resign", {});
+    const { series } = await host.next("matchEnd");
+    check(series !== null, "matchEnd has no series");
+    checkSeries(series, found, { gameNumber: 1, wins: [1, 0], winner: null });
+    await host.leaveMatch();
+    const { result } = await friend.next("seriesUpdate");
+    check(
+      isDeepStrictEqual(result, { winnerId: friendId, reason: "forfeit" }),
+      "leaving between two games did not lose the series",
+    );
+  } else {
+    if (format === "single") host.send("resign", {});
+    else await host.leaveMatch();
+    const { winnerId, reason } = await friend.next("matchEnd");
+    check(winnerId === friendId && reason === "forfeit", "giving up did not lose the match");
+  }
+  const after = format === "bestOf3" ? "seriesUpdate" : "matchEnd";
+  const win = await checkReward(friend, found.matchId, after);
+  await checkNoOtherRewards([host, friend], new Map([[friend, win]]));
+  ok("in another match, the host gave up and got nothing, and the friend got the reward");
+  checkMessages([host, friend], [deal]);
+}
+
 async function run(
   address: string,
   format: MatchFormat,
-  host: Player,
-  friend: Player,
+  [host, friend, secondHost, secondFriend]: Players,
 ): Promise<void> {
   const pool = readPool();
   await checkHealth(address);
   await checkLoginRequired(address);
+  await Promise.all([host.openAccount(), friend.openAccount()]);
   const found = await startMatch(host, friend, format);
   const { deal, end } = await playFullGame(host, friend, found, pool);
   const deals = [deal];
+  let last = end;
   if (format === "bestOf3") {
-    deals.push(...(await playSeries(host, friend, found, end, pool)));
+    const rest = await playSeries(host, friend, found, end, pool);
+    deals.push(...rest.deals);
+    last = rest.end;
     check(new Set(deals.map(({ seed }) => seed)).size === 3, "a deal was played twice");
     ok("all three games had different deals");
   }
+  await checkBothRewards(host, friend, last.matchId);
   checkMessages([host, friend], deals);
+  await checkForfeit(secondHost, secondFriend, format, pool);
 }
+
+/** Host and friend of the first match, and of the second one. */
+type Players = readonly [Player, Player, Player, Player];
 
 /** Each message is compared with the deal of its own game, so it cannot be about a later one. */
 function checkMessages(players: readonly Player[], deals: readonly KnownDeal[]): void {
@@ -920,13 +1093,13 @@ function readFormat(text = "single"): MatchFormat {
 async function main(): Promise<void> {
   const address = readAddress(process.argv[2]);
   const format = readFormat(process.argv[3]);
-  const host = new Player("host", address);
-  const friend = new Player("friend", address);
+  const create = (name: string) => new Player(name, address);
+  const players: Players = [create("host"), create("friend"), create("host"), create("friend")];
   const limitMs = totalLimitMs(format);
   const limit = new AbortController();
   try {
     await Promise.race([
-      run(address, format, host, friend),
+      run(address, format, players),
       sleep(limitMs, undefined, { signal: limit.signal }).then(() => {
         timeIsUp = true;
         throw new Error(`the check took longer than ${limitMs / 1000} seconds`);
@@ -935,7 +1108,7 @@ async function main(): Promise<void> {
   } finally {
     limit.abort();
     // After a failure the match may still run, and leaving ends it for the server too.
-    await Promise.all([host.leave(), friend.leave()]);
+    await Promise.all(players.map((player) => player.leave()));
   }
 }
 

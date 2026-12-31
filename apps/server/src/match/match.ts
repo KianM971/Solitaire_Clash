@@ -111,6 +111,11 @@ export class Match {
     return this.#side(playerId).history.state.moveCount;
   }
 
+  /** How many of the player's moves were not undone. */
+  keptMoves(playerId: string): number {
+    return this.#side(playerId).history.past.length;
+  }
+
   /** The player's connection was lost. They have until `graceEndsAt` to come back. */
   disconnected(playerId: string, graceEndsAt: ServerTime): void {
     this.#side(playerId).graceEndsAt = graceEndsAt;

@@ -223,6 +223,12 @@ function checkMessages(player: Pick<TestPlayer, "received">, states: readonly Ga
         );
         expect(cardsIn(message)).toEqual([]);
         break;
+      case "economyEvent":
+        expect(Object.keys(message).sort()).toEqual(
+          ["balances", "changes", "createdAt", "id", "items", "matchId", "reason", "type"].sort(),
+        );
+        expect(cardsIn(message)).toEqual([]);
+        break;
       default:
         throw new Error(`Unexpected message ${type}`);
     }
