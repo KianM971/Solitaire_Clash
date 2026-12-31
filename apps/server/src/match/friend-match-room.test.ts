@@ -299,7 +299,7 @@ test("a missing or unknown format is played as a single game", async () => {
   const badFormats = [
     ...["constructor", "__proto__", "toString", "", "TIMELIMIT", " timeLimit", "arena"],
     ...[null, 0, 1, true, {}, [], ["timeLimit"], { format: "timeLimit" }],
-    "bestOf3", // Until a best of 3 can be played.
+    "bestof3",
   ];
   const badOptions = [
     ...[undefined, {}, [], ["timeLimit"], { Format: "timeLimit" }],

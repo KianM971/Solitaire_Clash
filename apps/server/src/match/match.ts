@@ -198,7 +198,7 @@ export class Match {
       matchId: this.matchId,
       mode: this.mode,
       format: this.format,
-      series: null,
+      series: null, // `Series` fills this in, here and in `endMessage`.
       rules: this.rules,
       you: side.info,
       opponents: [this.#opponent(playerId).info],
