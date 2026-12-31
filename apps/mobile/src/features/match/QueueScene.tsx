@@ -7,7 +7,7 @@ import Animated, {
   useReducedMotion,
   ZoomIn,
 } from "react-native-reanimated";
-import { colors, type } from "../../ui/theme";
+import { colors, maxScale, type } from "../../ui/theme";
 import { formatClock } from "./format";
 
 const hearts = require("../../../assets/club/hearts.png");
@@ -96,11 +96,17 @@ export function Versus({
       <Text
         numberOfLines={2}
         adjustsFontSizeToFit
+        maxFontSizeMultiplier={maxScale.tight}
         style={[styles.name, { top: "14%", left: "5%" }]}
       >
         {rival}
       </Text>
-      <Text style={[styles.name, { bottom: "19%", right: "4%" }]}>You</Text>
+      <Text
+        style={[styles.name, { bottom: "19%", right: "4%" }]}
+        maxFontSizeMultiplier={maxScale.tight}
+      >
+        You
+      </Text>
       <Animated.Image
         entering={ZoomIn.delay(180).duration(250)}
         source={require("../../../assets/club/vs.png")}
@@ -108,13 +114,14 @@ export function Versus({
       />
       <View style={styles.bottom}>
         <Image source={require("../../../assets/club/royal.png")} style={styles.card} />
-        <Text style={styles.mode}>
+        <Text style={styles.mode} maxFontSizeMultiplier={maxScale.tight}>
           {caption === "Same deck" ? caption : `Same deck · ${caption}`}
         </Text>
         <Animated.Text
           key={count}
           entering={ZoomIn.duration(175)}
           accessibilityLiveRegion="assertive"
+          maxFontSizeMultiplier={maxScale.tight}
           style={styles.count}
         >
           {count}

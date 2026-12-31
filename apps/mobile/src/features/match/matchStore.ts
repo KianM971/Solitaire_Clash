@@ -9,6 +9,7 @@ import type {
   ErrorReason,
   JoinQueueMessage,
   MatchEndMessage,
+  MatchFormat,
   MatchMode,
   MatchRules,
   MatchSnapshot,
@@ -16,6 +17,7 @@ import type {
   MoveRejectedMessage,
   OpponentProgress,
   PlayerInfo,
+  SeriesState,
   ServerTime,
 } from "@solitaire-clash/shared";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -41,6 +43,8 @@ export type MatchOutcome = "win" | "loss" | "draw" | "aborted";
 export interface MatchInfo {
   readonly matchId: string;
   readonly mode: MatchMode;
+  /** What the host of a friend match chose, as the server says. */
+  readonly format: MatchFormat;
   readonly rules: MatchRules;
   readonly you: PlayerInfo;
   readonly opponents: readonly PlayerInfo[];
@@ -70,6 +74,13 @@ export interface MatchReward {
   readonly changes: readonly BalanceChange[];
 }
 
+/** A game of a series that is over. */
+export interface SeriesGame {
+  readonly gameNumber: number;
+  readonly result: MatchEndMessage;
+  readonly outcome: MatchOutcome;
+}
+
 export interface MatchState {
   readonly phase: MatchPhase;
   readonly connection: ConnectionStatus;
@@ -95,6 +106,14 @@ export interface MatchState {
   readonly outcome: MatchOutcome | null;
   /** They come after the result, or not at all: many matches pay nothing. */
   readonly rewards: readonly MatchReward[];
+  /** The score as the server last sent it. Null unless the format has more than one game. */
+  readonly series: SeriesState | null;
+  /**
+   * The games of this series whose result arrived, in order. One is missing if the connection was
+   * lost when it ended and the next game had started by the time it was back: the server does not
+   * send it again.
+   */
+  readonly seriesGames: readonly SeriesGame[];
 }
 
 export type MatchPlayResult = PlayOutcome | "notRunning";
@@ -115,13 +134,16 @@ export interface MatchClient {
   play(move: Move, alternatives?: readonly Move[]): MatchPlayResult;
   /** Takes back the last move, if the match's rules allow undo. */
   undo(): MatchUndoResult;
-  /** Gives up: the server answers with `matchEnd`. False if there is nothing to give up. */
-  resign(): boolean;
+  /**
+   * Gives up this game, and in a series only this game: the server answers with `matchEnd`. False if
+   * it is not the running one (any more).
+   */
+  resign(matchId: string): boolean;
   /** Server time now, from the clock estimate. */
   serverNow(): ServerTime;
   /** The player's own clock: server time plus their undo penalties. */
   ownNow(): ServerTime;
-  /** Leaves the match: a forfeit if it is still running. */
+  /** Leaves the match: a forfeit if it is still running. In a series that loses all of it. */
   leave(): void;
   /** Stops timers and listeners without leaving. */
   dispose(): void;
@@ -139,6 +161,15 @@ const CLOCK_SAMPLES = 5;
 const CLOCK_BURST = [0, 300, 600];
 const CLOCK_INTERVAL_MS = 10_000;
 
+/** Everything that belongs to one game and must not show up in the next one of a series. */
+const NEW_GAME = {
+  finished: false,
+  lastRejection: null,
+  result: null,
+  outcome: null,
+  rewards: [],
+} as const;
+
 const INITIAL_STATE: MatchState = {
   phase: "idle",
   connection: "connected",
@@ -148,12 +179,10 @@ const INITIAL_STATE: MatchState = {
   info: null,
   progress: [],
   game: null,
-  finished: false,
   clock: { offsetMs: 0, roundTripMs: null },
-  lastRejection: null,
-  result: null,
-  outcome: null,
-  rewards: [],
+  series: null,
+  seriesGames: [],
+  ...NEW_GAME,
 };
 
 export function createMatchClient(
@@ -198,9 +227,10 @@ export function createMatchClient(
   };
 
   const sendActions = (messages: readonly SentAction[]) => {
+    const matchId = get().info?.matchId;
     for (const message of messages) {
-      if ("move" in message) transport.send("move", message);
-      else transport.send("undo", message);
+      if ("move" in message) transport.send("move", { ...message, matchId });
+      else transport.send("undo", { ...message, matchId });
     }
   };
 
@@ -218,18 +248,27 @@ export function createMatchClient(
     transport.send("reconnect", { matchId: info.matchId });
   };
 
-  const applySnapshot = (snapshot: MatchSnapshot) => {
-    if (get().phase === "ended" && get().info?.matchId === snapshot.matchId) {
-      set({ restoring: false });
+  /** `restoring`: whether the answer to our own `reconnect` is still to come. */
+  const applySnapshot = (snapshot: MatchSnapshot, restoring = false) => {
+    const { info, phase, game, series, seriesGames } = get();
+    if (isBefore(snapshot.series, series)) {
+      set({ restoring });
       return;
     }
-    const sameMatch = get().info?.matchId === snapshot.matchId;
+    const sameMatch = info?.matchId === snapshot.matchId;
+    if (sameMatch && phase === "ended") {
+      // The result stays, but the series may have gone on, and the opponent may be away.
+      set({ restoring, series: snapshot.series, progress: snapshot.progress });
+      return;
+    }
     set({
+      ...(sameMatch ? {} : NEW_GAME),
       phase: "playing",
-      restoring: false,
+      restoring,
       info: {
         matchId: snapshot.matchId,
         mode: snapshot.mode,
+        format: snapshot.format,
         rules: snapshot.rules,
         you: snapshot.you,
         opponents: snapshot.opponents,
@@ -237,7 +276,9 @@ export function createMatchClient(
         endsAt: snapshot.endsAt,
       },
       progress: snapshot.progress,
-      game: fromServerState(snapshot, sameMatch ? get().game?.viewKeys : undefined),
+      game: fromServerState(snapshot, sameMatch ? game?.viewKeys : undefined),
+      series: snapshot.series,
+      seriesGames: snapshot.series?.seriesId === series?.seriesId ? seriesGames : [],
     });
     startClockSync();
     // The match ended while we were away.
@@ -245,15 +286,24 @@ export function createMatchClient(
   };
 
   const endMatch = (message: MatchEndMessage) => {
-    const { info } = get();
+    const { info, seriesGames } = get();
     if (info === null || message.matchId !== info.matchId) return;
     stopClockSync();
-    const you = info.you.playerId;
+    const outcome = outcomeFor(info.you.playerId, message);
+    const { series } = message;
     set({
       phase: "ended",
       restoring: false,
       result: message,
-      outcome: outcomeFor(you, message),
+      outcome,
+      series,
+      seriesGames:
+        series === null
+          ? []
+          : [
+              ...seriesGames.filter((game) => game.gameNumber !== series.gameNumber),
+              { gameNumber: series.gameNumber, result: message, outcome },
+            ],
     });
   };
 
@@ -261,9 +311,11 @@ export function createMatchClient(
     transport.onMessage("matchFound", (snapshot) => {
       // After a reconnect the server may repeat this by itself. We asked for a snapshot of our own
       // then, and playing on from this one would be undone by it.
-      if (get().info?.matchId !== snapshot.matchId) applySnapshot(snapshot);
+      // It can also be the next game of a series, which started while we were away.
+      const { info, restoring } = get();
+      if (info?.matchId !== snapshot.matchId) applySnapshot(snapshot, restoring);
     }),
-    transport.onMessage("reconnect", applySnapshot),
+    transport.onMessage("reconnect", (snapshot) => applySnapshot(snapshot)),
 
     transport.onMessage("moveAccepted", (message) => {
       const game = get().game;
@@ -323,6 +375,11 @@ export function createMatchClient(
     }),
 
     transport.onMessage("matchEnd", endMatch),
+
+    transport.onMessage("seriesUpdate", (series) => {
+      const known = get().series;
+      if (series.seriesId === known?.seriesId && !isBefore(series, known)) set({ series });
+    }),
 
     // If it is fatal, the server closes the room right after.
     transport.onMessage("error", ({ reason }) => set({ serverError: reason })),
@@ -391,10 +448,11 @@ export function createMatchClient(
       sendActions(step.send);
       return step.outcome;
     },
-    resign() {
-      const { phase, connection } = get();
-      if (phase !== "playing" || connection !== "connected") return false;
-      transport.send("resign", {});
+    resign(matchId) {
+      const { phase, connection, restoring, info } = get();
+      if (phase !== "playing" || connection !== "connected" || restoring) return false;
+      if (info?.matchId !== matchId) return false;
+      transport.send("resign", { matchId });
       return true;
     },
     leave() {
@@ -403,6 +461,11 @@ export function createMatchClient(
     },
     dispose,
   };
+}
+
+/** Whether `next` is of an earlier game of the same series than what we know already. */
+function isBefore(next: SeriesState | null, known: SeriesState | null): boolean {
+  return next?.seriesId === known?.seriesId && (next?.gameNumber ?? 0) < (known?.gameNumber ?? 0);
 }
 
 function outcomeFor(you: string, { reason, winnerId }: MatchEndMessage): MatchOutcome {

@@ -1,4 +1,8 @@
-import { NO_TRANSFORM, type ServerMessages } from "@solitaire-clash/shared";
+import {
+  type FriendMatchOptions,
+  NO_TRANSFORM,
+  type ServerMessages,
+} from "@solitaire-clash/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seedNumber } from "../../testing/deals.ts";
 import { InviteError, inviteErrorText } from "../invite/inviteApi.ts";
@@ -95,12 +99,17 @@ describe("fake invite API", () => {
       return { connection, played: { format, mode, limitMs: (endsAt ?? 0) - startsAt } };
     };
     const single = { format: "single", mode: "friend", limitMs: 600_000 };
-    for (const options of [undefined, { format: "single" }, { format: "bestOf3" }] as const) {
+    const unknown = { format: "toString" } as unknown as FriendMatchOptions;
+    for (const options of [undefined, { format: "single" }, unknown] as const) {
       const { connection } = await invites.createInvite(options);
       expect((await play(connection)).played).toEqual(single);
       connection.transport.leave();
     }
     expect((await play(await invites.joinInvite("K7QX2M"))).played).toEqual(single);
+
+    const series = await invites.createInvite({ format: "bestOf3" });
+    expect((await play(series.connection)).played).toEqual({ ...single, format: "bestOf3" });
+    series.connection.transport.leave();
 
     const { connection } = await invites.createInvite({ format: "timeLimit" });
     const ended: ServerMessages["matchEnd"][] = [];

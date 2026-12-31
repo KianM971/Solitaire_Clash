@@ -1,3 +1,4 @@
+import type { MatchFormat } from "@solitaire-clash/shared";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -200,8 +201,7 @@ function DailyDeal() {
 function Social({ avatar }: Pick<Props, "avatar">) {
   const router = useRouter();
   const [inbound, setInbound] = useState(true);
-  const invite = (format: "single" | "timeLimit") =>
-    router.push({ pathname: "/invite", params: { format } });
+  const invite = (format: MatchFormat) => router.push({ pathname: "/invite", params: { format } });
   return (
     <>
       <View style={styles.paper}>
@@ -244,6 +244,7 @@ function Social({ avatar }: Pick<Props, "avatar">) {
         ) : (
           <>
             <Button label="1v1" kind="primary" onPress={() => invite("single")} />
+            <Button label="Best of 3" kind="primary" onPress={() => invite("bestOf3")} />
             <Button label="Speed round" kind="primary" onPress={() => invite("timeLimit")} />
           </>
         )}

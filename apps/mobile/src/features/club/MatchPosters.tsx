@@ -1,23 +1,22 @@
-import { Alert, Image, StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
+import { Image, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import { hasPublicQueue } from "../../net/connect";
 import { PressableScale } from "../../ui/PressableScale";
 import { colors, type } from "../../ui/theme";
 
 interface Props {
   onClose: () => void;
+  /** The public queue. No poster leads there until ranked matches exist. */
   onRace: () => void;
   onSpeed: () => void;
   onInvite: () => void;
 }
-export function MatchPosters({ onClose, onRace, onSpeed, onInvite }: Props) {
-  const ranked = () =>
-    Alert.alert("Best of 3", "Series play isn’t available on this server yet.", [
-      hasPublicQueue()
-        ? { text: "Play 1v1", onPress: onRace }
-        : { text: "Challenge a friend", onPress: onInvite },
-      { text: "Cancel", style: "cancel" },
-    ]);
+export function MatchPosters({ onClose, onSpeed, onInvite }: Props) {
+  const router = useRouter();
+  const bestOf3 = () => {
+    onClose();
+    router.push({ pathname: "/invite", params: { format: "bestOf3" } });
+  };
   return (
     <View style={styles.page}>
       <View style={styles.header}>
@@ -34,7 +33,7 @@ export function MatchPosters({ onClose, onRace, onSpeed, onInvite }: Props) {
       {[false, true].map((speed, i) => (
         <Animated.View key={String(speed)} entering={FadeInDown.delay(i * 75).duration(360)}>
           <PressableScale
-            onPress={speed ? onSpeed : ranked}
+            onPress={speed ? onSpeed : bestOf3}
             style={[styles.poster, speed ? styles.green : styles.red]}
           >
             <Image
@@ -61,7 +60,7 @@ export function MatchPosters({ onClose, onRace, onSpeed, onInvite }: Props) {
               <Text style={styles.detail} maxFontSizeMultiplier={1.15}>
                 {speed
                   ? "Get the most cards home in 2 minutes. Free undo."
-                  : "First to two wins. Each undo costs 2 seconds."}
+                  : "First to two wins. Free undo."}
               </Text>
             </View>
             <View style={styles.tag}>
@@ -74,7 +73,7 @@ export function MatchPosters({ onClose, onRace, onSpeed, onInvite }: Props) {
                     : require("../../../assets/club/ranked.png")
                 }
               />
-              <Text style={styles.tagText}>{speed ? "Casual" : "Ranked"}</Text>
+              <Text style={styles.tagText}>{speed ? "Casual" : "Friendly"}</Text>
             </View>
           </PressableScale>
         </Animated.View>
