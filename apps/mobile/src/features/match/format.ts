@@ -20,13 +20,19 @@ export const FORMAT_TEXT: Readonly<
   Record<MatchFormat, { readonly name: string; readonly detail: string }>
 > = {
   single: { name: "1v1", detail: "First to clear the deal wins. You have 10 minutes." },
-  bestOf3: { name: "Best of 3", detail: "First to win 2 games." },
+  bestOf3: { name: "Best of 3", detail: "First to win 2 games. You have 10 minutes for each." },
   timeLimit: { name: "2-minute", detail: "The most cards home after 2 minutes wins." },
 };
 
-/** From `/invite?format=`. Anything else, also a format that cannot be played yet, is "single". */
+/** From `/invite?format=`. Anything else is "single". */
 export function formatFromRoute(value: unknown): MatchFormat {
-  return value === "timeLimit" ? value : "single";
+  return value === "timeLimit" || value === "bestOf3" ? value : "single";
+}
+
+/** A server that does not know a format yet starts a single game instead. The host must know that. */
+export function otherFormatText(chosen: MatchFormat, played: MatchFormat): string | null {
+  if (played === chosen) return null;
+  return `This server can't play ${FORMAT_TEXT[chosen].name} yet. You are playing ${FORMAT_TEXT[played].name}.`;
 }
 
 export const REJECTION_TEXT: Record<MoveRejectedMessage["reason"], string> = {

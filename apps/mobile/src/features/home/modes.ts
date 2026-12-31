@@ -25,7 +25,7 @@ export const MODES: readonly Mode[] = [
     name: "Best of 3",
     detail: "First to win 2 games",
     format: "bestOf3",
-    ready: false,
+    ready: true,
   },
   {
     id: "oneVsOne",

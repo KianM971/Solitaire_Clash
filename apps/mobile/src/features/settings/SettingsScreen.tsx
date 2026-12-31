@@ -6,7 +6,7 @@ import { haptic } from "../../lib/haptics";
 import { useSettings } from "../../lib/settingsStorage";
 import { playSound, preloadSounds } from "../../lib/sound";
 import { Button } from "../../ui/Button";
-import { colors, radius, type } from "../../ui/theme";
+import { colors, maxScale, radius, type } from "../../ui/theme";
 
 /** Turning something on gives a sample of it right away. */
 export function SettingsScreen() {
@@ -24,7 +24,11 @@ export function SettingsScreen() {
             resizeMode="contain"
             style={styles.king}
           />
-          <Text style={styles.title} accessibilityRole="header">
+          <Text
+            style={styles.title}
+            accessibilityRole="header"
+            maxFontSizeMultiplier={maxScale.tight}
+          >
             Settings
           </Text>
         </View>

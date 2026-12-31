@@ -26,7 +26,6 @@ export const MODE_PAGES: readonly ModePage[] = [
     name: "Best of 3",
     color: modeColors.bestOf3,
     mark: "3",
-    comingSoon: true,
     lines: [
       "Up to three games against a friend, with a new deal each time. Two wins take the series.",
       "You have 10 minutes per game and 10 seconds between games.",

@@ -132,6 +132,10 @@ export function cardRect(layout: BoardLayout, x: number, y: number): Rect {
   return { x, y, width: layout.cardWidth, height: layout.cardHeight };
 }
 
+export function contains(rect: Rect, x: number, y: number): boolean {
+  return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
+}
+
 export function overlapArea(a: Rect, b: Rect): number {
   const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
   const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
