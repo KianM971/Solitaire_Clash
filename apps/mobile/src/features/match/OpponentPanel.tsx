@@ -4,6 +4,7 @@ import { colors, maxScale, type } from "../../ui/theme.ts";
 import { TierBadge } from "../rating/TierBadge.tsx";
 import { MatchClock } from "./MatchClock";
 import { OpponentBoardShape } from "./OpponentBoardShape.tsx";
+import { SeriesCrowns } from "./SeriesScore.tsx";
 import { type MatchSession, useMatchState } from "./useMatch.ts";
 
 /** The opponent's name and live progress. Never shows card identities (CLAUDE.md §6). */
@@ -32,6 +33,7 @@ export function OpponentPanel({ session }: { session: MatchSession }) {
           <Text style={styles.name} maxFontSizeMultiplier={maxScale.tight}>
             You
           </Text>
+          <SeriesCrowns session={session} player />
           <Score count={mine} player />
         </View>
         <MatchClock session={session} />
@@ -44,12 +46,13 @@ export function OpponentPanel({ session }: { session: MatchSession }) {
           >
             {opponent.displayName}
           </Text>
+          <SeriesCrowns session={session} player={false} />
           <Score count={foundation} player={false} />
         </View>
       </View>
       <View style={styles.row}>
         <View style={styles.side}>
-          <Text style={styles.lead} numberOfLines={2}>
+          <Text style={styles.lead} numberOfLines={2} maxFontSizeMultiplier={maxScale.tight}>
             {mine === foundation
               ? "All square!"
               : mine > foundation
@@ -66,6 +69,7 @@ export function OpponentPanel({ session }: { session: MatchSession }) {
           {tier && <TierBadge tier={tier} size={24} />}
           <Text
             style={styles.meta}
+            maxFontSizeMultiplier={maxScale.tight}
             accessibilityLabel={
               !connected
                 ? "Reconnecting"

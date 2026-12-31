@@ -7,13 +7,14 @@ export const clubFonts = {
   FredokaBold: require("../../../assets/club/fonts/Fredoka-Bold.ttf"),
 };
 
+/** The ids are saved on phones (see lib/avatar.ts), so they must not change. */
 export const portraits = [
-  { label: "Hearts", source: require("../../../assets/club/avatar.png") },
-  { label: "Crown", source: require("../../../assets/club/lena.png") },
-  { label: "Shades", source: require("../../../assets/club/sami.png") },
-  { label: "Spade", source: require("../../../assets/club/jonas.png") },
-  { label: "The rival", source: require("../../../assets/club/spades.png") },
-  { label: "Cool king", source: require("../../../assets/club/cool.png") },
+  { id: "hearts", label: "Hearts", source: require("../../../assets/club/avatar.png") },
+  { id: "crown", label: "Crown", source: require("../../../assets/club/lena.png") },
+  { id: "shades", label: "Shades", source: require("../../../assets/club/sami.png") },
+  { id: "spade", label: "Spade", source: require("../../../assets/club/jonas.png") },
+  { id: "rival", label: "The rival", source: require("../../../assets/club/spades.png") },
+  { id: "coolKing", label: "Cool king", source: require("../../../assets/club/cool.png") },
 ] as const;
 
 export type Portrait = (typeof portraits)[number];

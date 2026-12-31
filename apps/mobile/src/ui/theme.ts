@@ -46,7 +46,7 @@ export const colors = {
   suitBlack: "#140E10",
 } as const;
 
-/** The round mode buttons. Their names stand below them, because white on them is too weak for text. */
+/** One for each mode. White on them is too weak for text. */
 export const modeColors = {
   oneVsOne: "#AB283D",
   bestOf3: "#8E2235",

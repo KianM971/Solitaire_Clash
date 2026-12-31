@@ -15,7 +15,7 @@ export interface MatchAutoComplete {
 /**
  * Plays the rest of the deal once the player asks for it, never by itself (CLAUDE.md §6). It pauses
  * while the match is not playable, for example without a connection, and stops if the server
- * rejects a move.
+ * rejects a move or the next game of a series starts.
  */
 export function useMatchAutoComplete(
   session: MatchSession,
@@ -32,12 +32,13 @@ export function useMatchAutoComplete(
     ({ game }) => game !== null && autoCompleteStep(game) === "wait",
   );
   const moveCount = useMatchState(session, ({ game }) => game?.history.state.moveCount ?? 0);
+  const matchId = useMatchState(session, (state) => state.info?.matchId);
   const rejectionId = useMatchState(session, (state) => state.lastRejection?.id ?? 0);
   const latestPlay = useRef(play);
   latestPlay.current = play;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for every new rejection
-  useEffect(() => setRunning(false), [rejectionId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for every new rejection and game
+  useEffect(() => setRunning(false), [rejectionId, matchId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: one step for every move count
   useEffect(() => {

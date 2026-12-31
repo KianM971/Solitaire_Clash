@@ -1,5 +1,5 @@
-import { isCleared, type MatchFormat, type Move, revealCount } from "@solitaire-clash/shared";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { isCleared, type Move, revealCount } from "@solitaire-clash/shared";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -21,6 +21,7 @@ import { OpponentPanel } from "./OpponentPanel.tsx";
 import { undosLeft } from "./optimistic.ts";
 import { QueueScene } from "./QueueScene";
 import { Reactions, RunBadge } from "./Reactions";
+import { resignWarning } from "./series.ts";
 import { type MatchSession, useMatchSession, useMatchState, useServerNow } from "./useMatch.ts";
 import { useMatchAutoComplete } from "./useMatchAutoComplete.ts";
 
@@ -79,12 +80,9 @@ export function MatchScreenFrame({ children }: { children: ReactNode }) {
 /** The match itself, for any session: the queue's (above), a friend match's or the first race's. */
 export function MatchView({
   session,
-  format = null,
   hint = null,
 }: {
   session: MatchSession;
-  /** For friend matches, where the host chose it. */
-  format?: MatchFormat | null;
   /** Shown in the bottom bar, next to Undo. */
   hint?: ReactNode;
 }) {
@@ -97,6 +95,7 @@ export function MatchView({
   const finished = useMatchState(session, (state) => state.finished);
   const failure = useMatchState(session, (state) => state.failure);
   const outcome = useMatchState(session, (state) => state.outcome);
+  const series = useMatchState(session, (state) => state.series);
   const opponentCleared = useMatchState(session, (state) =>
     state.progress.some((entry) => entry.clearedAt !== null),
   );
@@ -123,22 +122,53 @@ export function MatchView({
     session.client.leave();
     goHome();
   };
-  const resign = () => {
-    // The connection can drop, or the match can end, while the question is open.
-    if (session.client.resign() || session.client.store.getState().phase === "ended") return;
+  const resign = (matchId: string) => {
+    // The connection can drop, or the game can end, while the question is open. By then even the
+    // next game of a series may be running, and that one must go on.
+    if (session.client.resign(matchId)) return;
+    const now = session.client.store.getState();
+    if (now.phase === "ended" || now.info?.matchId !== matchId) return;
     Alert.alert("Couldn't resign", "You are not connected to the match right now.");
   };
   // Resigning keeps the connection, so the result screen follows.
-  const confirmResign = () =>
-    Alert.alert("Resign?", "You lose this match.", [
+  const confirmResign = () => {
+    if (info === null) return;
+    const { matchId, you } = info;
+    const [title, message, confirm] =
+      series === null
+        ? ["Resign?", "You lose this match.", "Resign"]
+        : ["Give up this game?", resignWarning(series, you.playerId), "Give up game"];
+    Alert.alert(title, message, [
       { text: "Play on", style: "cancel" },
-      { text: "Resign", style: "destructive", onPress: resign },
+      { text: confirm, style: "destructive", onPress: () => resign(matchId) },
     ]);
+  };
   const confirmLeave = (message: string) =>
     Alert.alert("Leave the match?", message, [
       { text: "Stay", style: "cancel" },
       { text: "Leave", style: "destructive", onPress: leave },
     ]);
+
+  /** Until the server has ended the series, also between games. */
+  const inSeries = series !== null && series.result === null;
+  const leaveSeries = () => {
+    // Without a connection there is nothing left to lose.
+    if (connection === "closed") {
+      goHome();
+      return;
+    }
+    Alert.alert("Leave and lose the series?", "Your opponent wins, whatever the score is.", [
+      { text: "Stay", style: "cancel" },
+      {
+        text: "Leave series",
+        style: "destructive",
+        onPress: () => {
+          // If the series ended while the question was open, its result is on the screen now.
+          if (session.client.store.getState().series?.result === null) leave();
+        },
+      },
+    ]);
+  };
 
   if (
     phase === "searching" ||
@@ -159,6 +189,10 @@ export function MatchView({
     );
   }
 
+  // Breaks only between its two parts, if it does not fit in one line.
+  const seriesTitle = `${FORMAT_TEXT[info.format].name} ·|Game ${series?.gameNumber}`
+    .replaceAll(" ", "\u00A0")
+    .replace("|", " ");
   const { undo, undoPenaltyMs } = info.rules;
   const undoLastMove = () => {
     const undone = session.client.undo();
@@ -166,10 +200,19 @@ export function MatchView({
   };
   return (
     <View style={styles.match}>
+      {/* Swiping back would leave the series without asking. */}
+      {series !== null && <Stack.Screen options={{ gestureEnabled: !inSeries }} />}
       <TableBackground />
       <ReconnectBanner session={session} />
       <View style={styles.header}>
-        {phase === "ended" ? (
+        {inSeries ? (
+          <View style={styles.seriesButtons}>
+            <HeaderButton label="Leave" onPress={leaveSeries} />
+            {phase === "playing" && online && !done && (
+              <HeaderButton label="Resign" onPress={confirmResign} />
+            )}
+          </View>
+        ) : phase === "ended" ? (
           <HeaderButton label="Close" onPress={goHome} />
         ) : done ? (
           <HeaderButton
@@ -184,8 +227,16 @@ export function MatchView({
             onPress={() => confirmLeave("Leaving a running match counts as a loss.")}
           />
         )}
-        <Text style={styles.mode} maxFontSizeMultiplier={maxScale.tight}>
-          {(format === "timeLimit" ? FORMAT_TEXT[format].name : info.mode).toUpperCase()}
+        <Text
+          style={[styles.mode, series !== null && styles.series]}
+          maxFontSizeMultiplier={maxScale.tight}
+        >
+          {series !== null
+            ? seriesTitle
+            : (info.format === "timeLimit"
+                ? FORMAT_TEXT[info.format].name
+                : info.mode
+              ).toUpperCase()}
         </Text>
         {phase === "playing" && <Reactions />}
       </View>
@@ -233,9 +284,15 @@ export function MatchView({
       <RejectionNotice session={session} />
       <CountdownOverlay
         session={session}
-        caption={format === null ? undefined : FORMAT_TEXT[format].name}
+        caption={
+          series !== null
+            ? seriesTitle
+            : info.mode === "friend"
+              ? FORMAT_TEXT[info.format].name
+              : undefined
+        }
       />
-      <MatchEndOverlay session={session} onDone={goHome} />
+      <MatchEndOverlay session={session} onDone={goHome} onLeaveSeries={leaveSeries} />
     </View>
   );
 }
@@ -282,8 +339,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 3,
   },
+  /** Far enough apart that their touch areas do not meet. */
+  seriesButtons: { flexDirection: "row", gap: 25 },
   leave: { ...type.heading, color: colors.text },
   mode: { ...type.small, color: colors.textDim, letterSpacing: 1 },
+  /** Between two buttons on the left and one on the right: on a small phone it needs two lines. */
+  series: { flexShrink: 1, letterSpacing: 0, paddingHorizontal: 8, textAlign: "center" },
   opponent: {
     paddingHorizontal: 8,
     backgroundColor: colors.background,

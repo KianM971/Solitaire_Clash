@@ -29,8 +29,6 @@ interface TopBarProps {
 }
 
 export function TopBar({ avatar, onProfile, onMenu, onShop, top }: TopBarProps) {
-  const balances = useAccount((state) => state.account?.balances);
-  const compact = balances && String(balances.coins).length + String(balances.gems).length > 7;
   return (
     <View style={[styles.bar, { top }]}>
       <PressableScale
@@ -43,25 +41,36 @@ export function TopBar({ avatar, onProfile, onMenu, onShop, top }: TopBarProps) 
         <Image source={require("../../../assets/club/shield.png")} style={styles.shield} />
       </PressableScale>
       <Text
-        style={[styles.brand, compact && styles.small]}
+        style={styles.brand}
         numberOfLines={1}
         adjustsFontSizeToFit
         accessibilityRole="header"
         allowFontScaling={false}
       >
-        Soli<Text style={styles.gold}>Clash</Text>
+        Soli
+        {/* Does not take it over from the text around it. */}
+        <Text style={styles.gold} allowFontScaling={false}>
+          Clash
+        </Text>
       </Text>
-      <Wallet onShop={onShop} />
+      <Wallet onShop={onShop} coinsOnly />
     </View>
   );
 }
 
-export function Wallet({ onShop }: { onShop: (kind: "coins" | "gems") => void }) {
+interface WalletProps {
+  onShop: (kind: "coins" | "gems") => void;
+  /** On Home, which has no room for more. The other tabs show the gems as well. */
+  coinsOnly?: boolean;
+}
+
+export function Wallet({ onShop, coinsOnly = false }: WalletProps) {
   const balances = useAccount((state) => state.account?.balances);
-  const compact = balances && String(balances.coins).length + String(balances.gems).length > 7;
+  const kinds = coinsOnly ? (["coins"] as const) : (["coins", "gems"] as const);
+  const compact = balances && kinds.map((kind) => balances[kind]).join("").length > 7;
   return (
     <View style={styles.wallet}>
-      {(["coins", "gems"] as const).map((kind) => (
+      {kinds.map((kind) => (
         <PressableScale
           key={kind}
           onPress={() => onShop(kind)}
@@ -167,7 +176,6 @@ const styles = css.create({
     textShadowColor: "#37151a",
     textShadowRadius: 0,
   },
-  small: { fontSize: 19 },
   gold: { color: "#ffcc74" },
   wallet: { flexDirection: "row", gap: 8, maxWidth: "56%" },
   hit: { minHeight: 44, justifyContent: "center", flexShrink: 1 },

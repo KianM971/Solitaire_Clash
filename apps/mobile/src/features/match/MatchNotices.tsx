@@ -1,11 +1,12 @@
-import { isCleared } from "@solitaire-clash/shared";
+import { isCleared, type MatchFormat } from "@solitaire-clash/shared";
 import { useEffect, useRef } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
 import { giveFeedback } from "../../lib/feedback.ts";
-import { colors, maxScale, radius } from "../../ui/theme.ts";
+import { colors, maxScale, radius, type } from "../../ui/theme.ts";
 import { INVALID_FEEDBACK } from "../board/feedback.ts";
-import { formatClock, REJECTION_TEXT } from "./format.ts";
-import { type MatchSession, useMatchState, useOwnNow } from "./useMatch.ts";
+import { useAnnouncement } from "../how-to-play/screenReader.ts";
+import { formatClock, otherFormatText, REJECTION_TEXT } from "./format.ts";
+import { type MatchSession, useMatchState, useOwnNow, useServerNow } from "./useMatch.ts";
 
 /** Shown while the connection is down and until the reconnect snapshot has arrived. */
 export function ReconnectBanner({ session }: { session: MatchSession }) {
@@ -95,6 +96,28 @@ export function RejectionNotice({ session }: { session: MatchSession }) {
   );
 }
 
+const FORMAT_NOTICE_MS = 7000;
+
+/** For the host, during the countdown and the first seconds: the server plays another format. */
+export function OtherFormatNotice({
+  session,
+  chosen,
+}: {
+  session: MatchSession;
+  chosen: MatchFormat;
+}) {
+  const info = useMatchState(session, (state) => state.info);
+  const now = useServerNow(session, 500);
+  const text = info === null ? null : otherFormatText(chosen, info.format);
+  useAnnouncement(text ?? "", "format");
+  if (info === null || text === null || now > info.startsAt + FORMAT_NOTICE_MS) return null;
+  return (
+    <View style={[styles.notice, styles.format]} pointerEvents="none">
+      <Text style={[styles.bannerText, styles.formatText]}>{text}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   banner: { backgroundColor: colors.warning, paddingVertical: 6, paddingHorizontal: 12 },
   playOn: {
@@ -124,4 +147,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.medium,
   },
   noticeText: { color: colors.text },
+  // Above the versus screen of the countdown too.
+  format: { zIndex: 4500, maxWidth: 340, marginHorizontal: 16, backgroundColor: colors.warning },
+  formatText: { ...type.body },
 });

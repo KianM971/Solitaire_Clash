@@ -8,7 +8,7 @@ import {
   type Suit,
 } from "@solitaire-clash/shared";
 import { NO_VIEW_KEYS, type ViewKeys, viewKey } from "./cardFace";
-import { type BoardLayout, tableauCardY } from "./layout";
+import { type BoardLayout, cardRect, contains, stockRect, tableauCardY } from "./layout";
 
 /** Where a card the player touches lives. `index` counts the column's face-up cards from 0. */
 export type CardSource =
@@ -35,12 +35,17 @@ export interface Placement {
   readonly group: string;
   /** Set for tableau cards: used to order the deal animation. */
   readonly tableau: { readonly column: number; readonly position: number } | null;
+  /** On a foundation, where cards land with a small settle. */
+  readonly home: boolean;
 }
 
-/** How many cards of each pile are drawn. Cards further down are hidden by the ones on top. */
+/**
+ * How many cards of each pile are drawn. Cards further down are hidden by the ones on top. On a
+ * foundation the top two may both still be in flight in fast play, so there is one more below them.
+ */
 const STOCK_VIEWS = 3;
 const WASTE_VIEWS = 3;
-const FOUNDATION_VIEWS = 2;
+const FOUNDATION_VIEWS = 3;
 
 export function computePlacements(
   view: PredictedState,
@@ -48,7 +53,7 @@ export function computePlacements(
   options: { readonly allFoundationCards?: boolean; readonly viewKeys?: ViewKeys } = {},
 ): Placement[] {
   const placements: Placement[] = [];
-  const base = { pending: false, source: null, group: "", tableau: null };
+  const base = { pending: false, source: null, group: "", tableau: null, home: false };
   const keyOf = (card: ClientCard) => viewKey(card, options.viewKeys ?? NO_VIEW_KEYS);
   const face = (card: ClientCard) => ({
     key: keyOf(card),
@@ -95,6 +100,7 @@ export function computePlacements(
         x: layout.foundationX[suit],
         y: layout.topRowY,
         z: rank,
+        home: true,
         source: isTop ? { pile: "foundation", suit } : null,
         group: isTop ? keyOf(card) : "",
       });
@@ -121,6 +127,7 @@ export function computePlacements(
     column.faceUp.forEach((card, index) => {
       const position = faceDownCount + index;
       placements.push({
+        ...base,
         ...face(card),
         x,
         y: y(position),
@@ -133,4 +140,18 @@ export function computePlacements(
   });
 
   return placements;
+}
+
+/** What a touch at this point of the board means, by where the cards belong and not where they fly. */
+export function touchAt(
+  placements: readonly Placement[],
+  layout: BoardLayout,
+  x: number,
+  y: number,
+): CardSource | "stock" | null {
+  if (contains(stockRect(layout), x, y)) return "stock";
+  const touched = placements
+    .filter((p) => p.source !== null && contains(cardRect(layout, p.x, p.y), x, y))
+    .sort((a, b) => a.z - b.z);
+  return touched.at(-1)?.source ?? null;
 }
